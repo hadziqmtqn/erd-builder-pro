@@ -6,6 +6,7 @@ import { COLUMN_TYPES } from '@/lib/utils';
 import { parseTypeModifiers, supportsColumnLength, supportsNumericPrecision } from '@/lib/column-metadata';
 import { extractDBML } from '../chatUtils';
 import { separateTables, tableSize } from '@/lib/erd-geometry';
+import { relationKey, relationKeyFor } from '@/lib/schema-diff';
 
 function cleanIdentifier(id: string): string {
   return id.replace(/["`[\]]/g, '').trim();
@@ -25,6 +26,19 @@ function extractSQLFromMarkdown(text: string): string {
   }
   if (blocks.length > 0) return blocks.join('\n\n');
   return text.trim();
+}
+
+/**
+ * Identifies a relationship by table and column on both ends, so two foreign keys
+ * between the same pair of tables stay distinct. Falls back to the table pair when
+ * a handle does not resolve to a column.
+ */
+function edgeRelationKey(edge: Edge, nodes: Node<Entity>[]): string | null {
+  const relation = relationKey(edge, nodes);
+  if (relation) return relation;
+  const source = nodes.find(n => n.id === edge.source);
+  const target = nodes.find(n => n.id === edge.target);
+  return source && target ? `${source.data.name.toLowerCase()}>${target.data.name.toLowerCase()}` : null;
 }
 
 /**
@@ -87,33 +101,22 @@ function mergeIntoDiagram(
     nameToId.set(n.data.name.toLowerCase(), n.id);
   }
 
-  // Merge edges — match by source/target table name, avoid duplicates
+  // Merge edges — match by source/target table and column, avoid duplicates
   const existingEdgeKeys = new Set<string>();
   for (const e of currentEdges) {
-    const sourceNode = mergedNodes.find(n => n.id === e.source);
-    const targetNode = mergedNodes.find(n => n.id === e.target);
-    if (sourceNode && targetNode) {
-      existingEdgeKeys.add(`${sourceNode.data.name.toLowerCase()}-${targetNode.data.name.toLowerCase()}`);
-    }
+    const edgeKey = edgeRelationKey(e, currentNodes);
+    if (edgeKey) existingEdgeKeys.add(edgeKey);
   }
 
   const mergedEdges = [...currentEdges];
   for (const parsedEdge of parsedEdges) {
-    const sourceName = parsedEdges.length > 0
-      ? parsedNodes.find(n => n.id === parsedEdge.source)?.data.name || ''
-      : '';
-    const targetName = parsedEdges.length > 0
-      ? parsedNodes.find(n => n.id === parsedEdge.target)?.data.name || ''
-      : '';
-
-    // Try from edge's source/target node data
     const sNode = parsedNodes.find(n => n.id === parsedEdge.source);
     const tNode = parsedNodes.find(n => n.id === parsedEdge.target);
     const sName = sNode?.data.name || '';
     const tName = tNode?.data.name || '';
-    const edgeKey = `${sName.toLowerCase()}-${tName.toLowerCase()}`;
+    const edgeKey = edgeRelationKey(parsedEdge, parsedNodes);
 
-    if (!sName || !tName) continue;
+    if (!sName || !tName || !edgeKey) continue;
     if (existingEdgeKeys.has(edgeKey)) continue;
 
     const sId = nameToId.get(sName.toLowerCase());
@@ -540,11 +543,8 @@ export function applyToErdContent(
       const extractColIdFromHandle = (h?: string | null) =>
         h ? h.replace(/^col-/, '').replace(/-(source|target)(-(l|r))?$/, '') : null;
       for (const e of mergedEdges) {
-        const sNode = mergedNodes.find(n => n.id === e.source);
-        const tNode = mergedNodes.find(n => n.id === e.target);
-        if (sNode && tNode) {
-          existingEdgeKeys.add(`${sNode.data.name.toLowerCase()}-${tNode.data.name.toLowerCase()}`);
-        }
+        const edgeKey = edgeRelationKey(e, mergedNodes);
+        if (edgeKey) existingEdgeKeys.add(edgeKey);
         const sColId = extractColIdFromHandle(e.sourceHandle);
         if (sColId) usedSourceColumns.add(`${e.source}:${sColId}`);
       }
@@ -555,9 +555,6 @@ export function applyToErdContent(
         const tId = nameToId.get(targetTableName.toLowerCase());
         if (!sId || !tId) return;
 
-        const edgeKey = `${sName.toLowerCase()}-${targetTableName.toLowerCase()}`;
-        if (existingEdgeKeys.has(edgeKey)) return;
-
         const sNode = mergedNodes.find(n => n.id === sId);
         const tNode = mergedNodes.find(n => n.id === tId);
         if (!sNode || !tNode) return;
@@ -565,6 +562,9 @@ export function applyToErdContent(
         const sCol = sNode.data.columns.find(c => c.name.toLowerCase() === sourceColName.toLowerCase());
         const tCol = tNode.data.columns.find(c => c.name.toLowerCase() === targetColName.toLowerCase());
         if (!sCol || !tCol) return;
+
+        const edgeKey = relationKeyFor(sNode.data.name, sCol.name, tNode.data.name, tCol.name);
+        if (existingEdgeKeys.has(edgeKey)) return;
 
         // Strict rule: 1 FK column = max 1 PK. Skip if this source column is already wired.
         if (usedSourceColumns.has(`${sId}:${sCol.id}`)) return;
