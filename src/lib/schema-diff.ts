@@ -27,6 +27,10 @@ const columnIdFromHandle = (handle?: string | null) => handle?.replace(/^col-/, 
 const columnFromHandle = (node: Node<Entity>, handle?: string | null) =>
   node.data.columns.find(column => String(column.id) === columnIdFromHandle(handle));
 
+export function relationKeyFor(sourceTable: string, sourceColumn: string, targetTable: string, targetColumn: string): string {
+  return `${key(sourceTable)}.${key(sourceColumn)}>${key(targetTable)}.${key(targetColumn)}`;
+}
+
 export function relationKey(edge: Edge, nodes: Node<Entity>[]): string | null {
   const source = nodes.find(node => node.id === edge.source);
   const target = nodes.find(node => node.id === edge.target);
@@ -34,7 +38,7 @@ export function relationKey(edge: Edge, nodes: Node<Entity>[]): string | null {
   const sourceColumn = columnFromHandle(source, edge.sourceHandle);
   const targetColumn = columnFromHandle(target, edge.targetHandle);
   if (!sourceColumn || !targetColumn) return null;
-  return `${key(source.data.name)}.${key(sourceColumn.name)}>${key(target.data.name)}.${key(targetColumn.name)}`;
+  return relationKeyFor(source.data.name, sourceColumn.name, target.data.name, targetColumn.name);
 }
 
 function columnChanged(current: Column, proposed: Column) {
