@@ -15,9 +15,9 @@
     "menubar/"
   ],
   "dependencies": {
-    "commander": "^15.0.0",
+    "commander": "^15.1.0",
     "open": "^11.0.2",
-    "better-sqlite3": "^13.0.3"
+    "better-sqlite3": "^13.2.0"
   },
   "scripts": {
     "postinstall": "cp -r node_modules/better-sqlite3 dist-server/node_modules/ 2>/dev/null || true"
