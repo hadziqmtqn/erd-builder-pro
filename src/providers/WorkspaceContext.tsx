@@ -200,7 +200,7 @@ export interface WorkspaceContextValue {
   canRedo: boolean;
   undo: () => void;
   redo: () => void;
-  addEntity: () => void;
+  addEntity: () => string | void;
   duplicateEntity: (id: string) => void;
   deleteEntity: (id: string) => void;
   deleteEdge: (id: string) => void;
