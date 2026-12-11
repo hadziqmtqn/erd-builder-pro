@@ -28,6 +28,7 @@ import EntityNode from '../diagram/EntityNode';
 import { CommentMarker, ERDCommentsProvider, OPEN_COMMENT_EVENT, PrepareCommentAnchor, type CommentAnchor, type ERDCommentsConfig } from '../diagram/ERDComments';
 import { SchemaDiffOverlay } from '../diagram/SchemaDiffOverlay';
 import { viewportBesidePanels } from '@/lib/canvas-panel-focus';
+import { keepCanvasCenter } from '@/lib/canvas-resize';
 import { Entity } from '@/types';
 import { useAIAction } from '@/contexts/AIActionContext';
 import { applyToErdContent, ErdApplyResult } from '@/components/ai/actions/erdActions';
@@ -289,10 +290,20 @@ const ERDViewComponent = ({
     requestAnimationFrame(saveCanvasAfterNodeDrag);
   }, [onNodeDragStop, saveCanvasAfterNodeDrag, saveDiagram]);
 
+
+  // The saved view is re-centred for a split view pane once per mount: initialViewport follows every later move,
+  // including this one, so doing it again would shift the diagram further each time.
+  const paneCentered = React.useRef(false);
   React.useEffect(() => {
     if (isLoading || !initialViewport) return;
     const frame = requestAnimationFrame(() => {
-      void setViewport(initialViewport, { duration: 0 });
+      // ERD-007.4: a saved view was framed for the full width. In a split view pane it opens with the same middle,
+      // so the tables that were in view are not cut off at the pane's edge.
+      const pane = canvasRef.current?.closest<HTMLElement>('[data-file-session]');
+      const panes = pane?.closest<HTMLElement>('[data-file-panes]');
+      const centered = pane && panes && !paneCentered.current ? keepCanvasCenter(initialViewport, { width: panes.clientWidth, height: 1 }, { width: pane.clientWidth, height: 1 }) : null;
+      paneCentered.current = true;
+      void setViewport(centered ?? initialViewport, { duration: 0 });
     });
     return () => cancelAnimationFrame(frame);
   }, [initialViewport, isLoading, setViewport]);
@@ -319,6 +330,24 @@ const ERDViewComponent = ({
   const [approvedChangeIds, setApprovedChangeIds] = useState<string[]>([]);
   const [showChecklist, setShowChecklist] = useState(false);
   const panels = useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled: !isProductionDb, diffPending: pendingDiff !== null });
+
+  // ERD-007.4: keep the middle of the diagram in view when the ERD area changes size (split view, divider, sidebar).
+  // It watches the whole area, not the canvas, so the docked table editor opening beside the canvas (which brings
+  // its table into view itself) does not move the diagram.
+  const { layoutRef } = panels;
+  React.useEffect(() => {
+    const area = layoutRef.current;
+    if (!area || typeof ResizeObserver === 'undefined') return;
+    let size = { width: area.clientWidth, height: area.clientHeight };
+    const observer = new ResizeObserver(() => {
+      const next = { width: area.clientWidth, height: area.clientHeight };
+      const moved = keepCanvasCenter(getViewport(), size, next);
+      size = next;
+      if (moved) void setViewport(moved, { duration: 0 });
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [getViewport, layoutRef, setViewport]);
   const { onNodeClick: panelsNodeClick, onNodeDoubleClick: panelsNodeDoubleClick, onPaneClick: panelsPaneClick, onEdgeClick: panelsEdgeClick } = panels;
 
   const handleNodeClickLocal = useCallback((e: React.MouseEvent, n: Node) => {
