@@ -32,11 +32,11 @@ export function ProjectFileTabButton({ file, title, feature, icon: Icon, active,
     {/* One click opens split view. With a mouse the split button shows only while the tab is hovered or focused, and takes
         no space otherwise (owner, 11 December 2026). Touch screens have no hover, so there it always shows. */}
     <Button variant={isActive ? 'default' : 'ghost'} size="sm" aria-current={isActive ? 'page' : undefined} data-state={isActive ? 'active' : 'inactive'} onClick={onSelect}
-      className={cn('max-w-44', fill)} title={`${feature}: ${title}`}>
+      className={cn('max-w-44', fill, showSplit && 'border-r-0 pr-1')} title={`${feature}: ${title}`}>
       <Icon data-icon="inline-start" /><span className="truncate">{title}</span>
     </Button>
     {showSplit && file && <Button variant="ghost" size="icon-sm"
-      className={cn(fill, 'relative before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-px before:rounded-full before:bg-border dark:before:bg-foreground/15',
+      className={cn(fill, 'relative w-6 before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-px before:rounded-full before:bg-border dark:before:bg-foreground/15',
         'pointer-fine:not-group-hover/tab:not-group-focus-within/tab:hidden',
         blocked && 'cursor-not-allowed [&_svg]:opacity-40')}
       aria-label={splitLabel} title={splitLabel} aria-disabled={blocked ? true : undefined}
