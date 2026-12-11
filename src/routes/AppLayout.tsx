@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ProjectTabsContext } from '@/contexts/ProjectTabsContext';
 import { FileWorkspace } from '@/components/FileWorkspace';
-import { paneUrl } from '@/lib/file-panes';
+import { createInFilePane, paneUrl } from '@/lib/file-panes';
 import type { FileSession } from '@/components/NativeFileSession';
 import { WorkspaceContext, type WorkspaceContextValue } from '@/providers/WorkspaceContext';
 import { AIActionScope, type AIActionContextValue } from '@/contexts/AIActionContext';
@@ -760,14 +760,14 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
             onViewChange={setCreateDialogView}
             onViewPlans={() => openCloudPricing(ssoPortalUrl)}
             onOpenDbConnections={() => setIsDbConnectOpen(true)}
-            onCreate={(title, projectId) => {
+            onCreate={(title, projectId) => createInFilePane(projectId, async () => {
               const viewCb = createDialogView;
               if (viewCb === 'notes') return handleSidebarNoteCreate(title, projectId);
               if (viewCb === 'erd') return handleSidebarDiagramCreate(title, projectId);
               if (viewCb === 'drawings') return handleSidebarDrawingCreate(title, projectId);
               if (viewCb === 'flowchart') return handleSidebarFlowchartCreate(title, projectId);
               return null;
-            }}
+            })}
             onRenameSuccess={undefined}
           />
         )}
