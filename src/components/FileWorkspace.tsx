@@ -292,7 +292,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
     <AlertDialog open={!!pending || !!reserving} onOpenChange={value => { if (!value) cancelReplacement(); }}>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>Two files are already open</AlertDialogTitle><AlertDialogDescription>
-          Side by side shows two files at a time. Choose the one that {pending ? <strong>{titleOf(pending)}</strong> : 'the new file'} takes the place of; it stays saved in this Project.
+          Split view shows two files at a time. Choose the one that {pending ? <strong>{titleOf(pending)}</strong> : 'the new file'} takes the place of; it stays saved in this Project.
         </AlertDialogDescription></AlertDialogHeader>
         <AlertDialogBody className="p-4">
           <RadioGroup aria-label="File to replace" value={replaceKey} onValueChange={value => setReplaceKey(String(value))} className="flex flex-col gap-2">
