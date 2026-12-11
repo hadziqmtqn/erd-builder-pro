@@ -16,8 +16,8 @@ import { ReadOnlyFileNotice } from './ReadOnlyFileNotice';
 import { Button } from './ui/button';
 import { AlertDialog, AlertDialogContent, AlertDialogBody, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter } from './ui/alert-dialog';
 
-export function FileWorkspace({ children, root, mainAI, teamState, discussionTarget, onFocusedSession, onPairChange, paneAIRef }: {
-  children: ReactNode; root: WorkspaceContextValue; mainAI: AIActionContextValue; teamState: unknown; discussionTarget: HTMLElement | null; onFocusedSession: (session: FileSession | null) => void; onPairChange: (paired: boolean) => void;
+export function FileWorkspace({ children, root, mainAI, teamState, discussionTarget, onFocusedSession, paneAIRef }: {
+  children: ReactNode; root: WorkspaceContextValue; mainAI: AIActionContextValue; teamState: unknown; discussionTarget: HTMLElement | null; onFocusedSession: (session: FileSession | null) => void;
   /** Filled with a lookup of the AI scope of each open pane, for applying a reply to a file that is not focused. */
   paneAIRef?: MutableRefObject<((key: string) => AIActionContextValue | undefined) | null>;
 }) {
@@ -26,10 +26,6 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
   const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const [panes, setPanes] = useState<PaneFile[]>([]);
   const split = desktop && panes.length === 2;
-  useLayoutEffect(() => {
-    onPairChange(split);
-    return () => onPairChange(false);
-  }, [split, onPairChange]);
   const [focused, setFocused] = useState('');
   const focusedRef = useRef(focused);
   focusedRef.current = focused;

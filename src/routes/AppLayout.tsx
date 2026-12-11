@@ -77,7 +77,7 @@ import { DBConnectPanel } from '@/components/db-connect/DBConnectPanel';
 
 // ── Inner component that uses AIAction context ──
 
-function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocusedSession }: { root: WorkspaceContextValue; session: FileSession | null; mainAI: AIActionContextValue; paired: boolean; onPairChange: (paired: boolean) => void; onFocusedSession: (session: FileSession | null) => void }) {
+function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: WorkspaceContextValue; session: FileSession | null; mainAI: AIActionContextValue; onFocusedSession: (session: FileSession | null) => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [tabsTarget, setTabsTarget] = useState<HTMLDivElement | null>(null);
@@ -615,7 +615,6 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
         <FileSessionContext.Provider value={session?.scope ?? null}><MainHeader
           tabsRef={setTabsTarget}
           documentPath={session ? paneUrl(session.file).split('?')[0] : undefined}
-          sidebarDisabled={paired}
           featureLabel={featureLabel}
           activeProjectName={entityContext?.entityType === 'dbClient' ? activeDbClient?.project?.name : activeProjectName}
           activeFileName={entityContext?.entityType === 'dbClient' ? breadcrumbLabel || '' : activeFileName}
@@ -663,7 +662,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
               <p className="mt-4 text-sm font-medium text-muted-foreground">Loading workspace…</p>
             </div>
           ) : (
-            <FileWorkspace root={root} mainAI={mainAI} teamState={teamState} discussionTarget={discussionTarget} onFocusedSession={onFocusedSession} onPairChange={onPairChange} paneAIRef={paneAIRef}><Outlet key={teamScopeVersion} context={teamState} /></FileWorkspace>
+            <FileWorkspace root={root} mainAI={mainAI} teamState={teamState} discussionTarget={discussionTarget} onFocusedSession={onFocusedSession} paneAIRef={paneAIRef}><Outlet key={teamScopeVersion} context={teamState} /></FileWorkspace>
           )}
         </div>
 
@@ -922,7 +921,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
 
 // ── Root layout: providers wrap inner content ──
 
-function FileSessionShell({ paired, onPairChange }: { paired: boolean; onPairChange: (paired: boolean) => void }) {
+function FileSessionShell() {
   const root = useWorkspace();
   const defaultAI = useAIAction();
   const defaultCanvas = useSettledERDCanvas();
@@ -940,23 +939,24 @@ function FileSessionShell({ paired, onPairChange }: { paired: boolean; onPairCha
   // until the drop, because the ERD route then received nodes that do not change while dragging.
   return <WorkspaceContext.Provider value={workspace}><AIActionScope value={ai}>
     <SettledERDCanvasProvider value={session?.canvas ?? defaultCanvas}>
-      <AppLayoutInner root={root} session={session} mainAI={defaultAI} paired={paired} onPairChange={onPairChange} onFocusedSession={setSession} />
+      <AppLayoutInner root={root} session={session} mainAI={defaultAI} onFocusedSession={setSession} />
     </SettledERDCanvasProvider>
   </AIActionScope></WorkspaceContext.Provider>;
 }
 
 export function AppLayout() {
   const sidebar = useAutoCollapseSidebar();
-  const [paired, setPaired] = useState(false);
   return (
+    // The sidebar keeps its state when a second file opens beside the first: people fold it themselves
+    // (ERD-007.4, owner's call D, 11 December 2026). It used to collapse to the icon rail and lock.
     <SidebarProvider
-      open={paired ? false : sidebar.open}
+      open={sidebar.open}
       onOpenChange={sidebar.onOpenChange}
       className="h-svh overflow-hidden"
       style={{ "--sidebar-width": "17rem" } as React.CSSProperties}
     >
       <AIActionProvider>
-        <FileSessionShell paired={paired} onPairChange={setPaired} />
+        <FileSessionShell />
       </AIActionProvider>
     </SidebarProvider>
   );
