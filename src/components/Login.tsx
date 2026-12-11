@@ -20,6 +20,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 
+const HELP_URL = 'https://docs.erdbuilderpro.com/';
+
 interface LoginProps {
   onLogin: (userData?: any) => void;
   onGuestLogin?: () => void;
@@ -189,7 +191,7 @@ export function Login({ onLogin, onGuestLogin }: LoginProps) {
               <CardDescription>
                 {setupMode
                   ? 'Set the first administrator email and password for this Self-host installation.'
-                  : 'Enter your email below to login to your account'}
+                  : 'ERD Builder Pro: database diagrams, flowcharts and notes in one place. Sign in with your email and password.'}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -305,6 +307,13 @@ export function Login({ onLogin, onGuestLogin }: LoginProps) {
                     {setupMode && (
                       <FieldDescription className="text-center">
                         This setup is available only once for the empty database.
+                      </FieldDescription>
+                    )}
+                    {!setupMode && (
+                      <FieldDescription className="text-center">
+                        Forgot your password? Your administrator can reset it.
+                        <br />
+                        <a href={HELP_URL} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">Help and documentation</a>
                       </FieldDescription>
                     )}
                   </Field>

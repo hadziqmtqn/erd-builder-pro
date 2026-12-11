@@ -45,3 +45,28 @@ export function usePWAInstall() {
 
   return { isInstallable, installApp };
 }
+
+type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>;
+const VISITS_KEY = 'pwa-install-visits';
+const VISIT_COUNTED_KEY = 'pwa-install-visit-counted';
+const OFFERED_KEY = 'pwa-install-offered';
+
+/**
+ * Whether to offer installing the app now (ERD-007.6): never on the first visit, once from the second visit on.
+ * A visit is a browser session; the count and the offer are kept in localStorage.
+ */
+export function shouldOfferInstall(local: KeyValueStore, session: KeyValueStore): boolean {
+  try {
+    let visits = Number(local.getItem(VISITS_KEY)) || 0;
+    if (!session.getItem(VISIT_COUNTED_KEY)) {
+      visits += 1;
+      local.setItem(VISITS_KEY, String(visits));
+      session.setItem(VISIT_COUNTED_KEY, '1');
+    }
+    if (visits < 2 || local.getItem(OFFERED_KEY)) return false;
+    local.setItem(OFFERED_KEY, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
