@@ -27,14 +27,16 @@ export function ProjectFileTabButton({ file, title, feature, icon: Icon, active,
   const blocked = panes && !inSplit ? splitBlockedReason(!panes.desktop, alone, isActive, panes.files.length) : null;
   const splitLabel = blocked ?? (inSplit ? `Close split view: ${title}` : `Open in split view: ${title}`);
   return <ButtonGroup aria-label={title}>
-    {/* One click opens or closes split view. The active tab keeps one solid shape with a soft divider (shadcn button group). */}
+    {/* One click opens or closes split view. The two buttons share one shape; a short inset line divides them instead of a full border. */}
     <Button variant={isActive ? 'default' : 'outline'} size="sm" aria-current={isActive ? 'page' : undefined} data-state={isActive ? 'active' : 'inactive'} onClick={onSelect}
-      className={cn('max-w-44', isActive ? 'border-primary' : 'border-input', showSplit && isActive && 'border-r-primary-foreground/20')}
+      className={cn('max-w-44', isActive ? 'border-primary' : 'border-input', showSplit && 'border-r-0')}
       title={`${feature}: ${title}`}>
       <Icon data-icon="inline-start" /><span className="truncate">{title}</span>
     </Button>
     {showSplit && file && <Button variant={isActive ? 'default' : 'outline'} size="icon-sm"
-      className={cn(isActive ? 'border-primary' : 'border-input', blocked && 'cursor-not-allowed [&_svg]:opacity-40')}
+      className={cn('relative before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-px before:rounded-full',
+        isActive ? 'border-primary before:bg-primary-foreground/25' : 'border-input before:bg-border dark:before:bg-foreground/15',
+        blocked && 'cursor-not-allowed [&_svg]:opacity-40')}
       aria-label={splitLabel} title={splitLabel} aria-pressed={inSplit} aria-disabled={blocked ? true : undefined}
       onClick={() => {
         // A tooltip does not show on touch, so a tap on a blocked button says why in a toast.
