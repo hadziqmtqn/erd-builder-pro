@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight, Database, DatabaseZap, FileText, GitBranch, PenTool, Plus } from 'lucide-react'
 import { useFilePanes } from '@/contexts/FilePanesContext'
-import { type PaneFile } from '@/lib/file-panes'
+import { createInFilePane, type PaneFile } from '@/lib/file-panes'
 import { ProjectFileTabButton } from './ProjectFileTabButton'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { Input } from '@/components/ui/input'
@@ -225,10 +225,14 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
     setCreating(true)
     try {
       const pid = String(projectId)
-      if (createType === 'notes') await handleSidebarNoteCreate(name, pid)
-      else if (createType === 'erd') await handleSidebarDiagramCreate(name, pid)
-      else if (createType === 'flowchart') await handleSidebarFlowchartCreate(name, pid)
-      else await handleSidebarDrawingCreate(name, pid)
+      const created = await createInFilePane(pid, () => {
+        if (createType === 'notes') return handleSidebarNoteCreate(name, pid)
+        if (createType === 'erd') return handleSidebarDiagramCreate(name, pid)
+        if (createType === 'flowchart') return handleSidebarFlowchartCreate(name, pid)
+        return handleSidebarDrawingCreate(name, pid)
+      })
+      // Cancelled choice of the open file to replace: keep the form so the name is not lost.
+      if (!created) return
       setCreateOpen(false)
       setNewName('')
     } finally {

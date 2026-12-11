@@ -8,7 +8,7 @@ import type { WorkspaceContextValue } from '@/providers/WorkspaceContext';
 import type { AIActionContextValue } from '@/contexts/AIActionContext';
 import type { FileSessionScope } from '@/contexts/FileSessionContext';
 import { FilePanesContext } from '@/contexts/FilePanesContext';
-import { findPaneDocument, focusesPane, loadedPaneTitle, paneAddressUrl, paneDocumentTitle, paneKey, paneRequest, paneUrl, PANE_FLUSH_CHILDREN, PANE_REQUEST, validPaneFile, type PaneFile } from '@/lib/file-panes';
+import { findPaneDocument, focusesPane, loadedPaneTitle, paneAddressUrl, paneDocumentTitle, paneKey, paneRequest, paneUrl, PANE_FLUSH_CHILDREN, PANE_RELEASE, PANE_REQUEST, PANE_RESERVE, validPaneFile, type PaneFile } from '@/lib/file-panes';
 import { flushPaneFile } from '@/lib/pane-save';
 import { NativeFileSession, type FileSession } from './NativeFileSession';
 import { ProjectFileTabs } from './ProjectFileTabs';
@@ -35,6 +35,10 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const [pending, setPending] = useState<PaneFile | null>(null);
+  // A file about to be created while two are open: the person picks the open file it replaces before it exists
+  // (ERD-007.5). `reserved` holds that choice until the new file's route arrives.
+  const [reserving, setReserving] = useState<((chosen: boolean) => void) | null>(null);
+  const reserved = useRef<string | null>(null);
   // Name of the document each pane has loaded; it replaces the guess made when the pane was opened (BUG-045).
   const [loadedTitles, setLoadedTitles] = useState<Record<string, string>>({});
   const titleOf = (file: PaneFile) => loadedTitles[paneKey(file)] || file.title;
@@ -76,6 +80,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
   useEffect(() => () => onFocusedSession(null), [onFocusedSession]);
   useEffect(() => {
     setPanes([]); setPending(null); setFocused(''); setLoadedTitles({}); sessions.current.clear(); scopes.current.clear(); onFocusedSession(null);
+    reserved.current = null;
   }, [scope, onFocusedSession]);
   useEffect(() => {
     if (root.isPublicView) { setPanes([]); setPending(null); setFocused(''); onFocusedSession(null); }
@@ -121,6 +126,13 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
       if (!panes.length) await flushPaneFile(root);
       setPanes([...(panes.length ? panes : [base]), file]); focus(file);
     });
+  };
+  const replacePane = async (next: PaneFile, key: string) => {
+    const replaced = panes.find(file => paneKey(file) === key);
+    if (!replaced) return null;
+    await flush(replaced); sessions.current.delete(key); scopes.current.delete(key);
+    setPanes(panes.map(file => paneKey(file) === key ? next : file)); focus(next);
+    return replaced;
   };
   const select = (file: PaneFile) => {
     if (panes.some(p => paneKey(p) === paneKey(file))) { focus(file); return; }
@@ -168,6 +180,9 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
     const existing = loaded && panes.find(file => paneKey(file) === paneKey(loaded));
     if (match && existing) { focus(existing); return; }
     if (match && loaded && panes.length === 2 && loaded.projectId === panes[0].projectId) {
+      const key = reserved.current;
+      reserved.current = null;
+      if (key && panes.some(file => paneKey(file) === key)) { void perform(async () => { await replacePane(loaded, key); }); return; }
       rollbackRoute.current = before; setPending(loaded); setReplaceKey(''); return;
     }
     void perform(async () => {
@@ -191,6 +206,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
   }, [panes, focused]);
   const cancelReplacement = () => {
     if (busy) return;
+    if (reserving) { reserving(false); setReserving(null); return; }
     setPending(null);
     if (rollbackRoute.current) {
       lastRoute.current = rollbackRoute.current; navigate(rollbackRoute.current, { replace: true }); rollbackRoute.current = null;
@@ -203,6 +219,20 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
     };
     window.addEventListener(PANE_REQUEST, request);
     return () => window.removeEventListener(PANE_REQUEST, request);
+  }, []);
+  const splitRef = useRef({ split, projectId: panes[0]?.projectId });
+  splitRef.current = { split, projectId: panes[0]?.projectId };
+  useEffect(() => {
+    const reserve = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId: string | null; handled: boolean; chosen: Promise<boolean> }>).detail;
+      if (!detail || !splitRef.current.split || detail.projectId !== splitRef.current.projectId) return;
+      detail.handled = true;
+      detail.chosen = new Promise<boolean>(resolve => { setReplaceKey(''); setReserving(() => resolve); });
+    };
+    const release = () => { reserved.current = null; };
+    window.addEventListener(PANE_RESERVE, reserve);
+    window.addEventListener(PANE_RELEASE, release);
+    return () => { window.removeEventListener(PANE_RESERVE, reserve); window.removeEventListener(PANE_RELEASE, release); };
   }, []);
   useEffect(() => {
     const move = (event: PointerEvent) => {
@@ -251,9 +281,11 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
         })}
       </div>}
     </div>
-    <AlertDialog open={!!pending} onOpenChange={value => { if (!value) cancelReplacement(); }}>
+    <AlertDialog open={!!pending || !!reserving} onOpenChange={value => { if (!value) cancelReplacement(); }}>
       <AlertDialogContent>
-        <AlertDialogHeader><AlertDialogTitle>Replace an open file</AlertDialogTitle><AlertDialogDescription>Choose the file to close before opening {pending && titleOf(pending)}.</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogHeader><AlertDialogTitle>Two files are already open</AlertDialogTitle><AlertDialogDescription>
+          Side by side shows two files at a time. Choose the one that {pending ? <strong>{titleOf(pending)}</strong> : 'the new file'} takes the place of; it stays saved in this Project.
+        </AlertDialogDescription></AlertDialogHeader>
         <AlertDialogBody className="p-4">
           <RadioGroup aria-label="File to replace" value={replaceKey} onValueChange={value => setReplaceKey(String(value))} className="flex flex-col gap-2">
             {panes.map(file => <label key={paneKey(file)} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
@@ -263,14 +295,17 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
           </RadioGroup>
         </AlertDialogBody>
         <AlertDialogFooter><Button variant="outline" disabled={busy} onClick={cancelReplacement}>Cancel</Button>
-          <Button disabled={!replaceKey || busy} onClick={() => void perform(async () => {
-            const replaced = panes.find(file => paneKey(file) === replaceKey);
-            if (!pending || !replaced) return;
-            await flush(replaced); sessions.current.delete(replaceKey); scopes.current.delete(replaceKey);
-            setPanes(panes.map(file => paneKey(file) === replaceKey ? pending : file)); focus(pending); setPending(null);
-            rollbackRoute.current = null;
-            if (loaded && paneKey(loaded) === paneKey(replaced)) navigate(paneUrl(pending), { replace: true });
-          })}>Replace file</Button></AlertDialogFooter>
+          <Button disabled={!replaceKey || busy} onClick={() => {
+            if (reserving) { reserved.current = replaceKey; reserving(true); setReserving(null); return; }
+            void perform(async () => {
+              if (!pending) return;
+              const replaced = await replacePane(pending, replaceKey);
+              if (!replaced) return;
+              setPending(null);
+              rollbackRoute.current = null;
+              if (loaded && paneKey(loaded) === paneKey(replaced)) navigate(paneUrl(pending), { replace: true });
+            });
+          }}>{reserving ? 'Create here' : 'Replace file'}</Button></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   </FilePanesContext.Provider>;

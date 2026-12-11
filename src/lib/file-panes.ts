@@ -2,6 +2,8 @@ export type PaneFile = { type: 'notes' | 'erd' | 'flowchart' | 'drawings'; uid: 
 export const PANE_REQUEST = 'workspace:open-file-pane';
 export const PANE_FLUSH_CHILDREN = 'workspace:flush-child-panes';
 export const NOTE_PANE_SNAPSHOT = 'workspace:note-editor-snapshot';
+export const PANE_RESERVE = 'workspace:reserve-file-pane';
+export const PANE_RELEASE = 'workspace:release-file-pane';
 export const paneKey = (file: PaneFile) => `${file.type}:${file.uid}`;
 /** A press or focus on a pane's close button (`data-pane-close`) must not focus the pane it is about to close (BUG-041). */
 export const focusesPane = (target: EventTarget | null) =>
@@ -60,6 +62,25 @@ export function validPaneFile(value: unknown): value is PaneFile {
 
 export function requestFilePane(file: PaneFile) {
   window.dispatchEvent(new CustomEvent(PANE_REQUEST, { detail: { file } }));
+}
+
+/**
+ * Creates a file in a Project whose two files are open side by side only after the person has chosen which open file
+ * it replaces (ERD-007.5, owner's call E, 11 December 2026), so a cancelled choice never leaves a file behind that is
+ * not open. Without two open files of that Project, `create` runs at once. Returns null when the choice is cancelled.
+ */
+export async function createInFilePane<T>(projectId: string | number | null | undefined, create: () => Promise<T>): Promise<T | null> {
+  const detail = { projectId: projectId == null ? null : String(projectId), handled: false, chosen: Promise.resolve(true) };
+  window.dispatchEvent(new CustomEvent(PANE_RESERVE, { detail }));
+  if (!(await detail.chosen)) return null;
+  try {
+    const created = await create();
+    if (!created && detail.handled) window.dispatchEvent(new Event(PANE_RELEASE));
+    return created;
+  } catch (error) {
+    if (detail.handled) window.dispatchEvent(new Event(PANE_RELEASE));
+    throw error;
+  }
 }
 
 export async function flushChildPanes() {
