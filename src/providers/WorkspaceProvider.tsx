@@ -27,7 +27,7 @@ import { useFlowcharts } from '../hooks/useFlowcharts';
 import { useTrash } from '../hooks/useTrash';
 import { useConnectionStatus } from '../hooks/useConnectionStatus';
 import { offerLatestVersion, useSyncService } from '../hooks/useSyncService';
-import { usePWAInstall } from '../hooks/usePWAInstall';
+import { shouldOfferInstall, usePWAInstall } from '../hooks/usePWAInstall';
 import { useRealtimeSync } from '../hooks/useRealtimeSync';
 import { openFileEventsPath, useFileChanges } from '../hooks/useFileChanges';
 import { documentVersionKey, getCachedDiagramVersion } from '../lib/diagramVersioning';
@@ -677,16 +677,14 @@ export function WorkspaceProvider({
       const savedToken = sessionStorage.getItem(`share_token_${shareInfo.uid}`);
       fetchPublicDocument(shareInfo.type, shareInfo.uid, setNodes, setEdges, savedToken || undefined);
     }
-    if (isInstallable) {
-      const hasSeenToast = sessionStorage.getItem('pwa-install-toast-shown');
-      if (!hasSeenToast) {
-        toast('✨ Enhance your experience', {
-          description: 'Install ERD Builder Pro as a desktop app for offline access and better performance.',
-          action: { label: 'Install', onClick: () => installApp() },
-          duration: 10000,
-        });
-        sessionStorage.setItem('pwa-install-toast-shown', 'true');
-      }
+    // Not on the first visit, and in a corner so it does not cover the file tabs or the dashboard (ERD-007.6).
+    if (isInstallable && shouldOfferInstall(localStorage, sessionStorage)) {
+      toast('Install ERD Builder Pro', {
+        description: 'Open it as an app from your desktop, with offline access.',
+        action: { label: 'Install', onClick: () => installApp() },
+        duration: 10000,
+        position: 'bottom-right',
+      });
     }
   }, [isInstallable, installApp]);
 

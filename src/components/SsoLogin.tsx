@@ -68,7 +68,7 @@ export function SsoLogin({ configured, loginUrl, onLogin }: SsoLoginProps) {
           <CardDescription>
             {linkRequired
               ? "This verified SSO email already belongs to a Cloud account. Enter that account's current password to confirm ownership."
-              : "Your account and subscription are managed by ERDBPro SaaS."}
+              : "Design database diagrams, flowcharts and notes in one place."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -92,8 +92,11 @@ export function SsoLogin({ configured, loginUrl, onLogin }: SsoLoginProps) {
             <>
               <Button className="w-full" disabled={!configured} onClick={() => window.location.assign(`${getApiBaseUrl()}${loginUrl}`)}>
                 <LogIn data-icon="inline-start" />
-                Continue with ERDBPro SSO
+                Sign in or create an account
               </Button>
+              <p className="mt-3 text-center text-sm text-muted-foreground">
+                You continue on the ERD Builder Pro account site (ERDBPro SSO), then come back here. Your account and plan are managed there.
+              </p>
               {!configured && <p className="mt-3 text-center text-sm text-destructive">SSO configuration is incomplete.</p>}
             </>
           )}
