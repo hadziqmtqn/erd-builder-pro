@@ -1,5 +1,6 @@
 import type { ElementType } from 'react';
 import { Columns2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useFilePanes } from '@/contexts/FilePanesContext';
 import { paneKey, type PaneFile } from '@/lib/file-panes';
 import { cn } from '@/lib/utils';
@@ -7,7 +8,8 @@ import { Button } from './ui/button';
 import { ButtonGroup } from './ui/button-group';
 
 /** Why a file cannot open in split view yet, or null when it can (ERD-007.4). */
-export function splitBlockedReason(alone: boolean, isActive: boolean, openCount: number) {
+export function splitBlockedReason(narrow: boolean, alone: boolean, isActive: boolean, openCount: number) {
+  if (narrow) return 'Split view needs a wider window, at least 1024 pixels';
   if (alone) return 'Split view needs at least 2 files in this Project';
   if (isActive && openCount < 2) return "This file is open. Use the split button on another file's tab to show it beside this one";
   return null;
@@ -19,9 +21,10 @@ export function ProjectFileTabButton({ file, title, feature, icon: Icon, active,
   const panes = useFilePanes();
   const isOpen = file && panes?.files.some(open => paneKey(open) === paneKey(file));
   const isActive = panes?.files.length ? !!isOpen : active;
-  const showSplit = Boolean(panes?.desktop && panes.canSplit && file);
+  // On a narrow window the button stays and says why split view is not available, instead of disappearing.
+  const showSplit = Boolean(panes?.canSplit && file);
   const inSplit = Boolean(isOpen && panes?.files.length === 2);
-  const blocked = panes && !inSplit ? splitBlockedReason(alone, isActive, panes.files.length) : null;
+  const blocked = panes && !inSplit ? splitBlockedReason(!panes.desktop, alone, isActive, panes.files.length) : null;
   const splitLabel = blocked ?? (inSplit ? `Close split view: ${title}` : `Open in split view: ${title}`);
   return <ButtonGroup aria-label={title}>
     {/* One click opens or closes split view. The active tab keeps one solid shape with a soft divider (shadcn button group). */}
@@ -34,7 +37,9 @@ export function ProjectFileTabButton({ file, title, feature, icon: Icon, active,
       className={cn(isActive ? 'border-primary' : 'border-input', blocked && 'cursor-not-allowed [&_svg]:opacity-40')}
       aria-label={splitLabel} title={splitLabel} aria-pressed={inSplit} aria-disabled={blocked ? true : undefined}
       onClick={() => {
-        if (blocked || !panes) return;
+        // A tooltip does not show on touch, so a tap on a blocked button says why in a toast.
+        if (blocked) { toast(blocked); return; }
+        if (!panes) return;
         if (inSplit) panes.close(file); else panes.open(file);
       }}>
       <Columns2 />
