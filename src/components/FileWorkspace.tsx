@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { Database, FileText, GitBranch, PenTool, X } from 'lucide-react';
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
 import { toast } from 'sonner';
@@ -15,6 +15,11 @@ import { ProjectFileTabs } from './ProjectFileTabs';
 import { ReadOnlyFileNotice } from './ReadOnlyFileNotice';
 import { Button } from './ui/button';
 import { AlertDialog, AlertDialogContent, AlertDialogBody, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter } from './ui/alert-dialog';
+
+// Pane headers and the replace dialog name each file's kind with the same icon and label as its tab (ERD-007.4).
+const PANE_KIND: Record<PaneFile['type'], { icon: typeof FileText; label: string }> = {
+  notes: { icon: FileText, label: 'Notes' }, erd: { icon: Database, label: 'ERD Builder' }, flowchart: { icon: GitBranch, label: 'Flowchart' }, drawings: { icon: PenTool, label: 'Drawings' },
+};
 
 export function FileWorkspace({ children, root, mainAI, teamState, discussionTarget, onFocusedSession, paneAIRef }: {
   children: ReactNode; root: WorkspaceContextValue; mainAI: AIActionContextValue; teamState: unknown; discussionTarget: HTMLElement | null; onFocusedSession: (session: FileSession | null) => void;
@@ -236,7 +241,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
               // which file the header Actions, Share and History act on (BUG-049).
               className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden${split ? ` rounded-lg border-2 ${focused === key ? 'border-foreground' : 'border-transparent'}` : ''}`} style={split ? { width: index === 0 ? `${percent}%` : undefined, flex: index === 1 ? 1 : undefined } : { flex: 1 }}>
               {split && <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 text-sm">
-                <span className="truncate">{titleOf(file)}</span><Button variant="ghost" size="icon-sm" aria-label={`Close pane: ${titleOf(file)}`} data-pane-close disabled={busy} onClick={() => close(file)}><X /></Button>
+                <span className="flex min-w-0 items-center gap-2">{(() => { const Kind = PANE_KIND[file.type]; return <Kind.icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />; })()}<span className="truncate">{titleOf(file)}</span><span className="shrink-0 text-xs text-muted-foreground">{PANE_KIND[file.type].label}</span></span><Button variant="ghost" size="icon-sm" aria-label={`Close pane: ${titleOf(file)}`} data-pane-close disabled={busy} onClick={() => close(file)}><X /></Button>
               </div>}
               <div ref={sessionScope.host} className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden [transform:translateZ(0)]">
                 <NativeFileSession file={file} active={focused === key} scope={sessionScope} root={root} mainAI={mainAI} teamState={editorTeam} discussionTarget={discussionTarget} onUpdate={publish} onNavigate={navigateSession} />
@@ -253,7 +258,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
           <RadioGroup aria-label="File to replace" value={replaceKey} onValueChange={value => setReplaceKey(String(value))} className="flex flex-col gap-2">
             {panes.map(file => <label key={paneKey(file)} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
               <Radio.Root value={paneKey(file)} className="flex size-4 shrink-0 items-center justify-center rounded-full border border-input data-checked:border-primary focus-visible:ring-2 focus-visible:ring-ring"><Radio.Indicator className="size-2 rounded-full bg-primary" /></Radio.Root>
-              <span className="min-w-0"><span className="block truncate">{titleOf(file)}</span><span className="text-xs text-muted-foreground">{{ notes: 'Notes', erd: 'ERD Builder', flowchart: 'Flowchart', drawings: 'Drawings' }[file.type]}</span></span>
+              <span className="min-w-0"><span className="block truncate">{titleOf(file)}</span><span className="text-xs text-muted-foreground">{PANE_KIND[file.type].label}</span></span>
             </label>)}
           </RadioGroup>
         </AlertDialogBody>

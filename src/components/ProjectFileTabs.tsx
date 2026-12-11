@@ -237,6 +237,8 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
   }
 
   // The strip scrolls sideways when a Project has more files than fit; the arrows only show when there is more to reach.
+  // Files that can open in split view; DB Client does not (ERD-007.4).
+  const splitFileCount = projectFiles.filter(item => item.type !== 'db-client').length
   const stripRef = useRef<HTMLDivElement>(null)
   const [reach, setReach] = useState({ before: false, after: false })
   const measureReach = useCallback(() => {
@@ -318,7 +320,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
             const pane: PaneFile | null = type === 'db-client' ? null : { type, uid: String(uid), title: getFileName(file), projectId: String(projectId) }
             return (
               <ProjectFileTabButton key={`${type}-${uid}`} file={pane} title={getFileName(file)} feature={feature.label} icon={Icon}
-                active={currentView === type && String(activeUid) === String(uid)} onSelect={() => navigateTo(type, file)} />
+                active={currentView === type && String(activeUid) === String(uid)} alone={splitFileCount < 2} onSelect={() => navigateTo(type, file)} />
             )
           })}
           </div>
