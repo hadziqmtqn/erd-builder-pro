@@ -29,15 +29,15 @@ export function ProjectFileTabButton({ file, title, feature, icon: Icon, active,
   // Hovering anywhere on the tab fills both halves as one shape.
   const fill = isActive ? '' : 'group-hover/tab:bg-muted group-hover/tab:text-foreground dark:group-hover/tab:bg-muted/50';
   return <ButtonGroup aria-label={title} className="group/tab shadow-none">
-    {/* One click opens split view. With a mouse the split button shows only while the tab is hovered or focused, and takes
-        no space otherwise (owner, 11 December 2026). Touch screens have no hover, so there it always shows. */}
+    {/* One click opens split view. With a mouse the split button shows only while the tab is hovered or focused; its space
+        is kept so the tabs do not move. Touch screens have no hover, so there it always shows. */}
     <Button variant={isActive ? 'default' : 'ghost'} size="sm" aria-current={isActive ? 'page' : undefined} data-state={isActive ? 'active' : 'inactive'} onClick={onSelect}
       className={cn('max-w-44', fill, showSplit && 'border-r-0 pr-1')} title={`${feature}: ${title}`}>
       <Icon data-icon="inline-start" /><span className="truncate">{title}</span>
     </Button>
     {showSplit && file && <Button variant="ghost" size="icon-sm"
-      className={cn(fill, 'relative w-6 before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-px before:rounded-full before:bg-border dark:before:bg-foreground/15',
-        'pointer-fine:not-group-hover/tab:not-group-focus-within/tab:hidden',
+      className={cn(fill, 'relative w-6 transition-opacity before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-px before:rounded-full before:bg-border dark:before:bg-foreground/15',
+        'pointer-fine:not-group-hover/tab:not-group-focus-within/tab:before:opacity-0 pointer-fine:not-group-hover/tab:not-group-focus-within/tab:[&_svg]:opacity-0',
         blocked && 'cursor-not-allowed [&_svg]:opacity-40')}
       aria-label={splitLabel} title={splitLabel} aria-disabled={blocked ? true : undefined}
       onClick={() => {
