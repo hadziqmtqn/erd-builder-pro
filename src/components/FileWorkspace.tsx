@@ -112,6 +112,11 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
     focusedRef.current = paneKey(file); setFocused(paneKey(file));
     onFocusedSession(sessions.current.get(paneKey(file)) ?? null);
   };
+  const takeReserved = () => {
+    const key = reserved.current;
+    reserved.current = null;
+    return key && panes.some(file => paneKey(file) === key) ? key : null;
+  };
   const open = (file: PaneFile) => {
     const base = panes[0] ?? current;
     if ((!desktop && !file.previewSchema) || !base || paneRequest(panes, base, file) === 'reject') return;
@@ -120,7 +125,12 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
       focus(file); return;
     }
     if (!panes.length && paneKey(base) === paneKey(file)) return;
-    if (panes.length === 2) { setPending(file); setReplaceKey(''); return; }
+    if (panes.length === 2) {
+      // A file created after its pane was chosen opens through here in split view, not through the route (ERD-007.5).
+      const key = takeReserved();
+      if (key) { void perform(async () => { await replacePane(file, key); }); return; }
+      setPending(file); setReplaceKey(''); return;
+    }
     void perform(async () => {
       if (!panes.length) await flushPaneFile(root);
       setPanes([...(panes.length ? panes : [base]), file]); focus(file);
@@ -179,9 +189,8 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
     const existing = loaded && panes.find(file => paneKey(file) === paneKey(loaded));
     if (match && existing) { focus(existing); return; }
     if (match && loaded && panes.length === 2 && loaded.projectId === panes[0].projectId) {
-      const key = reserved.current;
-      reserved.current = null;
-      if (key && panes.some(file => paneKey(file) === key)) { void perform(async () => { await replacePane(loaded, key); }); return; }
+      const key = takeReserved();
+      if (key) { void perform(async () => { await replacePane(loaded, key); }); return; }
       rollbackRoute.current = before; setPending(loaded); setReplaceKey(''); return;
     }
     void perform(async () => {
