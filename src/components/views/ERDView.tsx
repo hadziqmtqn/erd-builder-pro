@@ -332,7 +332,7 @@ const ERDViewComponent = ({
     }
     setMultiSelectedIds([]);
     onNodeClick(e, n);
-    panelsNodeClick(n.id);
+    panelsNodeClick(n.id, e.target);
   }, [onNodeClick, panelsNodeClick]);
 
   // The DB Client view passes neither handler.

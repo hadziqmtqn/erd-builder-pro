@@ -155,6 +155,10 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
     editTable?.(id);
   }, [isReadOnly, isNotesCompanion, id, setSelectedNodeId, editTable]);
 
+  // ERD-007.3: a single click on a table opens its editor (owner's call A, 11 December 2026). The Notes companion
+  // pane keeps double-click, so its hint stays.
+  const editHint = isReadOnly ? undefined : isNotesCompanion ? "Double-click to edit table" : "Click to edit table";
+
   const handleDeleteClick = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -238,12 +242,12 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
           className="px-3 py-2 flex items-center justify-between border-b-2 cursor-pointer group/header"
           style={{ backgroundColor: headerBg, borderColor: borderColor }}
           onDoubleClick={isReadOnly ? undefined : handleEdit}
-          title={isReadOnly ? undefined : "Double-click to edit table"}
+          title={editHint}
         >
           <div className="flex items-center gap-2">
             <Database className="w-4 h-4 transition-transform group-hover/header:rotate-12" style={{ color: borderColor }} />
             <span className={cn(
-              "font-bold text-sm tracking-wide uppercase",
+              "font-bold text-sm",
               diffState === 'deleted' && "line-through text-red-400"
             )}>
               {data.name}
@@ -312,7 +316,7 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
         <div
           className={cn("flex flex-col", !isReadOnly && "cursor-pointer")}
           onDoubleClick={isReadOnly ? undefined : handleEdit}
-          title={isReadOnly ? undefined : "Double-click to edit table"}
+          title={editHint}
         >
           {sortedColumns.map((col: any) => (
             <EntityColumnRow
