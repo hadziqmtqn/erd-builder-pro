@@ -334,14 +334,17 @@ const ERDViewComponent = ({
   // ERD-007.4: keep the middle of the diagram in view when the ERD area changes size (split view, divider, sidebar).
   // It watches the whole area, not the canvas, so the docked table editor opening beside the canvas (which brings
   // its table into view itself) does not move the diagram.
+  // The floating table editor locks the canvas and sits beside its table, so the diagram stays put while it is open.
   const { layoutRef } = panels;
+  const holdCanvas = React.useRef(panels.popoverFloating);
+  holdCanvas.current = panels.popoverFloating;
   React.useEffect(() => {
     const area = layoutRef.current;
     if (!area || typeof ResizeObserver === 'undefined') return;
     let size = { width: area.clientWidth, height: area.clientHeight };
     const observer = new ResizeObserver(() => {
       const next = { width: area.clientWidth, height: area.clientHeight };
-      const moved = keepCanvasCenter(getViewport(), size, next);
+      const moved = holdCanvas.current ? null : keepCanvasCenter(getViewport(), size, next);
       size = next;
       if (moved) void setViewport(moved, { duration: 0 });
     });
