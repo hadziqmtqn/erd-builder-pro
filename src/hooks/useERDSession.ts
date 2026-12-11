@@ -543,6 +543,7 @@ export function useERDSession(
       options?.broadcastNodeUpdate?.(newNode.id, newNode.data);
       return next;
     });
+    return id;
   };
 
   const updateEntity = useCallback((updatedEntity: Entity) => {

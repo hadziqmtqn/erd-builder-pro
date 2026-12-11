@@ -46,7 +46,11 @@ interface ColumnRowProps {
   onDoubleClick?: (event: React.MouseEvent) => void;
 }
 
-const handleBaseClass = '!w-2 !h-2 !border-none cursor-crosshair opacity-0 transition-opacity duration-150 group-hover:!opacity-100 group-focus-within:!opacity-100';
+// ERD-007.3: connection points show faintly on the whole table under the cursor (or selected) so they can be found,
+// and fully on the hovered row; they are big enough to grab.
+const handleBaseClass = '!w-3 !h-3 !border-2 !border-background cursor-crosshair opacity-0 transition-opacity duration-150 group-hover/table:!opacity-50 in-[.selected]:!opacity-50 group-hover:!opacity-100 group-focus-within:!opacity-100';
+
+const HANDLE_HINT = 'Drag to a column of another table to link them';
 
 const EntityColumnRow = memo(({ col, borderColor, typeColor, hideHandles, onDoubleClick }: ColumnRowProps) => {
   const isFk = col._is_fk;
@@ -74,18 +78,18 @@ const EntityColumnRow = memo(({ col, borderColor, typeColor, hideHandles, onDoub
     >
       {hideHandles ? <>
         {col._is_ref && <>
-          <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} style={leftStyle} />
-          <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} style={rightStyle} />
+          <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
+          <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
         </>}
         {col._is_fk && <>
-          <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} style={leftStyle} />
-          <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} style={rightStyle} />
+          <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
+          <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
         </>}
       </> : <>
-        <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} style={leftStyle} />
-        <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} style={leftStyle} />
-        <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} style={rightStyle} />
-        <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} style={rightStyle} />
+        <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
+        <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
+        <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
+        <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
       </>}
 
       <div className="flex items-center gap-2">
@@ -216,7 +220,7 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
   }, [data.color, diffState]);
 
   const containerClasses = useMemo(() => cn(
-    "bg-card text-foreground rounded-lg border-2 min-w-[220px] erd-node-container",
+    "group/table bg-card text-foreground rounded-lg border-2 min-w-[220px] erd-node-container",
     selected && "ring-2 ring-primary/50",
     diffState === 'new' && "shadow-[0_0_20px_rgba(16,185,129,0.35)] border-emerald-500/50",
     diffState === 'deleted' && "opacity-40 shadow-[0_0_15px_rgba(239,68,68,0.25)] border-red-500/50",

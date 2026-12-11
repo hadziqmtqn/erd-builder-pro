@@ -86,7 +86,7 @@ interface ERDViewProps {
   onEdgeClick?: (event: React.MouseEvent, edge: Edge) => void;
   onPaneClick: () => void;
   onMove: (event: any, viewport: any) => void;
-  addEntity: () => void;
+  addEntity: () => string | void;
   onImportSQL?: () => void;
   onAutoLayout?: () => void;
   onDatabaseSchemaApplied?: (nodes: Node<Entity>[], edges: Edge[], schema: any) => void;
@@ -127,7 +127,15 @@ import { EditERDTableContext } from '@/contexts/ERDPanelContext';
 import { ERDExplorer } from '@/components/diagram/ERDExplorer';
 import { ERDTablePopover } from '@/components/diagram/ERDTablePopover';
 import { ERDDBMLDrawer } from '@/components/diagram/ERDDBMLDrawer';
+import { ERDEmptyHint } from '@/components/diagram/ERDEmptyHint';
 import { useERDPanels } from '@/hooks/useERDPanels';
+
+/** Focuses and selects a table's name field once its editor has rendered (a few frames at most). */
+function focusTableName(id: string, frames = 30) {
+  const input = document.querySelector<HTMLInputElement>(`[data-table-name-input="${CSS.escape(id)}"]`);
+  if (input) { input.focus(); input.select(); return; }
+  if (frames > 0) requestAnimationFrame(() => focusTableName(id, frames - 1));
+}
 
 const ERDViewComponent = ({
   nodes,
@@ -320,6 +328,14 @@ const ERDViewComponent = ({
   const [showChecklist, setShowChecklist] = useState(false);
   const panels = useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled: !isProductionDb, diffPending: pendingDiff !== null });
   const { onNodeClick: panelsNodeClick, onNodeDoubleClick: panelsNodeDoubleClick, onPaneClick: panelsPaneClick, onEdgeClick: panelsEdgeClick } = panels;
+  const { editTable } = panels;
+
+  // ERD-007.3: a new table opens its editor with the name selected, so typing names it straight away.
+  const addTable = useCallback(() => {
+    const id = addEntity();
+    if (!id || !canEdit) return;
+    requestAnimationFrame(() => void editTable(id).then(() => focusTableName(id)));
+  }, [addEntity, canEdit, editTable]);
 
   const handleNodeClickLocal = useCallback((e: React.MouseEvent, n: Node) => {
     if (e.ctrlKey || e.metaKey) {
@@ -816,7 +832,7 @@ const ERDViewComponent = ({
 
       {!pendingDiff && <ERDToolbar
         isReadOnly={isReadOnly} isProductionDb={isProductionDb}
-        addEntity={addEntity} onImportSQL={onImportSQL} onAutoLayout={onAutoLayout}
+        addEntity={addTable} onImportSQL={onImportSQL} onAutoLayout={onAutoLayout}
         explorerOpen={panels.explorerOpen} explorerShortcut={panels.explorerShortcut}
         onToggleExplorer={panels.explorerOpen ? panels.closeExplorer : panels.openExplorer}
         onOpenDBML={panels.toggleDBML}
@@ -829,6 +845,7 @@ const ERDViewComponent = ({
           <div className="w-5 h-5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
         </div>
       )}
+      {canEdit && !isLoading && !pendingDiff && nodes.length === 0 && <ERDEmptyHint onAddTable={addTable} onImportSQL={onImportSQL} onOpenDBML={panels.toggleDBML} />}
       <div ref={canvasRef} className="flex-1">
         <ReactFlow
           id={isProductionDb ? `db-client-${sourceConnectionId}` : activeDiagram?.uid ? `erd-${activeDiagram.uid}` : undefined}

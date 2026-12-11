@@ -377,6 +377,7 @@ export default function PropertiesPanel({
                 value={editingEntity.name}
                 onChange={(e) => handleEntityNameChange(e.target.value)}
                 onBlur={() => syncWithParent(editingEntity)}
+                data-table-name-input={editingEntity.id}
                 className="pl-10 h-10 transition-all focus:ring-1"
               />
             </div>
