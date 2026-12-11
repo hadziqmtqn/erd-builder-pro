@@ -3,7 +3,6 @@ import { toast } from 'sonner';
 import { Flowchart, DraftType } from '../types';
 import { localPersistence } from '../lib/localPersistence';
 import { apiFetch } from '../lib/api';
-import { initialNodes, initialEdges } from '../components/flowchart/flowchartConstants';
 import { toastCreateError } from '../lib/file-types';
 
 export function useFlowcharts(isGuest: boolean = false) {
@@ -123,7 +122,7 @@ export function useFlowcharts(isGuest: boolean = false) {
   }, [isGuest]);
 
   // A new file starts with the template the editor shows, so a Team member can comment on its nodes before the creator edits anything.
-  const createFlowchart = async (title: string, projectId?: number | string | null, data: string = JSON.stringify({ nodes: initialNodes, edges: initialEdges })) => {
+  const createFlowchart = async (title: string, projectId?: number | string | null, data: string = JSON.stringify({ nodes: [], edges: [] })) => {
     const effectiveProjectId = (projectId === 'none' || projectId === 'uncategorized') ? null : projectId;
 
     if (isGuest) {
