@@ -162,3 +162,46 @@ describe('BUG-056 Projects that take no new files', () => {
     expect(options(tree)).toEqual(['5', '6']);
   });
 });
+
+describe('ERD-007.6 New file without a Project goes to General', () => {
+  const createProps = () => ({ ...props(), mode: 'create' as const, activeDocument: null, requireProject: true, selectedProjectId: 'none', defaultProjectName: 'General' });
+  const createButton = async (p: Record<string, unknown>) =>
+    elements(await RenameDocumentDialog(p as any)).find(e => e.type === Button && e.props.children === 'Create');
+
+  it('lets Create run without a chosen Project and says where the file goes', async () => {
+    const tree = elements(await RenameDocumentDialog({ ...createProps(), onProjectCreate: vi.fn() }));
+    expect(tree.find(e => e.type === Button && e.props.children === 'Create')?.props.disabled).toBe(false);
+    expect(tree.find(e => e.type === SelectValue)?.props.children).toBe('General (default)');
+    expect(tree.some(e => e.props.id === 'document-project-hint')).toBe(true);
+  });
+
+  it('adds General when it does not exist, then creates the file in it', async () => {
+    const p = { ...createProps(), onProjectCreate: vi.fn().mockResolvedValue({ id: 9, name: 'General' }), onCreate: vi.fn().mockResolvedValue({ uid: 'new' }) };
+    await (await createButton(p))?.props.onClick();
+    expect(p.onProjectCreate).toHaveBeenCalledWith('General');
+    expect(p.onCreate).toHaveBeenCalledWith('QA', '9');
+    expect(p.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('reuses an existing General Project', async () => {
+    const p = { ...createProps(), projects: [{ id: 5, name: 'QA' }, { id: 8, name: 'general' }], onProjectCreate: vi.fn(), onCreate: vi.fn().mockResolvedValue({ uid: 'new' }) };
+    await (await createButton(p))?.props.onClick();
+    expect(p.onProjectCreate).not.toHaveBeenCalled();
+    expect(p.onCreate).toHaveBeenCalledWith('QA', '8');
+  });
+
+  it('creates no file when General cannot be added', async () => {
+    const p = { ...createProps(), onProjectCreate: vi.fn().mockResolvedValue(null), onCreate: vi.fn() };
+    await (await createButton(p))?.props.onClick();
+    expect(p.onCreate).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('Failed to create project');
+    expect(p.onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('still uses the chosen Project', async () => {
+    const p = { ...createProps(), selectedProjectId: '6', onProjectCreate: vi.fn(), onCreate: vi.fn().mockResolvedValue({ uid: 'new' }) };
+    await (await createButton(p))?.props.onClick();
+    expect(p.onProjectCreate).not.toHaveBeenCalled();
+    expect(p.onCreate).toHaveBeenCalledWith('QA', '6');
+  });
+});
