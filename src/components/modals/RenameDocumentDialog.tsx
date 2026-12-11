@@ -42,6 +42,11 @@ interface RenameDocumentDialogProps {
   setNewName: (name: string) => void;
   projects: any[];
   requireProject?: boolean;
+  /**
+   * Create mode: with no Project chosen, the file goes to the Project of this name, which is added through
+   * `onProjectCreate` when there is none yet (ERD-007.6, owner's call B, 11 December 2026).
+   */
+  defaultProjectName?: string;
   canMoveProject?: boolean;
   selectedProjectId: string;
   setSelectedProjectId: (id: string) => void;
@@ -81,6 +86,7 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
   setNewName,
   projects,
   requireProject = false,
+  defaultProjectName,
   canMoveProject = false,
   selectedProjectId,
   setSelectedProjectId,
@@ -113,7 +119,8 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
   // A preselected Project that is not offered, such as a view-only Project open in the workspace filter, counts as none.
   const projectChoice = projects.some((project) => String(project.id) === selectedProjectId && !isOffered(project)) ? 'none' : selectedProjectId;
   // An existing file without a Project may still be renamed; it just cannot be moved out of one (COL-008).
-  const isProjectMissing = requireProject && projectChoice === 'none' && (isCreate || currentProjectId != null);
+  const usesDefaultProject = isCreate && Boolean(defaultProjectName && onProjectCreate) && projectChoice === 'none';
+  const isProjectMissing = requireProject && projectChoice === 'none' && !usesDefaultProject && (isCreate || currentProjectId != null);
   const [isAddingProject, setIsAddingProject] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
   const [isCreatingProject, setIsCreatingProject] = useState(false);
@@ -162,7 +169,19 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
       // Keep the dialog and the typed name when creation is refused, e.g. by a file quota (BUG-029).
       setIsSubmitting(true);
       try {
-        if (await onCreate?.(newName.trim(), projectChoice === 'none' ? null : projectChoice)) handleOpenChange(false);
+        let projectId = projectChoice === 'none' ? null : projectChoice;
+        if (usesDefaultProject && defaultProjectName && onProjectCreate) {
+          const name = defaultProjectName.toLowerCase();
+          const project = projectOptions.find((item) => String(item.name ?? '').trim().toLowerCase() === name)
+            ?? await onProjectCreate(defaultProjectName).catch(() => null);
+          if (!project) {
+            toast.error('Failed to create project');
+            return;
+          }
+          projectId = String(project.id);
+          setSelectedProjectId(projectId);
+        }
+        if (await onCreate?.(newName.trim(), projectId)) handleOpenChange(false);
       } finally {
         setIsSubmitting(false);
       }
@@ -316,10 +335,10 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
                     id="document-project-select"
                     className="min-w-0 flex-1"
                     aria-required={requireProject}
-                    aria-describedby={isCreate && isProjectMissing ? 'document-project-hint' : undefined}
+                    aria-describedby={isCreate && (isProjectMissing || usesDefaultProject) ? 'document-project-hint' : undefined}
                   >
                     <SelectValue>
-                      {projectChoice === "none" ? (requireProject ? "Select Project" : "No project") : projectOptions.find(p => p.id.toString() === projectChoice)?.name || "Select Project"}
+                      {projectChoice === "none" ? (usesDefaultProject ? `${defaultProjectName} (default)` : requireProject ? "Select Project" : "No project") : projectOptions.find(p => p.id.toString() === projectChoice)?.name || "Select Project"}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -353,6 +372,11 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
               {isCreate && isProjectMissing && !isAddingProject && (
                 <p id="document-project-hint" className="mt-1.5 px-1 text-xs text-muted-foreground">
                   Every file needs a project. Choose one, or add one with +.
+                </p>
+              )}
+              {usesDefaultProject && !isAddingProject && (
+                <p id="document-project-hint" className="mt-1.5 px-1 text-xs text-muted-foreground">
+                  Optional. Without a project, the file goes to {defaultProjectName}.
                 </p>
               )}
               {isCreate && isAddingProject && (

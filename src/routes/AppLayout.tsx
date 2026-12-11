@@ -744,6 +744,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
             setNewName={setNewName}
             projects={selectableProjects}
             requireProject
+            defaultProjectName="General"
             selectedProjectId={renameProjectId}
             setSelectedProjectId={setRenameProjectId}
             onProjectCreate={async (name) => {
