@@ -63,11 +63,11 @@ export function useSidebarHandlers(params: UseSidebarHandlersParams) {
     return d;
   }, [createDiagram, fetchProjects, handleDiagramSelect]);
 
-  const handleSidebarNoteCreate = useCallback(async (t: string, pid?: number | string | null) => {
+  const handleSidebarNoteCreate = useCallback(async (t: string, pid?: number | string | null, options?: { silent?: boolean }) => {
     const n = await createNote(t, pid);
     if (n) {
       await fetchProjects();
-      await handleNoteSelect(n.uid);
+      if (!options?.silent) await handleNoteSelect(n.uid);
     }
     return n;
   }, [createNote, fetchProjects, handleNoteSelect]);
