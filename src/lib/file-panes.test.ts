@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createInFilePane, PANE_RELEASE, PANE_RESERVE } from './file-panes';
+import { createdPaneFile, createInFilePane, PANE_RELEASE, PANE_REQUEST, PANE_RESERVE } from './file-panes';
 
 type ReserveDetail = { projectId: string | null; handled: boolean; chosen: Promise<boolean> };
 
@@ -54,5 +54,31 @@ describe('ERD-007.5 a new file waits for the choice of the open file it replaces
     const create = vi.fn(async () => ({ uid: 'n1' }));
     await expect(createInFilePane(8, create)).resolves.toEqual({ uid: 'n1' });
     expect(seen).toEqual(['reserve:8']);
+  });
+
+  it('creates silently in split view and opens the new file in the chosen pane', async () => {
+    const seen = twoFilesOpen(true);
+    const requested: unknown[] = [];
+    window.addEventListener(PANE_REQUEST, event => requested.push((event as CustomEvent).detail.file));
+    const create = vi.fn(async (_options: { silent: boolean }) => ({ uid: 'd9', name: 'Orders' }));
+    await createInFilePane(7, create, record => createdPaneFile('erd', record, 7));
+    expect(create).toHaveBeenCalledWith({ silent: true });
+    expect(requested).toEqual([{ type: 'erd', uid: 'd9', title: 'Orders', projectId: '7' }]);
+    expect(seen).toEqual(['reserve:7']);
+  });
+
+  it('selects the new file as before outside split view', async () => {
+    const requested: unknown[] = [];
+    window.addEventListener(PANE_REQUEST, event => requested.push(event));
+    const create = vi.fn(async (_options: { silent: boolean }) => ({ uid: 'd9' }));
+    await createInFilePane(7, create, record => createdPaneFile('erd', record, 7));
+    expect(create).toHaveBeenCalledWith({ silent: false });
+    expect(requested).toEqual([]);
+  });
+
+  it('releases the choice when the created file has no id', async () => {
+    const seen = twoFilesOpen(true);
+    await createInFilePane(7, async () => ({ name: 'x' }), record => createdPaneFile('notes', record, 7));
+    expect(seen).toEqual(['reserve:7', 'release']);
   });
 });

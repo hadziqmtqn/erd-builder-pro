@@ -68,14 +68,26 @@ export function requestFilePane(file: PaneFile) {
  * Creates a file in a Project whose two files are open side by side only after the person has chosen which open file
  * it replaces (ERD-007.5, owner's call E, 11 December 2026), so a cancelled choice never leaves a file behind that is
  * not open. Without two open files of that Project, `create` runs at once. Returns null when the choice is cancelled.
+ *
+ * In split view the header works on the focused pane's workspace, so `create` gets `silent: true` and must not select
+ * the new file there: that would load it into the focused pane under the old file's name. The new file is opened in
+ * the chosen pane instead, from `paneOf`.
  */
-export async function createInFilePane<T>(projectId: string | number | null | undefined, create: () => Promise<T>): Promise<T | null> {
+export async function createInFilePane<T>(
+  projectId: string | number | null | undefined,
+  create: (options: { silent: boolean }) => Promise<T>,
+  paneOf?: (created: NonNullable<T>) => PaneFile | null,
+): Promise<T | null> {
   const detail = { projectId: projectId == null ? null : String(projectId), handled: false, chosen: Promise.resolve(true) };
   window.dispatchEvent(new CustomEvent(PANE_RESERVE, { detail }));
   if (!(await detail.chosen)) return null;
+  const silent = detail.handled && Boolean(paneOf);
   try {
-    const created = await create();
+    const created = await create({ silent });
     if (!created && detail.handled) window.dispatchEvent(new Event(PANE_RELEASE));
+    const pane = created && silent ? paneOf!(created as NonNullable<T>) : null;
+    if (pane) requestFilePane(pane);
+    else if (created && silent) window.dispatchEvent(new Event(PANE_RELEASE));
     return created;
   } catch (error) {
     if (detail.handled) window.dispatchEvent(new Event(PANE_RELEASE));
@@ -106,4 +118,12 @@ export function assertNoPendingReview(container: ParentNode = document) {
   if (container.querySelectorAll('[data-pending-review]').length) {
     throw new Error('Merge or reject the pending AI changes first; leaving this editor would discard them.');
   }
+}
+
+/** The pane for a file record just created in a Project (ERD-007.5). */
+export function createdPaneFile(type: PaneFile['type'], record: unknown, projectId: string | number): PaneFile | null {
+  const file = record as { uid?: string | number; id?: string | number; title?: string; name?: string } | null;
+  const uid = file?.uid ?? file?.id;
+  if (uid == null) return null;
+  return { type, uid: String(uid), title: file?.title || file?.name || 'Untitled', projectId: String(projectId) };
 }

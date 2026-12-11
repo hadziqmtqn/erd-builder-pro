@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight, Database, DatabaseZap, FileText, GitBranch, PenTool, Plus } from 'lucide-react'
 import { useFilePanes } from '@/contexts/FilePanesContext'
-import { createInFilePane, type PaneFile } from '@/lib/file-panes'
+import { createdPaneFile, createInFilePane, type PaneFile } from '@/lib/file-panes'
 import { ProjectFileTabButton } from './ProjectFileTabButton'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { Input } from '@/components/ui/input'
@@ -225,12 +225,13 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
     setCreating(true)
     try {
       const pid = String(projectId)
-      const created = await createInFilePane(pid, () => {
-        if (createType === 'notes') return handleSidebarNoteCreate(name, pid)
-        if (createType === 'erd') return handleSidebarDiagramCreate(name, pid)
-        if (createType === 'flowchart') return handleSidebarFlowchartCreate(name, pid)
-        return handleSidebarDrawingCreate(name, pid)
-      })
+      const type = createType
+      const created = await createInFilePane(pid, options => {
+        if (type === 'notes') return handleSidebarNoteCreate(name, pid, options)
+        if (type === 'erd') return handleSidebarDiagramCreate(name, pid, options)
+        if (type === 'flowchart') return handleSidebarFlowchartCreate(name, pid, options)
+        return handleSidebarDrawingCreate(name, pid, options)
+      }, record => createdPaneFile(type === 'notes' || type === 'erd' || type === 'flowchart' ? type : 'drawings', record, pid))
       // Cancelled choice of the open file to replace: keep the form so the name is not lost.
       if (!created) return
       setCreateOpen(false)
