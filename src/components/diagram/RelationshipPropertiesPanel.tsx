@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Entity } from '../../types';
+import { CARDINALITY_HINTS, describeRelationship, FK_ACTION_LABELS, type FkAction, type RelationEnd } from '@/lib/erd-plain-labels';
 import {
   Select,
   SelectContent,
@@ -14,18 +15,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-const FK_ACTIONS = ['NO ACTION', 'CASCADE', 'SET NULL', 'SET DEFAULT', 'RESTRICT'];
-const FK_ACTION_LABELS: Record<string, string> = {
-  'NO ACTION': 'No Action',
-  CASCADE: 'Cascade',
-  'SET NULL': 'Set Null',
-  'SET DEFAULT': 'Set Default',
-  RESTRICT: 'Restrict',
-};
+const FK_ACTIONS: FkAction[] = ['NO ACTION', 'CASCADE', 'SET NULL', 'SET DEFAULT', 'RESTRICT'];
 
-const normalizeFkAction = (value: unknown) => {
+const normalizeFkAction = (value: unknown): FkAction => {
   const action = String(value || '').trim().toUpperCase();
-  return FK_ACTIONS.includes(action) ? action : 'NO ACTION';
+  return (FK_ACTIONS as string[]).includes(action) ? action as FkAction : 'NO ACTION';
 };
 
 interface RelationshipPropertiesPanelProps {
@@ -64,17 +58,24 @@ export default function RelationshipPropertiesPanel({
   }
   const relationData = (selectedEdge.data || {}) as Record<string, any>;
 
-  const getDisplayName = (nodeId: string, handleId: string | undefined | null) => {
+  const endOf = (nodeId: string, handleId: string | undefined | null): RelationEnd => {
     const node = nodes.find(n => n.id === nodeId);
-    if (!node) return nodeId;
-    
-    if (!handleId) return node.data.name;
-    
+    if (!node) return { table: nodeId };
+    if (!handleId) return { table: node.data.name };
     const colId = handleId.replace(/^col-/, '').replace(/-(source|target)(-(l|r))?$/, '');
     const column = node.data.columns.find(c => c.id === colId);
-    
-    return `${node.data.name}.${column ? column.name : colId}`;
+    return { table: node.data.name, column: column ? column.name : colId };
   };
+  const getDisplayName = (nodeId: string, handleId: string | undefined | null) => {
+    const end = endOf(nodeId, handleId);
+    return end.column ? `${end.table}.${end.column}` : end.table;
+  };
+  const child = endOf(selectedEdge.source, selectedEdge.sourceHandle);
+  const parent = endOf(selectedEdge.target, selectedEdge.targetHandle);
+  const cardinality = RELATIONSHIP_TYPES.find(t => t.shortLabel === selectedEdge.label) || RELATIONSHIP_TYPES[1];
+  const onDelete = normalizeFkAction(relationData.on_delete);
+  const onUpdate = normalizeFkAction(relationData.on_update);
+  const preview = describeRelationship(cardinality.shortLabel, child, parent, onDelete, onUpdate);
 
   return (
     <div className="space-y-6 py-2">
@@ -82,7 +83,7 @@ export default function RelationshipPropertiesPanel({
         <div className="space-y-2">
           <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-2">
             <Link2 className="w-3 h-3" />
-            Relationship Cardinality
+            How many rows link (cardinality)
           </Label>
           <Select
             disabled={readOnly}
@@ -109,41 +110,49 @@ export default function RelationshipPropertiesPanel({
       </div>
 
       <div className="space-y-3 rounded-xl border border-border/40 bg-muted/20 p-4">
-        <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Foreign Key Actions</Label>
-        <Input
-          disabled={readOnly}
-          value={relationData.constraint_name || ''}
-          placeholder="Constraint name"
-          onChange={event => onUpdateEdge(selectedEdge.id, { data: { constraint_name: event.target.value } })}
-        />
-        <div className="grid grid-cols-2 gap-2">
+        <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">When linked rows change (foreign key actions)</Label>
+        <div className="grid gap-2">
           {(['on_delete', 'on_update'] as const).map(field => {
-            const selectedAction = normalizeFkAction(relationData[field]);
+            const selectedAction = field === 'on_delete' ? onDelete : onUpdate;
+            const labels = FK_ACTION_LABELS[field];
             return (
               <div key={field} className="space-y-1">
-                <Label className="text-[10px]">{field === 'on_delete' ? 'On delete' : 'On update'}</Label>
+                <Label className="text-[10px]">{field === 'on_delete' ? `When a row in ${parent.table} is deleted` : `When ${getDisplayName(selectedEdge.target, selectedEdge.targetHandle)} changes`}</Label>
                 <Select
                   disabled={readOnly}
                   value={selectedAction}
                   onValueChange={value => onUpdateEdge(selectedEdge.id, { data: { [field]: normalizeFkAction(value) } })}
                 >
-                  <SelectTrigger className="h-9"><SelectValue>{FK_ACTION_LABELS[selectedAction]}</SelectValue></SelectTrigger>
-                  <SelectContent>{FK_ACTIONS.map(action => <SelectItem key={action} value={action}>{FK_ACTION_LABELS[action]}</SelectItem>)}</SelectContent>
+                  <SelectTrigger className="h-9 w-full"><SelectValue>{labels[selectedAction]}</SelectValue></SelectTrigger>
+                  <SelectContent>{FK_ACTIONS.map(action => <SelectItem key={action} value={action}>{labels[action]}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             );
           })}
         </div>
+        <Label htmlFor={`constraint-${selectedEdge.id}`} className="text-[10px]">Constraint name (optional)</Label>
+        <Input
+          id={`constraint-${selectedEdge.id}`}
+          disabled={readOnly}
+          value={relationData.constraint_name || ''}
+          placeholder="e.g. fk_orders_user"
+          onChange={event => onUpdateEdge(selectedEdge.id, { data: { constraint_name: event.target.value } })}
+        />
+      </div>
+
+      <div role="note" aria-label="In plain words" className="space-y-1.5 rounded-xl border border-border/40 bg-muted/20 p-4">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">In plain words · {CARDINALITY_HINTS[cardinality.shortLabel]}</span>
+        {preview.map(sentence => <p key={sentence} className="text-xs leading-relaxed text-foreground">{sentence}</p>)}
       </div>
       
       <div className="rounded-xl bg-muted/20 p-4 border border-border/40">
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Source</span>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Foreign key</span>
             <span className="text-[11px] font-mono text-foreground font-bold">{getDisplayName(selectedEdge.source, selectedEdge.sourceHandle)}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Target</span>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Points to</span>
             <span className="text-[11px] font-mono text-foreground font-bold">{getDisplayName(selectedEdge.target, selectedEdge.targetHandle)}</span>
           </div>
         </div>

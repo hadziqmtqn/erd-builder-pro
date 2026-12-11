@@ -58,8 +58,8 @@ export function ERDToolbar({ isReadOnly, isProductionDb, addEntity, onImportSQL,
       {!isReadOnly && action('Import SQL', <Button onClick={onImportSQL} variant="outline" size={isMobile ? 'sm' : 'icon-lg'} aria-label="Import SQL" className={isMobile ? mobileButton : undefined}>
         <Upload className={iconClass} />{label('Import SQL')}
       </Button>)}
-      {!isProductionDb && !isReadOnly && action('DBML', <Button onClick={onOpenDBML} variant="outline" size={isMobile ? 'sm' : 'icon-lg'} aria-label="DBML" className={isMobile ? mobileButton : undefined}>
-        <Database className={iconClass} />{label('DBML')}
+      {!isProductionDb && !isReadOnly && action('Edit as text (DBML)', <Button onClick={onOpenDBML} variant="outline" size={isMobile ? 'sm' : 'icon-lg'} aria-label="Edit as text (DBML)" className={isMobile ? mobileButton : undefined}>
+        <Database className={iconClass} />{label('Text')}
       </Button>)}
       {!isReadOnly && !isProductionDb && isInstalledApp() && action('Repository', <Button onClick={onOpenRepository} variant="outline" size={isMobile ? 'sm' : 'icon-lg'} aria-label="Repository" className={isMobile ? mobileButton : undefined}>
         <FolderGit2 className={iconClass} />{label('Repository')}

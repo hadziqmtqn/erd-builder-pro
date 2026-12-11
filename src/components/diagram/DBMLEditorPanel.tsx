@@ -323,7 +323,7 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
       <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b bg-muted/20">
         <div className="flex items-center gap-2">
           <Database className="size-4 text-primary" />
-          <h3 className="text-sm font-semibold tracking-tight">DBML Editor</h3>
+          <h3 className="text-sm font-semibold tracking-tight">Diagram as text <span className="font-normal text-muted-foreground">(DBML)</span></h3>
         </div>
         <div className="flex items-center gap-1">
           <Button

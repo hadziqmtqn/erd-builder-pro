@@ -37,3 +37,14 @@ describe('BUG-051 relationship panel', () => {
     expect(render({ moveOnly: true })).toContain('Move Edge Side');
   });
 });
+
+describe('ERD-007.2 relationship panel in plain words', () => {
+  it('names the actions in plain words and previews the result', () => {
+    const html = render({});
+    expect(html).toContain('How many rows link (cardinality)');
+    expect(html).toContain('When a row in users is deleted');
+    expect(html).toContain('Delete linked rows too (Cascade)');
+    expect(html).toContain('Deleting a row in users also deletes its rows in orders.');
+    expect(html).toContain('Each row in users can have many rows in orders.');
+  });
+});

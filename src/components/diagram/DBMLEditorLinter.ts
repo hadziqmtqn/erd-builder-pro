@@ -11,6 +11,7 @@ import {
 } from '@/lib/dbml-utils';
 import { normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '@/lib/dbml-converter';
 import { loadDbmlCore } from '@/lib/dbml-core';
+import { DBML_ERRORS } from '@/lib/erd-plain-labels';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(type => type.toUpperCase()));
 
@@ -78,7 +79,7 @@ function addTypeDiagnostics(
       from: lineFrom + typeStart,
       to: lineFrom + typeStart + column.type.length,
       severity: 'error',
-      message: `Invalid type "${column.type}" in "${currentTable}.${column.name}"`,
+      message: DBML_ERRORS.unknownType(column.type, currentTable, column.name),
     });
   }
 }
@@ -101,18 +102,18 @@ function addRelationshipDiagnostics(
     if (!fkCols) continue;
 
     if (fkCol && !fkCols.has(fkCol)) {
-      addDiagnostic(diagnostics, line, lineFrom, fkCol, `Column "${fkCol}" not found in "${fkTable}"`);
+      addDiagnostic(diagnostics, line, lineFrom, fkCol, DBML_ERRORS.missingColumn(fkCol, fkTable));
       continue;
     }
 
     const targetCols = tableDefs.get(pkTable);
     if (!targetCols) {
-      addDiagnostic(diagnostics, line, lineFrom, pkTable, `Table "${pkTable}" not found`);
+      addDiagnostic(diagnostics, line, lineFrom, pkTable, DBML_ERRORS.missingTable(pkTable));
       continue;
     }
 
     if (!targetCols.has(pkCol)) {
-      addDiagnostic(diagnostics, line, lineFrom, pkCol, `Column "${pkCol}" not found in "${pkTable}"`);
+      addDiagnostic(diagnostics, line, lineFrom, pkCol, DBML_ERRORS.missingColumn(pkCol, pkTable));
       continue;
     }
 
@@ -120,7 +121,7 @@ function addRelationshipDiagnostics(
       const fkType = (fkCols.get(fkCol) || '').toUpperCase().replace(/\s+/g, '');
       const pkType = (targetCols.get(pkCol) || '').toUpperCase().replace(/\s+/g, '');
       if (fkType && pkType && fkType !== pkType) {
-        addDiagnostic(diagnostics, line, lineFrom, fkCol, `Type mismatch: "${fkTable}.${fkCol}" is ${fkCols.get(fkCol)} but "${pkTable}.${pkCol}" is ${targetCols.get(pkCol)}`);
+        addDiagnostic(diagnostics, line, lineFrom, fkCol, DBML_ERRORS.typeMismatch(`${fkTable}.${fkCol}`, String(fkCols.get(fkCol)), `${pkTable}.${pkCol}`, String(targetCols.get(pkCol))));
       }
     }
   }
@@ -172,7 +173,7 @@ async function addParserDiagnostics(
         from: lineFrom + column,
         to: lineFrom + column + 1,
         severity: 'error',
-        message: diagnostic.message,
+        message: DBML_ERRORS.syntax(String(diagnostic.message || 'This DBML cannot be read')),
       });
     }
   }
