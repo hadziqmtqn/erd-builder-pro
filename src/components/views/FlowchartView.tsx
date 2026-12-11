@@ -35,7 +35,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useFlowchartHistoryShortcuts } from '@/hooks/useFlowchartHistoryShortcuts';
 
 import FlowchartNode, { FlowchartNodeActions, FlowchartNodeData } from '../FlowchartNode';
-import { initialNodes, initialEdges } from '../flowchart/flowchartConstants';
+import { FlowchartEmptyHint } from '../flowchart/FlowchartEmptyHint';
 import { DEFAULT_FLOWCHART_COLOR } from '../flowchart/flowchartColors';
 import { Flowchart } from '@/types';
 import { AddSymbolModal } from '../flowchart/AddSymbolModal';
@@ -179,9 +179,9 @@ const FlowchartCanvas = React.memo(({
     initialLoadRef.current = true;
     try {
       const parsed = parseFlowchartData(activeFlowchart.data) || { nodes: [], edges: [] };
-      const hasPending = localStorage.getItem('pending_create_flowchart_json') || localStorage.getItem('pending_update_flowchart_json');
-      const nodesData = Array.isArray(parsed.nodes) ? parsed.nodes : (hasPending || pendingContentAppliedRef.current ? [] : initialNodes);
-      const edgesData = Array.isArray(parsed.edges) ? parsed.edges : (hasPending || pendingContentAppliedRef.current ? [] : initialEdges);
+      // A new or unreadable flowchart starts empty (ERD-007.6); sample flowcharts belong to the template gallery.
+      const nodesData = Array.isArray(parsed.nodes) ? parsed.nodes : [];
+      const edgesData = Array.isArray(parsed.edges) ? parsed.edges : [];
       
       if (!pendingContentAppliedRef.current) {
         const canvas = normalizeFlowchartCanvas(nodesData, edgesData);
@@ -198,10 +198,9 @@ const FlowchartCanvas = React.memo(({
         setSelectedEdgeId(null);
       }
     } catch {
-      const hasPending = localStorage.getItem('pending_create_flowchart_json') || localStorage.getItem('pending_update_flowchart_json');
       if (!pendingContentAppliedRef.current) {
-        setNodes(hasPending ? [] : initialNodes);
-        setEdges(hasPending ? [] : initialEdges);
+        setNodes([]);
+        setEdges([]);
       }
     }
 
@@ -960,6 +959,7 @@ const FlowchartCanvas = React.memo(({
           <Background variant={BackgroundVariant.Lines} gap={50} size={1} color={bgColor} />
         </ReactFlow>
         </FlowchartNodeActions.Provider>
+        {!isReadOnly && !showLoader && !pendingPreview && nodes.length === 0 && <FlowchartEmptyHint onAddSymbol={() => setIsAddingNode(true)} />}
         <ContextMenu open={!!selectionMenu} onOpenChange={(open) => { if (!open) setSelectionMenu(null); }}>
           {selectionMenu && (
             <ContextMenuContent
