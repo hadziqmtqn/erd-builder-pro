@@ -13,6 +13,13 @@ import { DOCK_MIN_WIDTH, EXPLORER_COVERED, EXPLORER_LEFT, POPOVER_GAP, POPOVER_W
 type Target = { type: 'table' | 'relationship'; id: string };
 type Inspector = { id: string; floating: { left: number; top: number; side: 'left' | 'right' } | null };
 
+/** What a click on table `id` does to the table editor, which is open on `editingId` (null when closed). */
+export function tableClickAction(editingId: string | null, id: string, onNodragElement: boolean): 'none' | 'open' | 'move' {
+  if (editingId === id) return 'none';
+  if (editingId) return 'move';
+  return onNodragElement ? 'none' : 'open';
+}
+
 /**
  * The Explorer, table editor and DBML drawer of one ERD pane (ERD-004). Kept out of ERDView so that component
  * stays the canvas; ERDView forwards its node, edge and pane clicks here and renders what this returns.
@@ -124,12 +131,15 @@ export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled,
   }, [closeInspector]);
   const closeDBML = useCallback(() => setDbmlOpen(false), []);
 
-  // A click outside the Explorer (a table or the empty canvas) closes it. With the editor open,
-  // clicking another table moves the editor to it.
-  const onNodeClick = useCallback((id: string) => {
+  // A click outside the Explorer (a table or the empty canvas) closes it. A click on a table opens its editor
+  // (ERD-007.3, owner's call A: one click instead of an unexplained double-click); with the editor open, it
+  // moves the editor to that table. Clicks on a handle or a menu button (`.nodrag`) only select.
+  const onNodeClick = useCallback((id: string, target?: EventTarget) => {
     closeExplorer();
     const current = latest.current.inspector;
-    if (current && current.id !== id) void editTable(id, current.floating === null);
+    const action = tableClickAction(current?.id ?? null, id, target instanceof Element && Boolean(target.closest('.nodrag')));
+    if (action === 'open') void editTable(id);
+    else if (action === 'move') void editTable(id, current?.floating === null);
   }, [closeExplorer, editTable]);
   const onNodeDoubleClick = useCallback((id: string, target: EventTarget) => {
     if (!(target instanceof Element && target.closest('.nodrag'))) void editTable(id);
