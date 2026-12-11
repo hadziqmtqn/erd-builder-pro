@@ -312,7 +312,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
           }}
           className="overflow-x-auto scrollbar-hide"
         >
-          <div className="flex w-max items-center justify-start gap-1 py-1">
+          <div className="flex w-max items-center justify-start gap-0.5 py-1">
           {projectFiles.map(({ file, type }) => {
             const feature = FEATURES.find(item => item.id === type)!
             const Icon = feature.icon
