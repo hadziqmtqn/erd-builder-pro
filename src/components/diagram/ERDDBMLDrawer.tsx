@@ -12,6 +12,7 @@ import { dbmlToERD, erdToDBML } from '@/lib/dbml-converter';
 import { mergeDBMLCanvas } from '@/lib/dbml-canvas-merge';
 import { useDbmlCoreReady } from '@/lib/dbml-core';
 import { ERD_REPOSITORY_APPLIED_EVENT } from '@/lib/repository-preview';
+import { shouldFillDbmlFromCanvas, shouldLoadSavedDbml } from '@/lib/dbml-drawer-fill';
 
 function isValidDBMLSource(content: string): boolean {
   if (!content.trim()) return false;
@@ -100,14 +101,13 @@ export const ERDDBMLDrawer = memo(function ERDDBMLDrawer({ open, onClose }: { op
       return;
     }
 
+    // An edited draft stays, also when it was emptied to write new DBML (BUG-111).
+    if (!shouldLoadSavedDbml({ diagramChanged: keyChanged, draftDirty: dbmlDraftDirtyRef.current })) return;
+
     if (activeDiagramDbmlSource) {
-      if (keyChanged || !dbmlDraftDirtyRef.current || !dbmlContentRef.current.trim()) {
-        setLocalDbmlContent(activeDiagramDbmlSource);
-      }
+      setLocalDbmlContent(activeDiagramDbmlSource);
       return;
     }
-
-    if (!keyChanged && dbmlDraftDirtyRef.current) return;
 
     try {
       const legacyDbml = localStorage.getItem(dbmlStorageKey) || '';
@@ -119,8 +119,9 @@ export const ERDDBMLDrawer = memo(function ERDDBMLDrawer({ open, onClose }: { op
 
   // Generate DBML from the canvas on the first open. Keep the source text afterwards:
   // it contains DBML-only constructs (Enum, Note and TableGroup) which the canvas does not model completely.
+  // Text the user deleted is not generated again (BUG-111).
   useEffect(() => {
-    if (open && nodes.length > 0 && !dbmlContent.trim()) {
+    if (shouldFillDbmlFromCanvas({ open, tableCount: nodes.length, content: dbmlContent, draftDirty: dbmlDraftDirtyRef.current })) {
       try {
         const dbml = erdToDBML(nodes, edges);
         if (dbml.trim()) setLocalDbmlContent(dbml);
