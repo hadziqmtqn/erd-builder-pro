@@ -42,6 +42,8 @@ import teamsRouter from "./routes/teams/index.js";
 import usersRouter from "./routes/users/index.js";
 import { createPublicMcpRouter } from "./mcp/public-router.js";
 import { getPublicMcpClientConfig } from "./mcp/public-auth.js";
+import { McpConnectError, createConnectEnv, ensureLauncherShim, getRuntimeMcpLaunch, mcpServerName } from "./mcp/client-connect.js";
+import mcpClientsRouter from "./routes/mcp-clients/index.js";
 import controlPlaneRouter from "./routes/control-plane.js";
 import { createAuthRateLimiters } from "./lib/auth-rate-limit.js";
 
@@ -277,26 +279,24 @@ app.get("/api/ready", (_req, res) => {
   res.json({ ready: true, timestamp: new Date().toISOString() });
 });
 
-app.get("/api/mcp/client-config", authenticate, (_req, res) => {
+app.get("/api/mcp/client-config", authenticate, async (_req, res) => {
   const installMode = getInstallMode();
   if (installMode !== "desktop" && installMode !== "cli") {
     res.json(getPublicMcpClientConfig());
     return;
   }
 
-  const isDevelopmentDesktop = installMode === "desktop" && process.env.NODE_ENV !== "production";
-  const command = process.env.ERDBPRO_MCP_COMMAND || (isDevelopmentDesktop ? process.execPath : "");
-  if (!command) {
-    res.status(503).json({ error: "The MCP launcher is not available in this development build." });
-    return;
-  }
-
   try {
-    const fallbackArgs = isDevelopmentDesktop ? [path.resolve("scripts/dev-mcp-launcher.js")] : [];
-    const args = JSON.parse(process.env.ERDBPRO_MCP_ARGS || JSON.stringify(fallbackArgs));
-    if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) throw new Error();
-    res.json({ mode: installMode, transport: "stdio", command, args, platform: process.platform });
-  } catch {
+    const launch = getRuntimeMcpLaunch();
+    if (!launch) {
+      res.status(503).json({ error: "The MCP launcher is not available in this development build." });
+      return;
+    }
+    // Copied configs use the stable shim too, so they survive moving or updating the app (ERD-008).
+    const stable = await ensureLauncherShim(launch, createConnectEnv());
+    res.json({ mode: installMode, transport: "stdio", server_name: mcpServerName(), ...stable, platform: process.platform });
+  } catch (error) {
+    if (!(error instanceof McpConnectError)) logger.error({ err: error }, "MCP launcher setup failed");
     res.status(500).json({ error: "The MCP launcher configuration is invalid." });
   }
 });
@@ -417,6 +417,7 @@ app.use("/api", commonRouter);
 app.use("/api/guest", guestImportRouter);
 app.use("/api/desktop", desktopImportRouter);
 app.use("/api", connectionsRouter);
+app.use("/api/mcp/local", mcpClientsRouter);
 app.use("/api/storage", storageRouter);
 app.use("/api/entity-changes", entityChangesRouter);
 

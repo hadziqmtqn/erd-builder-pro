@@ -7,7 +7,8 @@ import { backfillUids } from "./lib/startup-migration.js";
 import { applySchemaMigrations } from "./lib/startup-migration.js";
 import { prisma } from "./lib/prisma.js";
 import { logger } from "./lib/logger.js";
-import { isDesktopInstall, isDesktopMode, isSsoAuthMode, useLocalAuth } from "./lib/config.js";
+import { getInstallMode, isDesktopInstall, isDesktopMode, isSsoAuthMode, useLocalAuth } from "./lib/config.js";
+import { createConnectEnv, ensureLauncherShim, getRuntimeMcpLaunch } from "./mcp/client-connect.js";
 import { startCloudAiConfigRefresh, startCloudAiUsageRetention } from "./lib/cloud-ai.js";
 import { startCloudTelemetry } from "./lib/cloud-telemetry.js";
 import { startStorageMaintenance } from "./lib/storage-maintenance.js";
@@ -259,6 +260,15 @@ const server = app.listen(PORT, HOST, () => {
   logger.info({ host: HOST, port: PORT }, "Server listening");
 });
 attachCloudLiveSync(server);
+
+// Keep the stable MCP launcher shim pointing at this install, so AI clients connected earlier still start it
+// after the app was moved or updated (ERD-008).
+if (["desktop", "cli"].includes(getInstallMode())) {
+  void (async () => {
+    const launch = getRuntimeMcpLaunch();
+    if (launch) await ensureLauncherShim(launch, createConnectEnv());
+  })().catch((err) => logger.warn({ err }, "Could not update the MCP launcher shim"));
+}
 
 server.on('error', (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE') {
