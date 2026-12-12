@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 import { buildMcpClientConfigs, type McpRuntime } from '@/lib/mcp-client-config';
+import { McpClientConnect } from './McpClientConnect';
 
 type WebMcpRuntime = {
   mode: 'web';
@@ -23,7 +24,7 @@ export function McpServerTab() {
   const [runtime, setRuntime] = React.useState<LocalMcpRuntime | WebMcpRuntime | null>(null);
   const [error, setError] = React.useState('');
   const [copied, setCopied] = React.useState('');
-  const [activeClient, setActiveClient] = React.useState('jetbrains');
+  const [activeClient, setActiveClient] = React.useState('claude-code');
 
   React.useEffect(() => {
     let cancelled = false;
@@ -110,6 +111,13 @@ export function McpServerTab() {
         <p className="mt-1 text-sm text-muted-foreground">
           Detected mode: {runtime.mode === 'cli' ? 'CLI' : 'Desktop App'}. Use ERD Builder Pro as a local MCP Server (STDIO) with an external AI client. The launcher runs headlessly without opening another app window.
         </p>
+      </div>
+
+      <McpClientConnect />
+
+      <div className="border-t pt-5">
+        <h3 className="text-sm font-semibold">Manual setup</h3>
+        <p className="mt-1 text-sm text-muted-foreground">For other clients, or to set it up yourself. The launcher path stays the same when the app is moved or updated.</p>
       </div>
 
       <div className="rounded-lg border bg-muted/30 px-4 py-3">
