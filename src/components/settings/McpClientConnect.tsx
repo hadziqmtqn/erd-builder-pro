@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
+import { InfoTip } from './InfoTip';
 
 type ClientStatus = 'connected' | 'outdated' | 'not_connected' | 'not_installed' | 'unmanaged';
 type ClientState = { id: string; label: string; status: ClientStatus };
@@ -73,14 +74,16 @@ export function McpClientConnect() {
 
   return (
     <section aria-labelledby="mcp-connect-heading" className="space-y-3">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 id="mcp-connect-heading" className="flex items-center gap-2 text-sm font-semibold">
           <PlugZap className="size-4" />
           One-click connect
         </h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Adds ERD Builder Pro to an AI client on this computer. Restart the client afterwards, or run <code>/mcp</code> in Claude Code.
-        </p>
+        <InfoTip label="About one-click connect">
+          <p>Adds ERD Builder Pro to an AI client on this computer. Restart the client afterwards, or run /mcp in Claude Code.</p>
+          <p>A connected agent can read your projects, Notes, Flowcharts, and ERDs, add to a Note or restore an older version after you confirm, and run read-only queries on your saved database connections.</p>
+          <p>ChatGPT only connects to remote MCP servers, so it cannot use this local server. Use Codex here, or the Public MCP URL of ERD Builder Pro Web.</p>
+        </InfoTip>
       </div>
 
       {error ? (
@@ -100,8 +103,10 @@ export function McpClientConnect() {
                     <Badge variant={client.status === 'connected' ? 'secondary' : client.status === 'outdated' ? 'destructive' : 'outline'}>
                       {STATUS_TEXT[client.status]}
                     </Badge>
+                    {STATUS_HINT[client.status] && (
+                      <InfoTip label={`Why ${client.label} shows ${STATUS_TEXT[client.status]}`}>{STATUS_HINT[client.status]}</InfoTip>
+                    )}
                   </div>
-                  {STATUS_HINT[client.status] && <p className="mt-0.5 text-xs text-muted-foreground">{STATUS_HINT[client.status]}</p>}
                 </div>
                 <div className="flex gap-1.5">
                   {canDisconnect && (
@@ -123,10 +128,6 @@ export function McpClientConnect() {
         </ul>
       )}
 
-      <p className="text-xs text-muted-foreground">
-        A connected agent can read your projects, Notes, Flowcharts, and ERDs, add to a Note or restore an older version after you confirm, and run read-only queries on your saved database connections.
-      </p>
-
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void test()}>
           {busy === 'test' ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
@@ -136,10 +137,6 @@ export function McpClientConnect() {
           <p role="status" className={`text-xs ${testResult.ok ? 'text-muted-foreground' : 'text-destructive'}`}>{testResult.text}</p>
         )}
       </div>
-
-      <p className="rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">
-        ChatGPT only connects to remote MCP servers over HTTPS, so it cannot use this local server. Use Codex on this computer, or the Public MCP URL of ERD Builder Pro Web in ChatGPT.
-      </p>
     </section>
   );
 }
