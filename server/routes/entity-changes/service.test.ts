@@ -25,7 +25,7 @@ database.close();
 const { prisma } = await import("../../lib/prisma.js");
 const notes = await import("../notes/service.js");
 const history = await import("./service.js");
-const mcp = await import("../../mcp/service.js");
+const mcpChanges = await import("../../mcp/changes.js");
 const { runWithTeamScope } = await import("../../lib/team-scope.js");
 
 describe("entity history restore", () => {
@@ -118,7 +118,7 @@ describe("entity history restore", () => {
     })).resolves.toMatchObject({ success: false, conflict: true });
   });
 
-  it("restores a proposed history revision only with exact confirmation", async () => {
+  it("restores a history revision through an approved MCP change", async () => {
     await notes.createNote({
       uid: "mcp-history-note",
       userId: "history-user",
@@ -128,12 +128,13 @@ describe("entity history restore", () => {
     await notes.updateNote("mcp-history-note", "history-user", { content: "<p>Newer</p>" });
 
     const opened = await history.listHistory("notes", "mcp-history-note", "history-user", 100);
-    const proposal = await mcp.proposeHistoryRestore("history-user", "notes", "mcp-history-note", opened!.revisions[0].id);
-    expect(proposal.preview).toMatchObject({ title: "MCP current", content_preview: "Current" });
-    await expect(mcp.applyHistoryRestore("history-user", proposal.proposal_id, "00000000-0000-0000-0000-000000000000"))
-      .rejects.toThrow(/exactly match/);
-    await expect(mcp.applyHistoryRestore("history-user", proposal.proposal_id, proposal.confirmation))
-      .resolves.toMatchObject({ status: "ok", type: "notes", uid: "mcp-history-note" });
+    const prepared = await mcpChanges.prepareHistoryRestore("history-user", {
+      op: "restore_history", type: "notes", uid: "mcp-history-note", revision_id: opened!.revisions[0].id,
+    });
+    expect(prepared.alwaysAsk).toBe(true);
+    expect(prepared.preview[0].label).toContain("MCP current");
+    await expect(mcpChanges.applyChanges("history-user", prepared.prepared))
+      .resolves.toMatchObject({ ok: true, applied: [{ op: "restore_history", type: "notes", uid: "mcp-history-note" }] });
   });
 
   it("shares Team history with collaborators and keeps the editing actor visible", async () => {

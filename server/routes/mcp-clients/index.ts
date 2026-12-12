@@ -15,6 +15,15 @@ import {
   testLaunch,
   type McpClientId,
 } from "../../mcp/client-connect.js";
+import {
+  decideProposal,
+  getProposal,
+  listPendingProposals,
+  listSessionGrants,
+  publicProposal,
+  revokeSessionGrants,
+  type ProposalDecision,
+} from "../../mcp/proposals.js";
 
 const router = Router();
 router.use(authenticate, desktopOnly);
@@ -80,6 +89,50 @@ router.post("/test", async (_req, res) => {
   } catch (error) {
     sendError(res, error, "test");
   }
+});
+
+const userIdOf = (req: import("express").Request) => String((req as any).user?.id ?? "");
+const DECISIONS: ProposalDecision[] = ["approve", "approve_session", "reject"];
+
+// ERD-009: the user's decision on an MCP write proposal. Only this authenticated route can approve.
+router.get("/proposals", async (req, res) => {
+  try {
+    res.json({ proposals: await listPendingProposals(userIdOf(req)) });
+  } catch (error) {
+    logger.error({ err: error }, "MCP proposals could not be listed");
+    res.status(500).json({ error: "Requests from AI agents could not be loaded." });
+  }
+});
+
+router.get("/proposals/:id", async (req, res) => {
+  const proposal = await getProposal(req.params.id, userIdOf(req)).catch(() => null);
+  if (!proposal) return res.status(404).json({ error: "Not found" });
+  res.json({ proposal: publicProposal(proposal) });
+});
+
+router.post("/proposals/:id/decision", async (req, res) => {
+  const decision = req.body?.decision as ProposalDecision;
+  if (!DECISIONS.includes(decision)) return res.status(422).json({ error: "Unknown decision" });
+  try {
+    const result = await decideProposal(req.params.id, userIdOf(req), decision);
+    if (!result) return res.status(404).json({ error: "Not found" });
+    if (result.conflict) return res.status(409).json({ error: `This request is already ${result.status}.`, status: result.status });
+    logger.info({ proposal: req.params.id, decision }, "MCP proposal decided");
+    res.json({ status: result.status });
+  } catch (error) {
+    logger.error({ err: error }, "MCP proposal decision failed");
+    res.status(500).json({ error: "The decision could not be saved." });
+  }
+});
+
+router.get("/session-grants", async (req, res) => {
+  res.json({ grants: await listSessionGrants(userIdOf(req)) });
+});
+
+router.delete("/session-grants", async (req, res) => {
+  await revokeSessionGrants(userIdOf(req));
+  logger.info("MCP session permissions revoked");
+  res.json({ grants: [] });
 });
 
 export default router;
