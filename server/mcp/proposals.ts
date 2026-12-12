@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
+import { addColumnIfMissing } from "../lib/startup-schema-migration.js";
 
 // ERD-009: an MCP write waits here until the user decides in the app. The MCP process can create
 // proposals and read decisions, but only the app's authenticated route records a decision.
 
 export const PROPOSAL_TTL_MS = 10 * 60 * 1000;
-export const SESSION_GRANT_TTL_MS = 12 * 60 * 60 * 1000;
+/** Changes one agent may apply in an hour under "Always allow" before requests ask again. */
+export const ALWAYS_ALLOW_HOURLY_LIMIT = 100;
 
 export type ProposalStatus = "pending" | "approved" | "rejected" | "applying" | "applied" | "failed" | "expired";
-export type ProposalDecision = "approve" | "approve_session" | "reject";
+export type ProposalDecision = "allow_once" | "always_allow" | "reject";
+export type GrantCategory = "projects" | "files";
+export type ProposalScope = { categories: GrantCategory[]; onceOnly: string[]; changeCount: number };
 
 export type ProposalRecord = {
   id: string;
@@ -18,7 +22,7 @@ export type ProposalRecord = {
   summary: string;
   payload: string;
   preview: string;
-  always_ask: number;
+  scope: string;
   status: ProposalStatus;
   approved_by: string | null;
   result: string | null;
@@ -45,7 +49,7 @@ export function ensureProposalTables() {
         "summary" TEXT NOT NULL,
         "payload" TEXT NOT NULL,
         "preview" TEXT NOT NULL,
-        "always_ask" INTEGER NOT NULL DEFAULT 0,
+        "scope" TEXT NOT NULL DEFAULT '{}',
         "status" TEXT NOT NULL,
         "approved_by" TEXT,
         "result" TEXT,
@@ -53,14 +57,16 @@ export function ensureProposalTables() {
         "expires_at" TEXT NOT NULL,
         "decided_at" TEXT
       )`);
+    // Development databases made before "Always allow" (ERD-009) lack this column.
+    await addColumnIfMissing("mcp_proposals", "scope", `"scope" TEXT NOT NULL DEFAULT '{}'`);
     await db().$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "idx_mcp_proposals_user_status" ON "mcp_proposals"("user_id", "status")`);
     await db().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "mcp_session_grants" (
-        "session_id" TEXT NOT NULL PRIMARY KEY,
+      CREATE TABLE IF NOT EXISTS "mcp_client_grants" (
         "user_id" TEXT NOT NULL,
-        "client_name" TEXT,
+        "client_name" TEXT NOT NULL,
+        "category" TEXT NOT NULL,
         "created_at" TEXT NOT NULL,
-        "expires_at" TEXT NOT NULL
+        PRIMARY KEY ("user_id", "client_name", "category")
       )`);
   })().catch((error) => {
     tablesReady = null;
@@ -77,10 +83,25 @@ async function expireStale(userId: string) {
     WHERE "user_id" = ${userId} AND "status" = 'pending' AND "expires_at" < ${now}`;
 }
 
-async function hasSessionGrant(userId: string, sessionId: string) {
-  const rows = await db().$queryRaw<{ session_id: string }[]>`SELECT "session_id" FROM "mcp_session_grants"
-    WHERE "session_id" = ${sessionId} AND "user_id" = ${userId} AND "expires_at" > ${nowIso()}`;
-  return rows.length > 0;
+async function grantedCategories(userId: string, clientName: string) {
+  const rows = await db().$queryRaw<{ category: GrantCategory }[]>`SELECT "category" FROM "mcp_client_grants"
+    WHERE "user_id" = ${userId} AND "client_name" = ${clientName}`;
+  return new Set(rows.map(row => row.category));
+}
+
+async function changesAppliedLastHour(userId: string, clientName: string) {
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const rows = await db().$queryRaw<{ scope: string }[]>`SELECT "scope" FROM "mcp_proposals"
+    WHERE "user_id" = ${userId} AND "client_name" = ${clientName} AND "approved_by" = 'always' AND "created_at" > ${since}`;
+  return rows.reduce((sum, row) => sum + (Number(JSON.parse(row.scope).changeCount) || 0), 0);
+}
+
+/** "Always allow" covers a request only when it removes nothing, every category is granted, and the hourly cap holds. */
+export async function coveredByAlwaysAllow(userId: string, clientName: string | null | undefined, scope: ProposalScope) {
+  if (!clientName || scope.onceOnly.length > 0 || scope.categories.length === 0) return false;
+  const granted = await grantedCategories(userId, clientName);
+  if (!scope.categories.every(category => granted.has(category))) return false;
+  return (await changesAppliedLastHour(userId, clientName)) + scope.changeCount <= ALWAYS_ALLOW_HOURLY_LIMIT;
 }
 
 export async function createProposal(input: {
@@ -90,20 +111,19 @@ export async function createProposal(input: {
   summary: string;
   payload: unknown;
   preview: unknown;
-  alwaysAsk: boolean;
+  scope: ProposalScope;
 }) {
   await ensureProposalTables();
   const id = randomUUID();
   const createdAt = nowIso();
   const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MS).toISOString();
-  // A session allowance covers file creates and edits only; a new Project and a history restore are asked every time.
-  const granted = !input.alwaysAsk && await hasSessionGrant(input.userId, input.sessionId);
+  const granted = await coveredByAlwaysAllow(input.userId, input.clientName, input.scope);
   const status: ProposalStatus = granted ? "approved" : "pending";
   await db().$executeRaw`INSERT INTO "mcp_proposals"
-    ("id", "user_id", "session_id", "client_name", "summary", "payload", "preview", "always_ask", "status", "approved_by", "created_at", "expires_at", "decided_at")
+    ("id", "user_id", "session_id", "client_name", "summary", "payload", "preview", "scope", "status", "approved_by", "created_at", "expires_at", "decided_at")
     VALUES (${id}, ${input.userId}, ${input.sessionId}, ${input.clientName ?? null}, ${input.summary},
-      ${JSON.stringify(input.payload)}, ${JSON.stringify(input.preview)}, ${input.alwaysAsk ? 1 : 0}, ${status},
-      ${granted ? "session" : null}, ${createdAt}, ${expiresAt}, ${granted ? createdAt : null})`;
+      ${JSON.stringify(input.payload)}, ${JSON.stringify(input.preview)}, ${JSON.stringify(input.scope)}, ${status},
+      ${granted ? "always" : null}, ${createdAt}, ${expiresAt}, ${granted ? createdAt : null})`;
   return { id, status, expiresAt };
 }
 
@@ -128,7 +148,10 @@ export function publicProposal(row: ProposalRecord) {
     client_name: row.client_name,
     summary: row.summary,
     preview: JSON.parse(row.preview),
-    always_ask: Number(row.always_ask) === 1,
+    // The app's API sends snake_case keys, so the scope is shaped that way here as well.
+    scope: (({ categories = [], onceOnly = [], changeCount = 0 }: Partial<ProposalScope>) => ({
+      categories, once_only: onceOnly, change_count: changeCount,
+    }))(JSON.parse(row.scope)),
     status: row.status,
     approved_by: row.approved_by,
     result: row.result ? JSON.parse(row.result) : null,
@@ -145,28 +168,48 @@ export async function decideProposal(id: string, userId: string, decision: Propo
   const now = nowIso();
   const status: ProposalStatus = decision === "reject" ? "rejected" : "approved";
   const approvedBy = decision === "reject" ? null : "user";
+  if (decision === "always_allow") {
+    // Checked before the decision is stored, so a request that may only be allowed once is never approved as "always".
+    const scope = JSON.parse(proposal.scope) as ProposalScope;
+    if (scope.onceOnly.length || !proposal.client_name) return { conflict: true as const, status: "pending" as ProposalStatus, onceOnly: true as const };
+  }
   const updated = await db().$executeRaw`UPDATE "mcp_proposals" SET "status" = ${status}, "approved_by" = ${approvedBy}, "decided_at" = ${now}
     WHERE "id" = ${id} AND "user_id" = ${userId} AND "status" = 'pending'`;
   if (updated !== 1) return { conflict: true as const, status: (await getProposal(id, userId))?.status ?? "expired" };
-  if (decision === "approve_session") {
-    const expiresAt = new Date(Date.now() + SESSION_GRANT_TTL_MS).toISOString();
-    await db().$executeRaw`DELETE FROM "mcp_session_grants" WHERE "session_id" = ${proposal.session_id}`;
-    await db().$executeRaw`INSERT INTO "mcp_session_grants" ("session_id", "user_id", "client_name", "created_at", "expires_at")
-      VALUES (${proposal.session_id}, ${userId}, ${proposal.client_name}, ${now}, ${expiresAt})`;
+  if (decision === "always_allow") {
+    const scope = JSON.parse(proposal.scope) as ProposalScope;
+    for (const category of scope.categories) {
+      await db().$executeRaw`DELETE FROM "mcp_client_grants" WHERE "user_id" = ${userId} AND "client_name" = ${proposal.client_name} AND "category" = ${category}`;
+      await db().$executeRaw`INSERT INTO "mcp_client_grants" ("user_id", "client_name", "category", "created_at")
+        VALUES (${userId}, ${proposal.client_name}, ${category}, ${now})`;
+    }
   }
   return { conflict: false as const, status };
 }
 
-export async function listSessionGrants(userId: string) {
+export async function listClientGrants(userId: string) {
   await ensureProposalTables();
-  return db().$queryRaw<{ session_id: string; client_name: string | null; created_at: string; expires_at: string }[]>`
-    SELECT "session_id", "client_name", "created_at", "expires_at" FROM "mcp_session_grants"
-    WHERE "user_id" = ${userId} AND "expires_at" > ${nowIso()} ORDER BY "created_at" DESC`;
+  return db().$queryRaw<{ client_name: string; category: GrantCategory; created_at: string }[]>`
+    SELECT "client_name", "category", "created_at" FROM "mcp_client_grants"
+    WHERE "user_id" = ${userId} ORDER BY "client_name", "category"`;
 }
 
-export async function revokeSessionGrants(userId: string) {
+export async function revokeClientGrants(userId: string, filter?: { clientName: string; category?: GrantCategory }) {
   await ensureProposalTables();
-  return db().$executeRaw`DELETE FROM "mcp_session_grants" WHERE "user_id" = ${userId}`;
+  if (!filter) return db().$executeRaw`DELETE FROM "mcp_client_grants" WHERE "user_id" = ${userId}`;
+  if (filter.category) {
+    return db().$executeRaw`DELETE FROM "mcp_client_grants" WHERE "user_id" = ${userId} AND "client_name" = ${filter.clientName} AND "category" = ${filter.category}`;
+  }
+  return db().$executeRaw`DELETE FROM "mcp_client_grants" WHERE "user_id" = ${userId} AND "client_name" = ${filter.clientName}`;
+}
+
+export async function listRecentProposals(userId: string, limit = 20) {
+  await ensureProposalTables();
+  await expireStale(userId);
+  const rows = await db().$queryRaw<ProposalRecord[]>`SELECT * FROM "mcp_proposals"
+    WHERE "user_id" = ${userId} AND "status" IN ('applied', 'failed', 'rejected')
+    ORDER BY "created_at" DESC LIMIT ${limit}`;
+  return rows.map(publicProposal);
 }
 
 /** Moves an approved proposal to applying exactly once, so two apply calls cannot both write. */

@@ -19,9 +19,10 @@ import {
   decideProposal,
   getProposal,
   listPendingProposals,
-  listSessionGrants,
+  listClientGrants,
+  listRecentProposals,
   publicProposal,
-  revokeSessionGrants,
+  revokeClientGrants,
   type ProposalDecision,
 } from "../../mcp/proposals.js";
 
@@ -92,7 +93,7 @@ router.post("/test", async (_req, res) => {
 });
 
 const userIdOf = (req: import("express").Request) => String((req as any).user?.id ?? "");
-const DECISIONS: ProposalDecision[] = ["approve", "approve_session", "reject"];
+const DECISIONS: ProposalDecision[] = ["allow_once", "always_allow", "reject"];
 
 // ERD-009: the user's decision on an MCP write proposal. Only this authenticated route can approve.
 router.get("/proposals", async (req, res) => {
@@ -116,6 +117,7 @@ router.post("/proposals/:id/decision", async (req, res) => {
   try {
     const result = await decideProposal(req.params.id, userIdOf(req), decision);
     if (!result) return res.status(404).json({ error: "Not found" });
+    if ("onceOnly" in result) return res.status(422).json({ error: "This request can only be allowed once." });
     if (result.conflict) return res.status(409).json({ error: `This request is already ${result.status}.`, status: result.status });
     logger.info({ proposal: req.params.id, decision }, "MCP proposal decided");
     res.json({ status: result.status });
@@ -125,14 +127,21 @@ router.post("/proposals/:id/decision", async (req, res) => {
   }
 });
 
-router.get("/session-grants", async (req, res) => {
-  res.json({ grants: await listSessionGrants(userIdOf(req)) });
+router.get("/recent-changes", async (req, res) => {
+  res.json({ proposals: await listRecentProposals(userIdOf(req)) });
 });
 
-router.delete("/session-grants", async (req, res) => {
-  await revokeSessionGrants(userIdOf(req));
-  logger.info("MCP session permissions revoked");
-  res.json({ grants: [] });
+router.get("/grants", async (req, res) => {
+  res.json({ grants: await listClientGrants(userIdOf(req)) });
+});
+
+// Revokes every "Always allow", or one agent's grants when client_name is given (optionally one category).
+router.delete("/grants", async (req, res) => {
+  const clientName = typeof req.query.client_name === "string" ? req.query.client_name : undefined;
+  const category = req.query.category === "projects" || req.query.category === "files" ? req.query.category : undefined;
+  await revokeClientGrants(userIdOf(req), clientName ? { clientName, category } : undefined);
+  logger.info({ client: clientName ?? "all", category: category ?? "all" }, "MCP Always allow revoked");
+  res.json({ grants: await listClientGrants(userIdOf(req)) });
 });
 
 export default router;

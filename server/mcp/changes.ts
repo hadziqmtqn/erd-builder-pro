@@ -50,7 +50,24 @@ export type ChangeInput = z.infer<typeof changeSchema>;
 export type HistoryRestoreInput = { op: "restore_history"; type: "notes" | "flowcharts" | "diagrams"; uid: string; revision_id: string };
 
 type PreparedChange = Record<string, any> & { op: string };
-type PreviewItem = { op: string; label: string; detail: string; excerpt?: string; warnings: string[] };
+type PreviewItem = { op: string; label: string; detail: string; excerpt?: string; warnings: string[]; removes?: string[] };
+export type ApprovalCategory = "projects" | "files";
+
+/** What the user is asked to approve: the categories "Always allow" can cover, or why only "Allow once" is offered. */
+export type ApprovalScope = { categories: ApprovalCategory[]; onceOnly: string[]; changeCount: number };
+
+function approvalScope(prepared: PreparedChange[], preview: PreviewItem[]): ApprovalScope {
+  const categories = new Set<ApprovalCategory>();
+  for (const change of prepared) {
+    if (change.op === "create_project") categories.add("projects");
+    // Files created inside a Project made by the same request belong to that Project's approval.
+    else if (!(change.op.startsWith("create_") && change.project_name)) categories.add("files");
+  }
+  const onceOnly = preview.flatMap(item => item.op === "restore_history" ? [item.label] : item.removes ?? []);
+  return { categories: [...categories], onceOnly, changeCount: prepared.length };
+}
+
+const listNames = (names: string[], max = 6) => names.length > max ? `${names.slice(0, max).join(", ")} and ${names.length - max} more` : names.join(", ");
 
 const markdown = new Marked({ gfm: true, breaks: true });
 const escapeHtml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -190,7 +207,8 @@ export async function prepareChanges(userId: string, changes: ChangeInput[]) {
         const html = addition === undefined ? undefined : change.mode === "replace" ? addition : `${current}${addition}`;
         prepared.push({ op: change.op, uid: note.uid ?? String(note.id), title: change.title, html, expected_content: current });
         const what = [change.title !== undefined ? `rename to "${change.title}"` : null, addition !== undefined ? (change.mode === "replace" ? "replace the content" : "append content") : null].filter(Boolean).join(", ");
-        preview.push({ op: change.op, label: `Edit Note "${note.title}"`, detail: what, excerpt: addition === undefined ? undefined : plainExcerpt(addition), warnings: change.mode === "replace" && addition !== undefined ? ["The current content will be replaced. A version is saved in history first."] : [] });
+        const replacesText = change.mode === "replace" && addition !== undefined && plainExcerpt(current, 1) !== "";
+        preview.push({ op: change.op, label: `Edit Note "${note.title}"`, detail: what, excerpt: addition === undefined ? undefined : plainExcerpt(addition), warnings: [], removes: replacesText ? [`Replaces the current content of Note "${note.title}". A version is saved in history first.`] : [] });
         break;
       }
       case "create_flowchart": {
@@ -204,8 +222,9 @@ export async function prepareChanges(userId: string, changes: ChangeInput[]) {
         const flowchart = await getFlowchart(change.uid, userId);
         if (!flowchart || flowchart.isDeleted || flowchart.userId !== userId) throw new Error(`Flowchart ${change.uid} not found`);
         const flow = change.flowchart ? prepareFlowchart(change.flowchart) : null;
+        const removedSymbols = flow ? removedFlowchartParts(flowchart.data, change.flowchart!) : [];
         prepared.push({ op: change.op, uid: flowchart.uid ?? String(flowchart.id), title: change.title, data: flow?.data, expected_version: flowchart.version ?? 0 });
-        preview.push({ op: change.op, label: `Edit Flowchart "${flowchart.title}"`, detail: [change.title !== undefined ? `rename to "${change.title}"` : null, change.flowchart ? `replace with ${change.flowchart.nodes.length} symbols` : null].filter(Boolean).join(", "), excerpt: change.flowchart?.nodes.map(node => node.label).join(" → ").slice(0, 600), warnings: flow?.warnings ?? [] });
+        preview.push({ op: change.op, label: `Edit Flowchart "${flowchart.title}"`, detail: [change.title !== undefined ? `rename to "${change.title}"` : null, change.flowchart ? `replace with ${change.flowchart.nodes.length} symbols` : null].filter(Boolean).join(", "), excerpt: change.flowchart?.nodes.map(node => node.label).join(" → ").slice(0, 600), warnings: flow?.warnings ?? [], removes: removedSymbols.length ? [`Removes from Flowchart "${flowchart.title}": ${listNames(removedSymbols)}.`] : [] });
         break;
       }
       case "create_erd": {
@@ -219,13 +238,58 @@ export async function prepareChanges(userId: string, changes: ChangeInput[]) {
         const diagram = await getDiagram(change.uid, userId);
         if (!diagram || diagram.isDeleted || diagram.userId !== userId || diagram.sourceType === "production_db") throw new Error(`ERD ${change.uid} not found`);
         const erd = change.dbml ? await prepareErd(change.dbml) : null;
+        const removed = erd ? await removedErdParts(diagram.id, erd.entities) : [];
         prepared.push({ op: change.op, uid: diagram.uid ?? String(diagram.id), name: change.name, dbml: change.dbml, entities: erd?.entities, relationships: erd?.relationships, expected_version: diagram.version ?? 0 });
-        preview.push({ op: change.op, label: `Edit ERD "${diagram.name}"`, detail: [change.name !== undefined ? `rename to "${change.name}"` : null, erd ? `replace with ${erd.entities.length} tables, ${erd.relationships.length} relationships` : null].filter(Boolean).join(", "), excerpt: change.dbml?.slice(0, 600), warnings: erd?.warnings ?? [] });
+        preview.push({ op: change.op, label: `Edit ERD "${diagram.name}"`, detail: [change.name !== undefined ? `rename to "${change.name}"` : null, erd ? `replace with ${erd.entities.length} tables, ${erd.relationships.length} relationships` : null].filter(Boolean).join(", "), excerpt: change.dbml?.slice(0, 600), warnings: erd?.warnings ?? [], removes: removed.length ? [`Removes from ERD "${diagram.name}": ${listNames(removed)}.`] : [] });
         break;
       }
     }
   }
-  return { prepared, preview, alwaysAsk: prepared.some(change => change.op === "create_project") };
+  return { prepared, preview, scope: approvalScope(prepared, preview) };
+}
+
+/** Symbols and connections of the stored Flowchart that the new one no longer has, matched by label. */
+function removedFlowchartParts(currentData: string | null | undefined, next: z.infer<typeof flowchartInput>) {
+  let stored: { nodes?: any[]; edges?: any[] } = {};
+  try {
+    stored = JSON.parse(currentData || "{}");
+  } catch {
+    return [];
+  }
+  const key = (value: unknown) => String(value ?? "").trim().toLowerCase();
+  const nextLabels = new Map(next.nodes.map(node => [String(node.id), key(node.label)]));
+  const keepSymbols = new Set(nextLabels.values());
+  const keepEdges = new Set(next.edges.map(edge => `${nextLabels.get(String(edge.source))}>${nextLabels.get(String(edge.target))}`));
+  const labelOf = new Map((stored.nodes ?? []).map(node => [node?.id, String(node?.data?.label ?? "").trim()]));
+  const removed = [...labelOf.values()].filter(label => label && !keepSymbols.has(key(label))).map(label => `symbol "${label}"`);
+  for (const edge of stored.edges ?? []) {
+    const from = labelOf.get(edge?.source);
+    const to = labelOf.get(edge?.target);
+    if (!from || !to || !keepSymbols.has(key(from)) || !keepSymbols.has(key(to))) continue;
+    if (!keepEdges.has(`${key(from)}>${key(to)}`)) removed.push(`connection "${from}" → "${to}"`);
+  }
+  return removed;
+}
+
+/** Tables and columns of the stored ERD that the new DBML no longer has. The new layout keeps positions of kept tables. */
+async function removedErdParts(diagramId: number, nextEntities: any[]) {
+  const current = await db().entity.findMany({ where: { diagramId }, select: { name: true, x: true, y: true, columns: { select: { name: true } } } });
+  const next = new Map(nextEntities.map(entity => [String(entity.name).toLowerCase(), entity]));
+  const removed: string[] = [];
+  for (const table of current) {
+    const kept = next.get(table.name.toLowerCase());
+    if (!kept) {
+      removed.push(`table ${table.name}`);
+      continue;
+    }
+    kept.x = table.x;
+    kept.y = table.y;
+    const keptColumns = new Set((kept.columns ?? []).map((column: any) => String(column.name).toLowerCase()));
+    for (const column of table.columns) {
+      if (!keptColumns.has(column.name.toLowerCase())) removed.push(`column ${table.name}.${column.name}`);
+    }
+  }
+  return removed;
 }
 
 export async function prepareHistoryRestore(userId: string, input: HistoryRestoreInput) {
@@ -239,7 +303,7 @@ export async function prepareHistoryRestore(userId: string, input: HistoryRestor
   return {
     prepared: [{ op: input.op, type: input.type, uid: input.uid, revision_id: input.revision_id, expected_updated_at: history.current_updated_at }],
     preview: [{ op: input.op, label: `Restore an earlier version of "${name}"`, detail: `Version from ${revision.created_at}`, warnings: ["The current content is saved in history before the restore."] }] as PreviewItem[],
-    alwaysAsk: true,
+    scope: { categories: ["files"], onceOnly: [`Restore an earlier version of "${name}"`], changeCount: 1 } as ApprovalScope,
   };
 }
 

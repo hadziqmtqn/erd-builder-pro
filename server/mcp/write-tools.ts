@@ -6,7 +6,7 @@ import { applyChanges, changeSchema, prepareChanges, prepareHistoryRestore } fro
 import { claimApprovedProposal, createProposal, finishProposal, getProposal, waitForDecision } from "./proposals.js";
 import { MCP_DOCUMENT_TYPES, resolveMcpUserId } from "./service.js";
 
-// One MCP process is one agent session; "Allow for this session" in the app is tied to this id.
+// One MCP process is one agent session; proposals record it for the audit trail.
 const SESSION_ID = randomUUID();
 
 const jsonResult = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] });
@@ -39,7 +39,7 @@ export function registerWriteTools(server: McpServer) {
   const propose = async (userId: string, summary: string, prepared: Awaited<ReturnType<typeof prepareChanges>>) => {
     const proposal = await createProposal({
       userId, sessionId: SESSION_ID, clientName: clientName(), summary,
-      payload: prepared.prepared, preview: prepared.preview, alwaysAsk: prepared.alwaysAsk,
+      payload: prepared.prepared, preview: prepared.preview, scope: prepared.scope,
     });
     return {
       proposal_id: proposal.id,
@@ -47,7 +47,7 @@ export function registerWriteTools(server: McpServer) {
       expires_at: proposal.expiresAt,
       changes: prepared.preview,
       next_step: proposal.status === "approved"
-        ? "Already allowed for this session. Call workspace_apply_proposal now."
+        ? "The user set Always allow for this kind of change. Call workspace_apply_proposal now."
         : "Show the user these changes and warnings, ask them to approve the request in the ERD Builder Pro app, then call workspace_apply_proposal. Do not claim it is done before that call succeeds.",
     };
   };
