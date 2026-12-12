@@ -203,13 +203,17 @@ export async function revokeClientGrants(userId: string, filter?: { clientName: 
   return db().$executeRaw`DELETE FROM "mcp_client_grants" WHERE "user_id" = ${userId} AND "client_name" = ${filter.clientName}`;
 }
 
-export async function listRecentProposals(userId: string, limit = 20) {
+export const RECENT_PAGE_SIZE = 10;
+
+/** One page of finished requests, newest first; one extra row tells whether a next page exists. */
+export async function listRecentProposals(userId: string, page = 1) {
   await ensureProposalTables();
   await expireStale(userId);
+  const offset = (Math.max(1, Math.floor(page)) - 1) * RECENT_PAGE_SIZE;
   const rows = await db().$queryRaw<ProposalRecord[]>`SELECT * FROM "mcp_proposals"
     WHERE "user_id" = ${userId} AND "status" IN ('applied', 'failed', 'rejected')
-    ORDER BY "created_at" DESC LIMIT ${limit}`;
-  return rows.map(publicProposal);
+    ORDER BY "created_at" DESC, "id" DESC LIMIT ${RECENT_PAGE_SIZE + 1} OFFSET ${offset}`;
+  return { proposals: rows.slice(0, RECENT_PAGE_SIZE).map(publicProposal), hasMore: rows.length > RECENT_PAGE_SIZE };
 }
 
 /** Moves an approved proposal to applying exactly once, so two apply calls cannot both write. */

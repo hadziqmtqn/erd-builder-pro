@@ -128,7 +128,9 @@ router.post("/proposals/:id/decision", async (req, res) => {
 });
 
 router.get("/recent-changes", async (req, res) => {
-  res.json({ proposals: await listRecentProposals(userIdOf(req)) });
+  const page = Number.parseInt(String(req.query.page ?? "1"), 10);
+  const { proposals, hasMore } = await listRecentProposals(userIdOf(req), Number.isFinite(page) && page > 0 ? page : 1);
+  res.json({ proposals, has_more: hasMore });
 });
 
 router.get("/grants", async (req, res) => {

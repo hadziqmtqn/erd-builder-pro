@@ -27,13 +27,27 @@ function when(iso: string) {
 export function McpAgentApprovals() {
   const [grants, setGrants] = React.useState<Grant[]>([]);
   const [recent, setRecent] = React.useState<RecentChange[]>([]);
+  const [page, setPage] = React.useState(1);
+  const [hasMore, setHasMore] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
     const read = (path: string): Promise<any> => apiFetch(path).then(response => (response.ok ? response.json() : {})).catch(() => ({}));
     void read('/api/mcp/local/grants').then(body => setGrants(Array.isArray(body.grants) ? body.grants : []));
-    void read('/api/mcp/local/recent-changes').then(body => setRecent(Array.isArray(body.proposals) ? body.proposals : []));
   }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    apiFetch(`/api/mcp/local/recent-changes?page=${page}`)
+      .then(response => (response.ok ? response.json() : {}))
+      .catch(() => ({}))
+      .then((body: any) => {
+        if (!active) return;
+        setRecent(Array.isArray(body.proposals) ? body.proposals : []);
+        setHasMore(body.has_more === true);
+      });
+    return () => { active = false; };
+  }, [page]);
 
   const revoke = async (grant?: Grant) => {
     setBusy(true);
@@ -103,6 +117,16 @@ export function McpAgentApprovals() {
               </li>
             ))}
           </ul>
+        )}
+        {(page > 1 || hasMore) && (
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => setPage(current => current - 1)} disabled={page <= 1}>
+              Previous
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setPage(current => current + 1)} disabled={!hasMore}>
+              Next
+            </Button>
+          </div>
         )}
       </div>
     </section>

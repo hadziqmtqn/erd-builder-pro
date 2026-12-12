@@ -173,6 +173,23 @@ describe("MCP write proposals", () => {
     expect((await propose("agent-limit", [{ op: "create_note", title: "Limit lewat", markdown: "x" }])).proposal.status).toBe("pending");
   });
 
+  it("pages finished requests newest first", async () => {
+    const pager = "paging-user";
+    await prisma!.user.create({ data: { id: pager, email: "paging@test.local", password: "test" } });
+    for (let index = 0; index < proposals.RECENT_PAGE_SIZE + 2; index++) {
+      const { proposal } = await propose("agent-pages", [{ op: "create_note", title: `Page ${index}`, markdown: "x" }], pager);
+      await proposals.decideProposal(proposal.id, pager, "reject");
+    }
+    const first = await proposals.listRecentProposals(pager, 1);
+    const second = await proposals.listRecentProposals(pager, 2);
+    expect(first.proposals).toHaveLength(proposals.RECENT_PAGE_SIZE);
+    expect(first.hasMore).toBe(true);
+    expect(second.proposals).toHaveLength(2);
+    expect(second.hasMore).toBe(false);
+    const ids = [...first.proposals, ...second.proposals].map(item => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("reports removed ERD tables and columns and keeps the layout of kept tables", async () => {
     const created = await changes.applyChanges(USER, (await changes.prepareChanges(USER, [{
       op: "create_erd", name: "Hapus kolom",
