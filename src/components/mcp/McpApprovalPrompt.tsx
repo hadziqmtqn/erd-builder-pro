@@ -1,23 +1,26 @@
 import React from 'react';
 import { AlertTriangle, Bot, FilePlus2, FilePen, FolderPlus, History, Loader2 } from 'lucide-react';
+import {
+  AlertDialog, AlertDialogBody, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogMedia, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { apiFetch } from '@/lib/api';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 
-type PreviewItem = { op: string; label: string; detail: string; excerpt?: string; warnings: string[] };
+type PreviewItem = { op: string; label: string; detail: string; excerpt?: string; warnings: string[]; removes?: string[] };
 type Proposal = {
   id: string;
   client_name: string | null;
   summary: string;
   preview: PreviewItem[];
-  always_ask: boolean;
+  scope: { categories: Array<'projects' | 'files'>; once_only: string[]; change_count: number };
   status: string;
   result: { ok?: boolean; error?: string; applied?: unknown[] } | null;
   expires_at: string;
 };
-type Decision = 'approve' | 'approve_session' | 'reject';
+type Decision = 'allow_once' | 'always_allow' | 'reject';
 
 const POLL_MS = 3000;
 
@@ -108,9 +111,9 @@ export function McpApprovalPrompt() {
       } else if (decision === 'reject') {
         toast.info('Request rejected. Nothing was changed.');
       } else {
-        toast.success(decision === 'approve_session'
-          ? 'Approved. File changes from this agent session no longer ask until it ends.'
-          : 'Approved. The AI agent is applying the changes.');
+        toast.success(decision === 'always_allow'
+          ? `Allowed. ${current.client_name || 'This agent'} will not ask again for this kind of change. You can revoke it in Settings → MCP Integration.`
+          : 'Allowed once. The AI agent is applying the changes.');
         void followApply(current.id);
       }
       dismissed.current.add(current.id);
@@ -123,6 +126,74 @@ export function McpApprovalPrompt() {
   if (!current) return null;
   const agent = current.client_name || 'An AI agent';
   const remaining = queue.filter(proposal => !dismissed.current.has(proposal.id)).length;
+  const createsProject = current.scope.categories.includes('projects');
+  const canAlwaysAllow = Boolean(current.client_name) && current.scope.once_only.length === 0;
+  const busy = deciding !== null;
+  const spinner = (decision: Decision) => deciding === decision && <Loader2 className="size-4 animate-spin" />;
+  const waiting = remaining > 1 ? ` ${remaining - 1} more request${remaining > 2 ? 's' : ''} waiting.` : '';
+
+  const onceOnlyNotice = current.scope.once_only.length > 0 && (
+    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+      <p className="font-medium">Only "Allow once" is offered, because this request can remove work:</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+        {current.scope.once_only.map(reason => <li key={reason}>{reason}</li>)}
+      </ul>
+    </div>
+  );
+
+  const buttons = (cancelLabel: string) => (
+    <>
+      <Button variant="outline" onClick={() => void decide('reject')} disabled={busy}>{spinner('reject')}{cancelLabel}</Button>
+      <Button variant="secondary" onClick={() => void decide('allow_once')} disabled={busy}>{spinner('allow_once')}Allow once</Button>
+      {canAlwaysAllow && (
+        <Button onClick={() => void decide('always_allow')} disabled={busy}>{spinner('always_allow')}Always allow</Button>
+      )}
+    </>
+  );
+
+  // A new Project is confirmed in an alert, so it never looks like an ordinary file request.
+  if (createsProject) {
+    const projects = current.preview.filter(item => item.op === 'create_project');
+    const files = current.preview.filter(item => item.op !== 'create_project');
+    return (
+      <AlertDialog open onOpenChange={() => undefined}>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogMedia className="bg-primary/10">
+              <FolderPlus className="size-5 text-primary" aria-hidden />
+            </AlertDialogMedia>
+            <AlertDialogTitle>Create {projects.length === 1 ? 'a new Project' : `${projects.length} new Projects`}?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogBody className="space-y-3">
+            <AlertDialogDescription>
+              {agent} asks to create {projects.map(item => item.label.replace(/^Create Project /, '')).join(', ')}. {current.summary}{waiting}
+            </AlertDialogDescription>
+            {files.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Files inside</p>
+                <ul className="space-y-1 text-sm">
+                  {files.map((item, index) => {
+                    const Icon = opIcon(item.op);
+                    return (
+                      <li key={index} className="flex items-start gap-2">
+                        <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="min-w-0">{item.label.replace(/ in new Project ".*"$/, '')}{item.warnings.length > 0 && <span className="text-xs text-amber-700 dark:text-amber-400"> · {item.warnings.length} warning{item.warnings.length === 1 ? '' : 's'}</span>}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+            {onceOnlyNotice}
+            <p className="text-xs text-muted-foreground">
+              Expires in {minutesLeft(current.expires_at)} min.{canAlwaysAllow ? ` "Always allow" lets ${agent} create Projects without asking until you revoke it.` : ''}
+            </p>
+          </AlertDialogBody>
+          <AlertDialogFooter>{buttons('Cancel')}</AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    );
+  }
 
   return (
     <Dialog open onOpenChange={() => undefined}>
@@ -130,11 +201,10 @@ export function McpApprovalPrompt() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Bot className="size-5 text-primary" aria-hidden />
-            {agent} wants to change your workspace
+            {agent} wants to change your files
           </DialogTitle>
           <DialogDescription>
-            {current.summary} Nothing is written until you approve.
-            {remaining > 1 ? ` ${remaining - 1} more request${remaining > 2 ? 's' : ''} waiting.` : ''}
+            {current.summary} Nothing is written until you allow it.{waiting}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
@@ -167,26 +237,12 @@ export function McpApprovalPrompt() {
               );
             })}
           </ul>
+          {onceOnlyNotice}
           <p className="text-xs text-muted-foreground">
-            Expires in {minutesLeft(current.expires_at)} min.{' '}
-            {current.always_ask
-              ? 'Creating a Project or restoring a version is always confirmed, even when the session is allowed.'
-              : '"Allow for this session" approves later file changes from this agent until it disconnects. A new Project is still confirmed.'}
+            Expires in {minutesLeft(current.expires_at)} min.{canAlwaysAllow ? ` "Always allow" lets ${agent} create and edit files without asking until you revoke it. Requests that remove content still ask.` : ''}
           </p>
         </DialogBody>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => void decide('reject')} disabled={deciding !== null}>
-            {deciding === 'reject' && <Loader2 className="size-4 animate-spin" />}Reject
-          </Button>
-          {!current.always_ask && (
-            <Button variant="secondary" onClick={() => void decide('approve_session')} disabled={deciding !== null}>
-              {deciding === 'approve_session' && <Loader2 className="size-4 animate-spin" />}Allow for this session
-            </Button>
-          )}
-          <Button onClick={() => void decide('approve')} disabled={deciding !== null}>
-            {deciding === 'approve' && <Loader2 className="size-4 animate-spin" />}Approve
-          </Button>
-        </DialogFooter>
+        <DialogFooter>{buttons('Reject')}</DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -131,7 +131,7 @@ describe("entity history restore", () => {
     const prepared = await mcpChanges.prepareHistoryRestore("history-user", {
       op: "restore_history", type: "notes", uid: "mcp-history-note", revision_id: opened!.revisions[0].id,
     });
-    expect(prepared.alwaysAsk).toBe(true);
+    expect(prepared.scope.onceOnly).toHaveLength(1);
     expect(prepared.preview[0].label).toContain("MCP current");
     await expect(mcpChanges.applyChanges("history-user", prepared.prepared))
       .resolves.toMatchObject({ ok: true, applied: [{ op: "restore_history", type: "notes", uid: "mcp-history-note" }] });
