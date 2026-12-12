@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 import { buildMcpClientConfigs, type McpRuntime } from '@/lib/mcp-client-config';
 import { McpClientConnect } from './McpClientConnect';
-import { McpAgentApprovals } from './McpAgentApprovals';
+import { McpAgentApprovals, McpRecentAgentChanges } from './McpAgentApprovals';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InfoTip } from './InfoTip';
 
 type WebMcpRuntime = {
@@ -113,56 +114,70 @@ export function McpServerTab() {
         </InfoTip>
       </div>
 
-      <McpClientConnect />
-      <McpAgentApprovals />
+      <Tabs defaultValue="connect" className="gap-4">
+        <TabsList>
+          <TabsTrigger value="connect">Connect</TabsTrigger>
+          <TabsTrigger value="approvals">Agent approvals</TabsTrigger>
+          <TabsTrigger value="recent">Recent agent changes</TabsTrigger>
+        </TabsList>
+        <TabsContent value="connect" className="space-y-5">
+          <McpClientConnect />
 
-      <div className="flex items-center gap-1.5 border-t pt-5">
-        <h3 className="text-sm font-semibold">Manual setup</h3>
-        <InfoTip label="About manual setup">
-          For other clients, or to set it up yourself. The launcher path stays the same when the app is moved or updated.
-        </InfoTip>
-      </div>
-
-      <div className="rounded-lg border bg-muted/30 px-4 py-3">
-        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">MCP Server (STDIO) launcher</p>
-        <code className="mt-1 block break-all text-xs">{runtime.command}</code>
-      </div>
-
-      <div role="tablist" aria-label="MCP client" className="flex w-full flex-wrap gap-1 rounded-lg border bg-muted p-1">
-        {configs.map((config) => {
-          const isActive = config.id === activeConfig.id;
-          return (
-            <Button
-              key={config.id}
-              type="button"
-              size="sm"
-              variant={isActive ? 'default' : 'ghost'}
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveClient(config.id)}
-              className="flex-1 text-xs"
-            >
-              {config.label}
-            </Button>
-          );
-        })}
-      </div>
-
-      <div role="tabpanel" aria-label={activeConfig.label} className="pt-2">
-        <div className="overflow-hidden rounded-lg border bg-muted/40">
-          <div className="flex items-center justify-between border-b px-3 py-2">
-            <span className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              {activeConfig.language}
-              <InfoTip label={`How to use the ${activeConfig.label} setup`}>{activeConfig.description}</InfoTip>
-            </span>
-            <Button variant="ghost" size="xs" onClick={() => void copy(activeConfig.id, activeConfig.content)}>
-              {copied === activeConfig.id ? <Check /> : <Copy />}
-              {copied === activeConfig.id ? 'Copied' : 'Copy'}
-            </Button>
+          <div className="flex items-center gap-1.5 border-t pt-5">
+            <h3 className="text-sm font-semibold">Manual setup</h3>
+            <InfoTip label="About manual setup">
+              For other clients, or to set it up yourself. The launcher path stays the same when the app is moved or updated.
+            </InfoTip>
           </div>
-          <pre className="max-h-72 overflow-auto whitespace-pre p-4 text-xs leading-relaxed"><code>{activeConfig.content}</code></pre>
-        </div>
-      </div>
+
+          <div className="rounded-lg border bg-muted/30 px-4 py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">MCP Server (STDIO) launcher</p>
+            <code className="mt-1 block break-all text-xs">{runtime.command}</code>
+          </div>
+
+          <div role="tablist" aria-label="MCP client" className="flex w-full flex-wrap gap-1 rounded-lg border bg-muted p-1">
+            {configs.map((config) => {
+              const isActive = config.id === activeConfig.id;
+              return (
+                <Button
+                  key={config.id}
+                  type="button"
+                  size="sm"
+                  variant={isActive ? 'default' : 'ghost'}
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveClient(config.id)}
+                  className="flex-1 text-xs"
+                >
+                  {config.label}
+                </Button>
+              );
+            })}
+          </div>
+
+          <div role="tabpanel" aria-label={activeConfig.label} className="pt-2">
+            <div className="overflow-hidden rounded-lg border bg-muted/40">
+              <div className="flex items-center justify-between border-b px-3 py-2">
+                <span className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  {activeConfig.language}
+                  <InfoTip label={`How to use the ${activeConfig.label} setup`}>{activeConfig.description}</InfoTip>
+                </span>
+                <Button variant="ghost" size="xs" onClick={() => void copy(activeConfig.id, activeConfig.content)}>
+                  {copied === activeConfig.id ? <Check /> : <Copy />}
+                  {copied === activeConfig.id ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+              <pre className="max-h-72 overflow-auto whitespace-pre p-4 text-xs leading-relaxed"><code>{activeConfig.content}</code></pre>
+            </div>
+          </div>
+        </TabsContent>
+        <TabsContent value="approvals">
+          <McpAgentApprovals />
+        </TabsContent>
+        <TabsContent value="recent">
+          <McpRecentAgentChanges />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

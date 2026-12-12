@@ -23,31 +23,15 @@ function when(iso: string) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-/** ERD-009: standing "Always allow" grants per agent and the latest agent requests. */
+/** ERD-009: standing "Always allow" grants per agent. */
 export function McpAgentApprovals() {
   const [grants, setGrants] = React.useState<Grant[]>([]);
-  const [recent, setRecent] = React.useState<RecentChange[]>([]);
-  const [page, setPage] = React.useState(1);
-  const [hasMore, setHasMore] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
     const read = (path: string): Promise<any> => apiFetch(path).then(response => (response.ok ? response.json() : {})).catch(() => ({}));
     void read('/api/mcp/local/grants').then(body => setGrants(Array.isArray(body.grants) ? body.grants : []));
   }, []);
-
-  React.useEffect(() => {
-    let active = true;
-    apiFetch(`/api/mcp/local/recent-changes?page=${page}`)
-      .then(response => (response.ok ? response.json() : {}))
-      .catch(() => ({}))
-      .then((body: any) => {
-        if (!active) return;
-        setRecent(Array.isArray(body.proposals) ? body.proposals : []);
-        setHasMore(body.has_more === true);
-      });
-    return () => { active = false; };
-  }, [page]);
 
   const revoke = async (grant?: Grant) => {
     setBusy(true);
@@ -95,9 +79,32 @@ export function McpAgentApprovals() {
           </ul>
         )}
       </div>
+    </section>
+  );
+}
 
+/** ERD-009: finished agent requests, 10 per page, newest first. */
+export function McpRecentAgentChanges() {
+  const [recent, setRecent] = React.useState<RecentChange[]>([]);
+  const [page, setPage] = React.useState(1);
+  const [hasMore, setHasMore] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    apiFetch(`/api/mcp/local/recent-changes?page=${page}`)
+      .then(response => (response.ok ? response.json() : {}))
+      .catch(() => ({}))
+      .then((body: any) => {
+        if (!active) return;
+        setRecent(Array.isArray(body.proposals) ? body.proposals : []);
+        setHasMore(body.has_more === true);
+      });
+    return () => { active = false; };
+  }, [page]);
+
+  return (
+    <section className="space-y-4">
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold">Recent agent changes</h3>
         {recent.length === 0 ? (
           <p className="text-sm text-muted-foreground">No requests from AI agents yet.</p>
         ) : (
