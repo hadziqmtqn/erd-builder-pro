@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 import { buildMcpClientConfigs, type McpRuntime } from '@/lib/mcp-client-config';
 import { McpClientConnect } from './McpClientConnect';
+import { InfoTip } from './InfoTip';
 
 type WebMcpRuntime = {
   mode: 'web';
@@ -63,14 +64,15 @@ export function McpServerTab() {
   if (runtime.mode === 'web') {
     return (
       <div className="space-y-5 p-4 md:p-6">
-        <div>
+        <div className="flex items-center gap-1.5">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             <Globe2 className="size-5" />
             Public MCP Integration
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Detected mode: Web App. This page automatically shows the matching MCP connection for the current installation mode.
-          </p>
+          <InfoTip label="About Public MCP">
+            <p>Detected mode: Web App. This page shows the MCP connection that matches this installation.</p>
+            <p>Add the URL as a custom connector in Claude Web or Claude Desktop. Authentication uses OAuth and grants user-scoped, read-only access.</p>
+          </InfoTip>
         </div>
 
         {runtime.configured && runtime.url ? (
@@ -84,9 +86,6 @@ export function McpServerTab() {
                 </Button>
               </div>
               <code className="mt-1 block break-all text-xs">{runtime.url}</code>
-            </div>
-            <div className="rounded-lg border bg-muted/20 p-4 text-sm text-muted-foreground">
-              Add this URL as a custom connector in Claude Web or Claude Desktop. Authentication uses OAuth and grants user-scoped, read-only access.
             </div>
           </>
         ) : (
@@ -103,21 +102,23 @@ export function McpServerTab() {
 
   return (
     <div className="space-y-5 p-4 md:p-6">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <TerminalSquare className="size-5" />
           Connect AI Clients
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Detected mode: {runtime.mode === 'cli' ? 'CLI' : 'Desktop App'}. Use ERD Builder Pro as a local MCP Server (STDIO) with an external AI client. The launcher runs headlessly without opening another app window.
-        </p>
+        <InfoTip label="About local MCP">
+          Detected mode: {runtime.mode === 'cli' ? 'CLI' : 'Desktop App'}. ERD Builder Pro runs as a local MCP server (STDIO) for AI clients on this computer, without opening another app window.
+        </InfoTip>
       </div>
 
       <McpClientConnect />
 
-      <div className="border-t pt-5">
+      <div className="flex items-center gap-1.5 border-t pt-5">
         <h3 className="text-sm font-semibold">Manual setup</h3>
-        <p className="mt-1 text-sm text-muted-foreground">For other clients, or to set it up yourself. The launcher path stays the same when the app is moved or updated.</p>
+        <InfoTip label="About manual setup">
+          For other clients, or to set it up yourself. The launcher path stays the same when the app is moved or updated.
+        </InfoTip>
       </div>
 
       <div className="rounded-lg border bg-muted/30 px-4 py-3">
@@ -145,11 +146,13 @@ export function McpServerTab() {
         })}
       </div>
 
-      <div role="tabpanel" aria-label={activeConfig.label} className="space-y-3 pt-2">
-        <p className="text-sm text-muted-foreground">{activeConfig.description}</p>
+      <div role="tabpanel" aria-label={activeConfig.label} className="pt-2">
         <div className="overflow-hidden rounded-lg border bg-muted/40">
           <div className="flex items-center justify-between border-b px-3 py-2">
-            <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{activeConfig.language}</span>
+            <span className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              {activeConfig.language}
+              <InfoTip label={`How to use the ${activeConfig.label} setup`}>{activeConfig.description}</InfoTip>
+            </span>
             <Button variant="ghost" size="xs" onClick={() => void copy(activeConfig.id, activeConfig.content)}>
               {copied === activeConfig.id ? <Check /> : <Copy />}
               {copied === activeConfig.id ? 'Copied' : 'Copy'}
