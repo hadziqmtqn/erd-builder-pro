@@ -18,6 +18,7 @@ import { AppSidebar } from '@/components/app-sidebar';
 import { MainHeader } from '@/components/MainHeader';
 import { useAutoCollapseSidebar } from '@/hooks/useAutoCollapseSidebar';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
+import { McpApprovalPrompt } from '@/components/mcp/McpApprovalPrompt';
 import { TrialSurveyPanel } from '@/components/TrialSurveyPanel';
 import { NotificationBell } from '@/components/NotificationBell';
 import { MoveToTrashAlert } from '@/components/modals/MoveToTrashAlert';
@@ -695,6 +696,8 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
         />
 
         {user?.isSso && teamState.activeTeamId && !isPublicView && <TrialSurveyPanel teamId={teamState.activeTeamId} />}
+
+        {!isPublicView && <McpApprovalPrompt />}
 
         <MoveToTrashAlert
           isOpen={isPermanentDeleteConfirmOpen}

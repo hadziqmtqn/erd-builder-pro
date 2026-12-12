@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 import { buildMcpClientConfigs, type McpRuntime } from '@/lib/mcp-client-config';
 import { McpClientConnect } from './McpClientConnect';
+import { McpSessionGrants } from './McpSessionGrants';
 import { InfoTip } from './InfoTip';
 
 type WebMcpRuntime = {
@@ -113,6 +114,7 @@ export function McpServerTab() {
       </div>
 
       <McpClientConnect />
+      <McpSessionGrants />
 
       <div className="flex items-center gap-1.5 border-t pt-5">
         <h3 className="text-sm font-semibold">Manual setup</h3>
