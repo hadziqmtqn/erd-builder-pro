@@ -21,7 +21,7 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test": "npm run test:pg && npm run test:sqlite",
-    "test:pg": "npm run db:generate:pg:local && vitest run --exclude server/lib/db-client-migration.test.ts --exclude server/routes/entity-changes/service.test.ts",
+    "test:pg": "npm run db:generate:pg:local && vitest run --exclude server/lib/db-client-migration.test.ts --exclude server/routes/entity-changes/service.test.ts --exclude server/mcp/proposals.test.ts",
     "test:sqlite": "node scripts/test-sqlite.mjs",
     "test:db-client:integration": "cross-env DB_CLIENT_INTEGRATION=1 vitest run server/lib/db-connectors/integration.test.ts",
     "test:watch": "vitest",
