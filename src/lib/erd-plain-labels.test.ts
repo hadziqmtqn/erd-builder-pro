@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COLUMN_HINTS, DBML_ERRORS, describeRelationship, FK_ACTION_LABELS } from './erd-plain-labels';
+import { COLUMN_HINTS, DBML_ERRORS, describeRelationship, FK_ACTION_HINTS } from './erd-plain-labels';
 
 const orders = { table: 'orders', column: 'user_id' };
 const users = { table: 'users', column: 'id' };
@@ -32,13 +32,12 @@ describe('ERD-007.2 plain relationship sentences', () => {
 });
 
 describe('ERD-007.2 plain labels', () => {
-  it('keeps the database term next to each plain action label', () => {
-    for (const labels of Object.values(FK_ACTION_LABELS)) {
-      expect(labels.CASCADE).toMatch(/\(Cascade\)$/);
-      expect(labels['SET NULL']).toMatch(/\(Set Null\)$/);
-      expect(labels.RESTRICT).toMatch(/\(Restrict\)$/);
-      expect(labels['NO ACTION']).toMatch(/\(No Action\)$/);
+  it('has a plain hint for every foreign key action', () => {
+    for (const hints of Object.values(FK_ACTION_HINTS)) {
+      expect(Object.keys(hints).sort()).toEqual(['CASCADE', 'NO ACTION', 'RESTRICT', 'SET DEFAULT', 'SET NULL']);
+      for (const hint of Object.values(hints)) expect(hint).not.toMatch(/\(/);
     }
+    expect(FK_ACTION_HINTS.on_delete.CASCADE).toBe('Delete linked rows too');
     expect(COLUMN_HINTS.requiredOn).toContain('NOT NULL');
   });
 
