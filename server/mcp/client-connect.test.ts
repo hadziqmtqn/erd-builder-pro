@@ -132,6 +132,11 @@ describe.skipIf(isWindows)("client states and connect", () => {
 
     await fs.writeFile(path.join(home, ".claude.json"), JSON.stringify({ mcpServers: { erdbpro: { type: "stdio", command: launch.command, args: [] } } }));
     expect((await getClientStates(launch, env))[0].status).toBe("connected");
+    expect(await fs.readFile(path.join(home, ".claude", "skills", "erdbpro", "SKILL.md"), "utf8")).toMatch(/^---\nname: erdbpro\n/);
+
+    // A missing Skill makes a connected client outdated, so Update reinstalls it.
+    await fs.rm(path.join(home, ".claude", "skills"), { recursive: true });
+    expect((await getClientStates(launch, env))[0]).toMatchObject({ status: "outdated", detail: "The erdbpro Skill needs an update." });
   });
 
   it("explains a failing Claude Code command", async () => {
@@ -151,7 +156,10 @@ describe.skipIf(isWindows)("client states and connect", () => {
     expect((await getClientStates(launch, env))[1].status).toBe("connected");
     expect(await fs.readFile(path.join(codexDir, "config.toml.erdbpro-backup"), "utf8")).toBe('model = "gpt-5"\n');
 
+    expect(await fs.readFile(path.join(home, ".agents", "skills", "erdbpro", "references", "erd-design.md"), "utf8")).toContain("# ERD design defaults");
+
     await disconnectClient("codex", env);
+    expect(await fs.stat(path.join(home, ".agents", "skills", "erdbpro")).catch(() => null)).toBeNull();
     const text = await fs.readFile(path.join(codexDir, "config.toml"), "utf8");
     expect(text).toContain('model = "gpt-5"');
     expect(text).not.toContain("erdbpro");
