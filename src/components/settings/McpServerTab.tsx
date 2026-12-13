@@ -64,6 +64,24 @@ export function McpServerTab() {
   }
 
   if (runtime.mode === 'web') {
+    // ERD-009: local OAuth grants mcp:write, so agents can propose changes; Supabase Auth stays read-only.
+    const canWrite = Boolean(runtime.configured && runtime.scopes?.includes('mcp:write'));
+    const connection = runtime.configured && runtime.url ? (
+      <div className="rounded-lg border bg-muted/30 px-4 py-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Public MCP URL (Streamable HTTP)</p>
+          <Button variant="ghost" size="xs" onClick={() => void copy('public-url', runtime.url!)}>
+            {copied === 'public-url' ? <Check /> : <Copy />}
+            {copied === 'public-url' ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
+        <code className="mt-1 block break-all text-xs">{runtime.url}</code>
+      </div>
+    ) : (
+      <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-700 dark:text-amber-300">
+        Public MCP is not configured. Set MCP_PUBLIC_URL on the Web App server and restart it to publish the connection URL.
+      </p>
+    );
     return (
       <div className="space-y-5 p-4 md:p-6">
         <div className="flex items-center gap-1.5">
@@ -73,28 +91,27 @@ export function McpServerTab() {
           </h2>
           <InfoTip label="About Public MCP">
             <p>Detected mode: Web App. This page shows the MCP connection that matches this installation.</p>
-            <p>Add the URL as a custom connector in Claude Web or Claude Desktop. Authentication uses OAuth and grants user-scoped, read-only access.</p>
+            <p>
+              Add the URL as a custom connector in Claude Web or Claude Desktop. Authentication uses OAuth and is scoped to your account.
+              {canWrite
+                ? ' An agent you allow to write can only propose changes; you approve each one here, or choose Always allow for that agent.'
+                : ' Access is read-only.'}
+            </p>
           </InfoTip>
         </div>
 
-        {runtime.configured && runtime.url ? (
-          <>
-            <div className="rounded-lg border bg-muted/30 px-4 py-3">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Public MCP URL (Streamable HTTP)</p>
-                <Button variant="ghost" size="xs" onClick={() => void copy('public-url', runtime.url!)}>
-                  {copied === 'public-url' ? <Check /> : <Copy />}
-                  {copied === 'public-url' ? 'Copied' : 'Copy'}
-                </Button>
-              </div>
-              <code className="mt-1 block break-all text-xs">{runtime.url}</code>
-            </div>
-          </>
-        ) : (
-          <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-700 dark:text-amber-300">
-            Public MCP is not configured. Set MCP_PUBLIC_URL on the Web App server and restart it to publish the connection URL.
-          </p>
-        )}
+        {canWrite ? (
+          <Tabs defaultValue="connect" className="gap-4">
+            <TabsList>
+              <TabsTrigger value="connect">Connect</TabsTrigger>
+              <TabsTrigger value="approvals">Agent approvals</TabsTrigger>
+              <TabsTrigger value="recent">Recent agent changes</TabsTrigger>
+            </TabsList>
+            <TabsContent value="connect">{connection}</TabsContent>
+            <TabsContent value="approvals"><McpAgentApprovals /></TabsContent>
+            <TabsContent value="recent"><McpRecentAgentChanges /></TabsContent>
+          </Tabs>
+        ) : connection}
       </div>
     );
   }
