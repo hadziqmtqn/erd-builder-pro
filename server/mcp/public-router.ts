@@ -54,7 +54,7 @@ export function createPublicMcpRouter(): Router | null {
     const server = new McpServer({ name: "erdbpro-web", version: process.env.APP_VERSION || "3.3.4" }, {
       maxToolInputElements: 1000,
       instructions: canWrite
-        ? "Read ERD Builder Pro Web App workspace content and propose creating or editing Projects, Notes, Flowcharts, and ERDs. Every write is a proposal the user approves in the ERD Builder Pro app; you cannot approve it. Call workspace_get_rules before proposing, pick the workspace with workspace_list_workspaces, show the user the preview, then call workspace_apply_proposal. There is no delete. DB Client, production database diagrams, credentials, SQL execution, and filesystem access are unavailable."
+        ? "Read ERD Builder Pro Web App workspace content and propose creating or editing Projects, Notes, Flowcharts, and ERDs. Every write is a proposal the user approves in the ERD Builder Pro app; you cannot approve it. Call workspace_get_rules before proposing (the user's direct instruction wins over their AI Rules, which win over the conventions), pick the workspace with workspace_list_workspaces, show the user the preview, then call workspace_apply_proposal. There is no delete. DB Client, production database diagrams, credentials, SQL execution, and filesystem access are unavailable."
         : "Read ERD Builder Pro Web App workspace content only. DB Client, production database diagrams, credentials, SQL execution, filesystem access, and all write operations are unavailable.",
     });
     registerPublicMcpTools(server, userId);

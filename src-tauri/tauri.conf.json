@@ -54,6 +54,7 @@
     "resources": {
       "../dist-server/index.js": "dist-server/index.js",
       "../dist-server/mcp.js": "dist-server/mcp.js",
+      "../dist-server/skill": "dist-server/skill",
       "../dist-server/migrate-db.mjs": "dist-server/migrate-db.mjs",
       "../dist-server/schema.sql": "dist-server/schema.sql",
       "../dist-server/sql-wasm.wasm": "dist-server/sql-wasm.wasm",

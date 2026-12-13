@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { getInstallMode } from "../lib/config.js";
+import { getSkillState, installSkill, readBundledSkill, removeSkill, skillTarget } from "./skill-install.js";
 
 /** Desktop and CLI register the local STDIO server with AI clients on the same machine (ERD-008). */
 
@@ -310,7 +311,14 @@ export async function getClientStates(launch: McpLaunch, ctx: ConnectEnv): Promi
       status: !entry ? "not_connected" : entry.kind === "unmanaged" ? "unmanaged" : sameLaunch(entry, launch) ? "connected" : "outdated",
     };
   }
-  return [claude, codex];
+  // A connected client whose erdbpro Skill is missing or older than this app reads as outdated, so Update reinstalls it.
+  const bundled = await readBundledSkill(name);
+  const withSkill = async (state: McpClientState): Promise<McpClientState> => {
+    if (state.status !== "connected") return state;
+    const skill = await getSkillState(skillTarget(state.id, name, ctx), bundled);
+    return skill === "missing" || skill === "outdated" ? { ...state, status: "outdated", detail: "The erdbpro Skill needs an update." } : state;
+  };
+  return [await withSkill(claude), await withSkill(codex)];
 }
 
 export async function connectClient(id: McpClientId, launch: McpLaunch, ctx: ConnectEnv): Promise<void> {
@@ -318,18 +326,24 @@ export async function connectClient(id: McpClientId, launch: McpLaunch, ctx: Con
   if (id === "claude-code") {
     if (await readClaudeEntry(ctx, name)) await runClaude(ctx, ["mcp", "remove", "--scope", "user", name]);
     await runClaude(ctx, ["mcp", "add", "--scope", "user", name, "--", launch.command, ...launch.args]);
-    return;
+  } else {
+    await writeCodexConfig(ctx, (text) => upsertTomlServer(text, name, launch));
   }
-  await writeCodexConfig(ctx, (text) => upsertTomlServer(text, name, launch));
+  try {
+    await installSkill(skillTarget(id, name, ctx), await readBundledSkill(name));
+  } catch (error) {
+    throw new McpConnectError(`The MCP server was connected, but the erdbpro Skill could not be installed: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 export async function disconnectClient(id: McpClientId, ctx: ConnectEnv): Promise<void> {
   const name = mcpServerName();
   if (id === "claude-code") {
     if (await readClaudeEntry(ctx, name)) await runClaude(ctx, ["mcp", "remove", "--scope", "user", name]);
-    return;
+  } else {
+    await writeCodexConfig(ctx, (text) => removeTomlServer(text, name));
   }
-  await writeCodexConfig(ctx, (text) => removeTomlServer(text, name));
+  await removeSkill(skillTarget(id, name, ctx));
 }
 
 /** Starts the server the way a client would and lists its tools. */

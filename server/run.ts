@@ -8,7 +8,8 @@ import { applySchemaMigrations } from "./lib/startup-migration.js";
 import { prisma } from "./lib/prisma.js";
 import { logger } from "./lib/logger.js";
 import { getInstallMode, isDesktopInstall, isDesktopMode, isSsoAuthMode, useLocalAuth } from "./lib/config.js";
-import { createConnectEnv, ensureLauncherShim, getRuntimeMcpLaunch } from "./mcp/client-connect.js";
+import { MCP_CLIENT_IDS, createConnectEnv, ensureLauncherShim, getRuntimeMcpLaunch, mcpServerName } from "./mcp/client-connect.js";
+import { refreshInstalledSkills } from "./mcp/skill-install.js";
 import { startCloudAiConfigRefresh, startCloudAiUsageRetention } from "./lib/cloud-ai.js";
 import { startCloudTelemetry } from "./lib/cloud-telemetry.js";
 import { startStorageMaintenance } from "./lib/storage-maintenance.js";
@@ -268,6 +269,9 @@ if (["desktop", "cli"].includes(getInstallMode())) {
     const launch = getRuntimeMcpLaunch();
     if (launch) await ensureLauncherShim(launch, createConnectEnv());
   })().catch((err) => logger.warn({ err }, "Could not update the MCP launcher shim"));
+  // Skills installed by an earlier version follow the app's tool set (ERD-009.2).
+  void refreshInstalledSkills(mcpServerName(), createConnectEnv(), MCP_CLIENT_IDS)
+    .catch((err) => logger.warn({ err }, "Could not update the erdbpro Skill"));
 }
 
 server.on('error', (err: NodeJS.ErrnoException) => {

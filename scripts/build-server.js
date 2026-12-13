@@ -115,6 +115,11 @@ async function main() {
   console.log("   → dist-server/schema-check.js");
   console.log("   → dist-server/schema-diff.js");
 
+  // The erdbpro Skill that Connect installs into AI clients (ERD-009.2); skill-install.ts reads it from dist-server/skill.
+  rmSync(resolve(OUT_DIR, "skill"), { recursive: true, force: true });
+  cpSync(resolve(ROOT, "server/mcp/skill"), resolve(OUT_DIR, "skill"), { recursive: true });
+  console.log("   → dist-server/skill");
+
   // 2. Copy essential node_modules for external native modules.
   //
   // Naively copying only the top-level externals breaks because transitive
