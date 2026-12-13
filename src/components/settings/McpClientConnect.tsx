@@ -7,7 +7,7 @@ import { apiFetch } from '@/lib/api';
 import { InfoTip } from './InfoTip';
 
 type ClientStatus = 'connected' | 'outdated' | 'not_connected' | 'not_installed' | 'unmanaged';
-type ClientState = { id: string; label: string; status: ClientStatus };
+type ClientState = { id: string; label: string; status: ClientStatus; detail?: string };
 
 const STATUS_TEXT: Record<ClientStatus, string> = {
   connected: 'Connected',
@@ -103,8 +103,8 @@ export function McpClientConnect() {
                     <Badge variant={client.status === 'connected' ? 'secondary' : client.status === 'outdated' ? 'destructive' : 'outline'}>
                       {STATUS_TEXT[client.status]}
                     </Badge>
-                    {STATUS_HINT[client.status] && (
-                      <InfoTip label={`Why ${client.label} shows ${STATUS_TEXT[client.status]}`}>{STATUS_HINT[client.status]}</InfoTip>
+                    {(client.detail || STATUS_HINT[client.status]) && (
+                      <InfoTip label={`Why ${client.label} shows ${STATUS_TEXT[client.status]}`}>{client.detail || STATUS_HINT[client.status]}</InfoTip>
                     )}
                   </div>
                 </div>
