@@ -22,7 +22,7 @@ describe('BUG-051 relationship panel', () => {
     const html = render({ readOnly: true });
     expect(html).toContain('orders.user_id');
     expect(html).toContain('value="fk_orders_user"');
-    expect(html).toContain('Cascade');
+    expect(html).toContain('CASCADE');
     expect(disabled(html, 'select-trigger')).toBe(3);
     expect(disabled(html, 'input')).toBe(1);
     expect(html).not.toContain('Move Edge Side');
@@ -43,7 +43,9 @@ describe('ERD-007.2 relationship panel in plain words', () => {
     const html = render({});
     expect(html).toContain('How many rows link (cardinality)');
     expect(html).toContain('When a row in users is deleted');
-    expect(html).toContain('Delete linked rows too (Cascade)');
+    expect(html).toContain('>CASCADE<');
+    expect(html).toContain('title="Delete linked rows too"');
+    expect(html).not.toContain('(Cascade)');
     expect(html).toContain('Deleting a row in users also deletes its rows in orders.');
     expect(html).toContain('Each row in users can have many rows in orders.');
   });

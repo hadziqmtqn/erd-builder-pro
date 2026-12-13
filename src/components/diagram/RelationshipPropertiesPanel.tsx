@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Entity } from '../../types';
-import { CARDINALITY_HINTS, describeRelationship, FK_ACTION_LABELS, type FkAction, type RelationEnd } from '@/lib/erd-plain-labels';
+import { CARDINALITY_HINTS, describeRelationship, FK_ACTION_HINTS, type FkAction, type RelationEnd } from '@/lib/erd-plain-labels';
 import {
   Select,
   SelectContent,
@@ -114,7 +114,7 @@ export default function RelationshipPropertiesPanel({
         <div className="grid gap-2">
           {(['on_delete', 'on_update'] as const).map(field => {
             const selectedAction = field === 'on_delete' ? onDelete : onUpdate;
-            const labels = FK_ACTION_LABELS[field];
+            const hints = FK_ACTION_HINTS[field];
             return (
               <div key={field} className="space-y-1">
                 <Label className="text-[10px]">{field === 'on_delete' ? `When a row in ${parent.table} is deleted` : `When ${getDisplayName(selectedEdge.target, selectedEdge.targetHandle)} changes`}</Label>
@@ -123,8 +123,17 @@ export default function RelationshipPropertiesPanel({
                   value={selectedAction}
                   onValueChange={value => onUpdateEdge(selectedEdge.id, { data: { [field]: normalizeFkAction(value) } })}
                 >
-                  <SelectTrigger className="h-9 w-full"><SelectValue>{labels[selectedAction]}</SelectValue></SelectTrigger>
-                  <SelectContent>{FK_ACTIONS.map(action => <SelectItem key={action} value={action}>{labels[action]}</SelectItem>)}</SelectContent>
+                  <SelectTrigger className="h-9 w-full font-mono text-xs" title={hints[selectedAction]}><SelectValue>{selectedAction}</SelectValue></SelectTrigger>
+                  <SelectContent>
+                    {FK_ACTIONS.map(action => (
+                      <SelectItem key={action} value={action}>
+                        <span className="flex flex-col gap-0.5">
+                          <span className="font-mono text-xs">{action}</span>
+                          <span className="text-[11px] text-muted-foreground">{hints[action]}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
                 </Select>
               </div>
             );

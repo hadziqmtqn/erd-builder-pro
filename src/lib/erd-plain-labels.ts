@@ -16,20 +16,21 @@ export const COLUMN_HINTS = {
 export type FkAction = 'NO ACTION' | 'CASCADE' | 'SET NULL' | 'SET DEFAULT' | 'RESTRICT';
 export type FkEvent = 'on_delete' | 'on_update';
 
-export const FK_ACTION_LABELS: Record<FkEvent, Record<FkAction, string>> = {
+/** The select shows the SQL action; each option adds this plain-language hint below it. */
+export const FK_ACTION_HINTS: Record<FkEvent, Record<FkAction, string>> = {
   on_delete: {
-    'NO ACTION': 'Block the delete (No Action)',
-    RESTRICT: 'Block the delete at once (Restrict)',
-    CASCADE: 'Delete linked rows too (Cascade)',
-    'SET NULL': 'Empty the link (Set Null)',
-    'SET DEFAULT': 'Reset the link to its default (Set Default)',
+    'NO ACTION': 'Block the delete',
+    RESTRICT: 'Block the delete at once',
+    CASCADE: 'Delete linked rows too',
+    'SET NULL': 'Empty the link',
+    'SET DEFAULT': 'Reset the link to its default',
   },
   on_update: {
-    'NO ACTION': 'Block the change (No Action)',
-    RESTRICT: 'Block the change at once (Restrict)',
-    CASCADE: 'Update linked rows too (Cascade)',
-    'SET NULL': 'Empty the link (Set Null)',
-    'SET DEFAULT': 'Reset the link to its default (Set Default)',
+    'NO ACTION': 'Block the change',
+    RESTRICT: 'Block the change at once',
+    CASCADE: 'Update linked rows too',
+    'SET NULL': 'Empty the link',
+    'SET DEFAULT': 'Reset the link to its default',
   },
 };
 
