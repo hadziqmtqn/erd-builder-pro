@@ -18,7 +18,12 @@ export type ProposalRecord = {
   id: string;
   user_id: string;
   session_id: string;
+  /** Who "Always allow" is keyed to: the MCP client name on Desktop/CLI, the OAuth client_id on the Web App. */
   client_name: string | null;
+  /** The agent's display name when client_name is an OAuth client_id. */
+  client_label: string | null;
+  /** The Team workspace the proposal writes to; null for the Personal workspace or a Desktop/CLI install. */
+  team_id: string | null;
   summary: string;
   payload: string;
   preview: string;
@@ -59,6 +64,9 @@ export function ensureProposalTables() {
       )`);
     // Development databases made before "Always allow" (ERD-009) lack this column.
     await addColumnIfMissing("mcp_proposals", "scope", `"scope" TEXT NOT NULL DEFAULT '{}'`);
+    // Public MCP on the Web App (ERD-009) binds a proposal to a workspace and names the OAuth client.
+    await addColumnIfMissing("mcp_proposals", "team_id", `"team_id" TEXT`);
+    await addColumnIfMissing("mcp_proposals", "client_label", `"client_label" TEXT`);
     await db().$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "idx_mcp_proposals_user_status" ON "mcp_proposals"("user_id", "status")`);
     await db().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "mcp_client_grants" (
@@ -68,6 +76,7 @@ export function ensureProposalTables() {
         "created_at" TEXT NOT NULL,
         PRIMARY KEY ("user_id", "client_name", "category")
       )`);
+    await addColumnIfMissing("mcp_client_grants", "client_label", `"client_label" TEXT`);
   })().catch((error) => {
     tablesReady = null;
     throw error;
@@ -108,6 +117,8 @@ export async function createProposal(input: {
   userId: string;
   sessionId: string;
   clientName?: string | null;
+  clientLabel?: string | null;
+  teamId?: string | null;
   summary: string;
   payload: unknown;
   preview: unknown;
@@ -120,8 +131,8 @@ export async function createProposal(input: {
   const granted = await coveredByAlwaysAllow(input.userId, input.clientName, input.scope);
   const status: ProposalStatus = granted ? "approved" : "pending";
   await db().$executeRaw`INSERT INTO "mcp_proposals"
-    ("id", "user_id", "session_id", "client_name", "summary", "payload", "preview", "scope", "status", "approved_by", "created_at", "expires_at", "decided_at")
-    VALUES (${id}, ${input.userId}, ${input.sessionId}, ${input.clientName ?? null}, ${input.summary},
+    ("id", "user_id", "session_id", "client_name", "client_label", "team_id", "summary", "payload", "preview", "scope", "status", "approved_by", "created_at", "expires_at", "decided_at")
+    VALUES (${id}, ${input.userId}, ${input.sessionId}, ${input.clientName ?? null}, ${input.clientLabel ?? null}, ${input.teamId ?? null}, ${input.summary},
       ${JSON.stringify(input.payload)}, ${JSON.stringify(input.preview)}, ${JSON.stringify(input.scope)}, ${status},
       ${granted ? "always" : null}, ${createdAt}, ${expiresAt}, ${granted ? createdAt : null})`;
   return { id, status, expiresAt };
@@ -145,7 +156,8 @@ export async function listPendingProposals(userId: string) {
 export function publicProposal(row: ProposalRecord) {
   return {
     id: row.id,
-    client_name: row.client_name,
+    client_name: row.client_label || row.client_name,
+    team_id: row.team_id ?? null,
     summary: row.summary,
     preview: JSON.parse(row.preview),
     // The app's API sends snake_case keys, so the scope is shaped that way here as well.
@@ -180,8 +192,8 @@ export async function decideProposal(id: string, userId: string, decision: Propo
     const scope = JSON.parse(proposal.scope) as ProposalScope;
     for (const category of scope.categories) {
       await db().$executeRaw`DELETE FROM "mcp_client_grants" WHERE "user_id" = ${userId} AND "client_name" = ${proposal.client_name} AND "category" = ${category}`;
-      await db().$executeRaw`INSERT INTO "mcp_client_grants" ("user_id", "client_name", "category", "created_at")
-        VALUES (${userId}, ${proposal.client_name}, ${category}, ${now})`;
+      await db().$executeRaw`INSERT INTO "mcp_client_grants" ("user_id", "client_name", "client_label", "category", "created_at")
+        VALUES (${userId}, ${proposal.client_name}, ${proposal.client_label ?? null}, ${category}, ${now})`;
     }
   }
   return { conflict: false as const, status };
@@ -189,8 +201,8 @@ export async function decideProposal(id: string, userId: string, decision: Propo
 
 export async function listClientGrants(userId: string) {
   await ensureProposalTables();
-  return db().$queryRaw<{ client_name: string; category: GrantCategory; created_at: string }[]>`
-    SELECT "client_name", "category", "created_at" FROM "mcp_client_grants"
+  return db().$queryRaw<{ client_name: string; client_label: string | null; category: GrantCategory; created_at: string }[]>`
+    SELECT "client_name", "client_label", "category", "created_at" FROM "mcp_client_grants"
     WHERE "user_id" = ${userId} ORDER BY "client_name", "category"`;
 }
 

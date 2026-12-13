@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { Marked } from "marked";
 import * as z from "zod/v4";
 import { prisma } from "../lib/prisma.js";
+import { canAddFilesTo } from "../lib/project-access.js";
+import { currentTeamScope, editableFileIdentifierWhere, projectScopeWhere } from "../lib/team-scope.js";
 import { loadDbmlCore } from "../../src/lib/dbml-core.js";
 import { applyToErdContent } from "../../src/components/ai/actions/erdActions.js";
 import { edgeToRelationship } from "../../src/lib/diagram-payload.js";
@@ -50,7 +52,8 @@ export type ChangeInput = z.infer<typeof changeSchema>;
 export type HistoryRestoreInput = { op: "restore_history"; type: "notes" | "flowcharts" | "diagrams"; uid: string; revision_id: string };
 
 type PreparedChange = Record<string, any> & { op: string };
-type PreviewItem = { op: string; label: string; detail: string; excerpt?: string; warnings: string[]; removes?: string[] };
+/** removes: content the change takes away. onceOnly: other reasons the request may only be allowed once. */
+type PreviewItem = { op: string; label: string; detail: string; excerpt?: string; warnings: string[]; removes?: string[]; onceOnly?: string[] };
 export type ApprovalCategory = "projects" | "files";
 
 /** What the user is asked to approve: the categories "Always allow" can cover, or why only "Allow once" is offered. */
@@ -63,7 +66,7 @@ function approvalScope(prepared: PreparedChange[], preview: PreviewItem[]): Appr
     // Files created inside a Project made by the same request belong to that Project's approval.
     else if (!(change.op.startsWith("create_") && change.project_name)) categories.add("files");
   }
-  const onceOnly = preview.flatMap(item => item.op === "restore_history" ? [item.label] : item.removes ?? []);
+  const onceOnly = preview.flatMap(item => item.op === "restore_history" ? [item.label] : [...item.removes ?? [], ...item.onceOnly ?? []]);
   return { categories: [...categories], onceOnly, changeCount: prepared.length };
 }
 
@@ -93,13 +96,26 @@ function db() {
   return prisma;
 }
 
-async function ownedProject(userId: string, uid: string) {
+const inTeam = () => currentTeamScope()?.mode === "team";
+
+/** A Project of the current workspace the user may add files to; a Team Viewer's Project reads as missing (COL-004). */
+async function targetProject(userId: string, uid: string) {
   const project = await db().project.findFirst({
-    where: { userId, isDeleted: false, OR: [{ uid }, ...(/^\d+$/.test(uid) ? [{ id: Number(uid) }] : [])] },
+    where: { ...projectScopeWhere(userId), isDeleted: false, OR: [{ uid }, ...(/^\d+$/.test(uid) ? [{ id: Number(uid) }] : [])] },
     select: { id: true, uid: true, name: true },
   });
-  if (!project) throw new Error(`Project ${uid} not found`);
+  if (!project || (inTeam() && !(await canAddFilesTo(project.id, userId)))) throw new Error(`Project ${uid} not found`);
   return project;
+}
+
+/** The app's own edit rule: the creator, Team Managers, or an Editor grant on the Project (COL-004, COL-007). */
+async function canEdit(model: "note" | "flowchart" | "diagram", uid: string, userId: string) {
+  return await (db() as any)[model].count({ where: editableFileIdentifierWhere(uid, userId) }) > 0;
+}
+
+/** In a Team, "Always allow" covers only the user's own files: editing a teammate's file asks every time. */
+function teammateFile(row: { userId: string }, userId: string, label: string) {
+  return inTeam() && row.userId !== userId ? [`${label} was created by another Team member.`] : [];
 }
 
 const isSnakeCase = (name: string) => /^[a-z][a-z0-9_]*$/.test(name);
@@ -181,7 +197,11 @@ export async function prepareChanges(userId: string, changes: ChangeInput[]) {
         throw new Error(`project_name "${target.project_name}" must match a create_project change in this proposal`);
       }
     }
-    const project = "project_uid" in change && change.project_uid ? await ownedProject(userId, change.project_uid) : null;
+    const project = "project_uid" in change && change.project_uid ? await targetProject(userId, change.project_uid) : null;
+    // The Web App puts every new file in a Project (COL-008); Desktop and CLI keep files without one.
+    if (change.op.startsWith("create_") && change.op !== "create_project" && currentTeamScope() && !("project_uid" in change && change.project_uid) && !("project_name" in change && change.project_name)) {
+      throw new Error(`${change.op} needs project_uid or project_name`);
+    }
     const newProject = "project_name" in change ? change.project_name : undefined;
     const where = projectLabel(project, newProject);
 
@@ -189,7 +209,7 @@ export async function prepareChanges(userId: string, changes: ChangeInput[]) {
       case "create_project": {
         if (change.name.toLowerCase() === "uncategorized") throw new Error("Uncategorized is reserved by the system");
         prepared.push({ op: change.op, name: change.name });
-        preview.push({ op: change.op, label: `Create Project "${change.name}"`, detail: "New Project", warnings: [] });
+        preview.push({ op: change.op, label: `Create Project "${change.name}"`, detail: inTeam() ? "New Team Project" : "New Project", warnings: [], onceOnly: inTeam() ? [`Creates Team Project "${change.name}", which every Team member sees.`] : [] });
         break;
       }
       case "create_note": {
@@ -201,14 +221,14 @@ export async function prepareChanges(userId: string, changes: ChangeInput[]) {
       case "update_note": {
         if (change.title === undefined && change.markdown === undefined) throw new Error("update_note needs a title or markdown");
         const note = await getNote(change.uid, userId);
-        if (!note || note.isDeleted || note.userId !== userId) throw new Error(`Note ${change.uid} not found`);
+        if (!note || note.isDeleted || !(await canEdit("note", change.uid, userId))) throw new Error(`Note ${change.uid} not found`);
         const current = note.content ?? "";
         const addition = change.markdown === undefined ? undefined : markdownToNoteHtml(change.markdown);
         const html = addition === undefined ? undefined : change.mode === "replace" ? addition : `${current}${addition}`;
         prepared.push({ op: change.op, uid: note.uid ?? String(note.id), title: change.title, html, expected_content: current });
         const what = [change.title !== undefined ? `rename to "${change.title}"` : null, addition !== undefined ? (change.mode === "replace" ? "replace the content" : "append content") : null].filter(Boolean).join(", ");
         const replacesText = change.mode === "replace" && addition !== undefined && plainExcerpt(current, 1) !== "";
-        preview.push({ op: change.op, label: `Edit Note "${note.title}"`, detail: what, excerpt: addition === undefined ? undefined : plainExcerpt(addition), warnings: [], removes: replacesText ? [`Replaces the current content of Note "${note.title}". A version is saved in history first.`] : [] });
+        preview.push({ op: change.op, label: `Edit Note "${note.title}"`, detail: what, excerpt: addition === undefined ? undefined : plainExcerpt(addition), warnings: [], removes: replacesText ? [`Replaces the current content of Note "${note.title}". A version is saved in history first.`] : [], onceOnly: teammateFile(note, userId, `Note "${note.title}"`) });
         break;
       }
       case "create_flowchart": {
@@ -220,11 +240,11 @@ export async function prepareChanges(userId: string, changes: ChangeInput[]) {
       case "update_flowchart": {
         if (change.title === undefined && change.flowchart === undefined) throw new Error("update_flowchart needs a title or flowchart");
         const flowchart = await getFlowchart(change.uid, userId);
-        if (!flowchart || flowchart.isDeleted || flowchart.userId !== userId) throw new Error(`Flowchart ${change.uid} not found`);
+        if (!flowchart || flowchart.isDeleted || !(await canEdit("flowchart", change.uid, userId))) throw new Error(`Flowchart ${change.uid} not found`);
         const flow = change.flowchart ? prepareFlowchart(change.flowchart) : null;
         const removedSymbols = flow ? removedFlowchartParts(flowchart.data, change.flowchart!) : [];
         prepared.push({ op: change.op, uid: flowchart.uid ?? String(flowchart.id), title: change.title, data: flow?.data, expected_version: flowchart.version ?? 0 });
-        preview.push({ op: change.op, label: `Edit Flowchart "${flowchart.title}"`, detail: [change.title !== undefined ? `rename to "${change.title}"` : null, change.flowchart ? `replace with ${change.flowchart.nodes.length} symbols` : null].filter(Boolean).join(", "), excerpt: change.flowchart?.nodes.map(node => node.label).join(" → ").slice(0, 600), warnings: flow?.warnings ?? [], removes: removedSymbols.length ? [`Removes from Flowchart "${flowchart.title}": ${listNames(removedSymbols)}.`] : [] });
+        preview.push({ op: change.op, label: `Edit Flowchart "${flowchart.title}"`, detail: [change.title !== undefined ? `rename to "${change.title}"` : null, change.flowchart ? `replace with ${change.flowchart.nodes.length} symbols` : null].filter(Boolean).join(", "), excerpt: change.flowchart?.nodes.map(node => node.label).join(" → ").slice(0, 600), warnings: flow?.warnings ?? [], removes: removedSymbols.length ? [`Removes from Flowchart "${flowchart.title}": ${listNames(removedSymbols)}.`] : [], onceOnly: teammateFile(flowchart, userId, `Flowchart "${flowchart.title}"`) });
         break;
       }
       case "create_erd": {
@@ -236,11 +256,11 @@ export async function prepareChanges(userId: string, changes: ChangeInput[]) {
       case "update_erd": {
         if (change.name === undefined && change.dbml === undefined) throw new Error("update_erd needs a name or dbml");
         const diagram = await getDiagram(change.uid, userId);
-        if (!diagram || diagram.isDeleted || diagram.userId !== userId || diagram.sourceType === "production_db") throw new Error(`ERD ${change.uid} not found`);
+        if (!diagram || diagram.isDeleted || diagram.sourceType === "production_db" || !(await canEdit("diagram", change.uid, userId))) throw new Error(`ERD ${change.uid} not found`);
         const erd = change.dbml ? await prepareErd(change.dbml) : null;
         const removed = erd ? await removedErdParts(diagram.id, erd.entities) : [];
         prepared.push({ op: change.op, uid: diagram.uid ?? String(diagram.id), name: change.name, dbml: change.dbml, entities: erd?.entities, relationships: erd?.relationships, expected_version: diagram.version ?? 0 });
-        preview.push({ op: change.op, label: `Edit ERD "${diagram.name}"`, detail: [change.name !== undefined ? `rename to "${change.name}"` : null, erd ? `replace with ${erd.entities.length} tables, ${erd.relationships.length} relationships` : null].filter(Boolean).join(", "), excerpt: change.dbml?.slice(0, 600), warnings: erd?.warnings ?? [], removes: removed.length ? [`Removes from ERD "${diagram.name}": ${listNames(removed)}.`] : [] });
+        preview.push({ op: change.op, label: `Edit ERD "${diagram.name}"`, detail: [change.name !== undefined ? `rename to "${change.name}"` : null, erd ? `replace with ${erd.entities.length} tables, ${erd.relationships.length} relationships` : null].filter(Boolean).join(", "), excerpt: change.dbml?.slice(0, 600), warnings: erd?.warnings ?? [], removes: removed.length ? [`Removes from ERD "${diagram.name}": ${listNames(removed)}.`] : [], onceOnly: teammateFile(diagram, userId, `ERD "${diagram.name}"`) });
         break;
       }
     }

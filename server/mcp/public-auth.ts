@@ -58,7 +58,8 @@ export function getPublicMcpConfig(env: NodeJS.ProcessEnv = process.env): Public
   if (supabaseUrl) throw new Error("Local MCP OAuth cannot be combined with Supabase Auth");
   const issuerUrl = new URL("/", resourceUrl);
   const consentUrl = canonicalUrl(env.MCP_CONSENT_URL?.trim() || new URL("/oauth/consent", resourceUrl).href, "MCP_CONSENT_URL", env);
-  return { authProvider: "local", resourceUrl, issuerUrl, consentUrl, scopes: ["mcp:read"] };
+  // ERD-009: only local OAuth can grant writes. Supabase Auth tokens carry no MCP scope or trusted client, so they stay read-only.
+  return { authProvider: "local", resourceUrl, issuerUrl, consentUrl, scopes: ["mcp:read", "mcp:write"] };
 }
 
 export function getPublicMcpClientConfig(env: NodeJS.ProcessEnv = process.env) {
