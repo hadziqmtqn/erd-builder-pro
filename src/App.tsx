@@ -41,6 +41,7 @@ const TeamInventoryRoute = lazy(() => import('./routes/TeamInventoryRoute').then
 const LibraryRoute = lazy(() => import('./routes/LibraryRoute').then(module => ({ default: module.LibraryRoute })));
 const UserManagementRoute = lazy(() => import('./routes/UserManagementRoute').then(module => ({ default: module.UserManagementRoute })));
 const AdminRoute = lazy(() => import('./routes/AdminRoute').then(module => ({ default: module.AdminRoute })));
+const McpApprovalRoute = lazy(() => import('./routes/McpApprovalRoute').then(module => ({ default: module.McpApprovalRoute })));
 
 function lazyRoute(element: ReactNode) {
   return <Suspense fallback={<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">Opening file…</div>}>{element}</Suspense>;
@@ -175,6 +176,7 @@ function AppContent() {
           <Route path="teams/:id" element={lazyRoute(<TeamManagementRoute />)} />
           <Route path="team-workspaces" element={lazyRoute(<TeamInventoryRoute />)} />
           <Route path="users" element={lazyRoute(<UserManagementRoute />)} />
+          <Route path="mcp/approvals/:id" element={lazyRoute(<McpApprovalRoute />)} />
 
           {/* Default: Dashboard */}
           <Route index element={<DashboardRoute />} />

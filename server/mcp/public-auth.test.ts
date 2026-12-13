@@ -49,7 +49,7 @@ describe("public MCP boundary", () => {
       MCP_PUBLIC_URL: "https://mcp.example.com/api/mcp",
     } as NodeJS.ProcessEnv;
     const config = getPublicMcpConfig(localEnv)!;
-    expect(config).toMatchObject({ authProvider: "local", scopes: ["mcp:read"] });
+    expect(config).toMatchObject({ authProvider: "local", scopes: ["mcp:read", "mcp:write"] });
     expect(config.issuerUrl.href).toBe("https://mcp.example.com/");
     expect(config.consentUrl.href).toBe("https://mcp.example.com/oauth/consent");
     expect(getPublicMcpClientConfig(localEnv)).toEqual({
@@ -58,7 +58,7 @@ describe("public MCP boundary", () => {
       configured: true,
       url: "https://mcp.example.com/api/mcp",
       authProvider: "local",
-      scopes: ["mcp:read"],
+      scopes: ["mcp:read", "mcp:write"],
     });
     expect(getPublicMcpClientConfig({ DATABASE_URL: localEnv.DATABASE_URL } as NodeJS.ProcessEnv))
       .toEqual({ mode: "web", transport: "streamable-http", configured: false });

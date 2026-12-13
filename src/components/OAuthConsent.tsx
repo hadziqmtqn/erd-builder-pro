@@ -49,6 +49,7 @@ export function OAuthConsent() {
     }
   }
 
+  const canWrite = Boolean(details?.scope.split(/\s+/).includes("mcp:write"));
   return (
     <main className="flex min-h-svh items-center justify-center bg-muted/30 p-6">
       <Card className="w-full max-w-lg">
@@ -58,7 +59,7 @@ export function OAuthConsent() {
           </div>
           <CardTitle>Authorize MCP access</CardTitle>
           <CardDescription>
-            {details ? `${details.client.name} wants read-only access to your ERD Builder Pro Web App workspace.` : "Reviewing the authorization request…"}
+            {details ? `${details.client.name} wants ${canWrite ? "to read and propose changes to" : "read-only access to"} your ERD Builder Pro Web App workspace.` : "Reviewing the authorization request…"}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
@@ -75,9 +76,15 @@ export function OAuthConsent() {
                 <p className="font-medium">This client can read</p>
                 <p className="mt-1 text-muted-foreground">Projects, regular ERDs, Notes, Flowcharts, Drawings, and document history in the Personal workspace and active Teams accessible to {details.user.email}. This authorization covers all permitted workspaces and follows your current access permissions.</p>
               </div>
+              {canWrite && (
+                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
+                  <p className="font-medium">This client can also propose changes</p>
+                  <p className="mt-1 text-muted-foreground">It can ask to create and edit Projects, Notes, Flowcharts, and ERDs. Nothing is written until you approve each request in ERD Builder Pro, unless you choose "Always allow" for this client there. It can never delete.</p>
+                </div>
+              )}
               <div>
                 <p className="font-medium">It cannot access</p>
-                <p className="mt-1 text-muted-foreground">DB Client, production database diagrams, SQL execution, database credentials, local files, or write operations.</p>
+                <p className="mt-1 text-muted-foreground">DB Client, production database diagrams, SQL execution, database credentials, local files{canWrite ? ", or delete anything" : ", or write operations"}.</p>
               </div>
               <div>
                 <p className="font-medium">OAuth scopes</p>
@@ -89,7 +96,7 @@ export function OAuthConsent() {
         {details && (
           <CardFooter className="justify-end gap-2">
             <Button variant="outline" disabled={submitting} onClick={() => decide("deny")}>Deny</Button>
-            <Button disabled={submitting} onClick={() => decide("approve")}>{submitting ? "Submitting…" : "Allow read-only access"}</Button>
+            <Button disabled={submitting} onClick={() => decide("approve")}>{submitting ? "Submitting…" : canWrite ? "Allow access" : "Allow read-only access"}</Button>
           </CardFooter>
         )}
       </Card>

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 import { InfoTip } from './InfoTip';
 
-type Grant = { client_name: string; category: 'projects' | 'files'; created_at: string };
+type Grant = { client_name: string; client_label?: string | null; category: 'projects' | 'files'; created_at: string };
 type RecentChange = {
   id: string;
   client_name: string | null;
@@ -41,7 +41,7 @@ export function McpAgentApprovals() {
       if (!response.ok) throw new Error();
       const body = await response.json();
       setGrants(Array.isArray(body.grants) ? body.grants : []);
-      toast.success(grant ? `${grant.client_name} will ask again before: ${CATEGORY_LABEL[grant.category].toLowerCase()}.` : 'Every AI agent will ask again before each change.');
+      toast.success(grant ? `${grant.client_label || grant.client_name} will ask again before: ${CATEGORY_LABEL[grant.category].toLowerCase()}.` : 'Every AI agent will ask again before each change.');
     } catch {
       toast.error('The permission could not be revoked.');
     } finally {
@@ -70,7 +70,7 @@ export function McpAgentApprovals() {
               <li key={`${grant.client_name}:${grant.category}`} className="flex items-center justify-between gap-3 p-3">
                 <div className="flex min-w-0 items-center gap-2 text-sm">
                   <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden />
-                  <span className="truncate font-medium">{grant.client_name}</span>
+                  <span className="truncate font-medium">{grant.client_label || grant.client_name}</span>
                   <Badge variant="secondary">Always allow: {CATEGORY_LABEL[grant.category]}</Badge>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => void revoke(grant)} disabled={busy}>Revoke</Button>

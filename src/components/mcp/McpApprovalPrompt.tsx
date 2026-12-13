@@ -3,6 +3,7 @@ import { AlertTriangle, Bot, FilePlus2, FilePen, FolderPlus, History, Loader2 } 
 import {
   AlertDialog, AlertDialogBody, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogMedia, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -13,6 +14,7 @@ type PreviewItem = { op: string; label: string; detail: string; excerpt?: string
 type Proposal = {
   id: string;
   client_name: string | null;
+  workspace_name?: string | null;
   summary: string;
   preview: PreviewItem[];
   scope: { categories: Array<'projects' | 'files'>; once_only: string[]; change_count: number };
@@ -42,7 +44,10 @@ export function McpApprovalPrompt() {
   const dismissed = React.useRef(new Set<string>());
   // Web installs have no local MCP: the route answers 404 and polling stops for this page.
   const unavailable = React.useRef(false);
-  const current = queue.find(proposal => !dismissed.current.has(proposal.id)) ?? null;
+  // The approval link an agent shares (/mcp/approvals/:id) puts its own request first.
+  const linkedId = useLocation().pathname.match(/^\/mcp\/approvals\/([^/]+)$/)?.[1] ?? null;
+  const open = queue.filter(proposal => !dismissed.current.has(proposal.id));
+  const current = open.find(proposal => proposal.id === linkedId) ?? open[0] ?? null;
 
   const load = React.useCallback(async () => {
     if (unavailable.current || document.visibilityState === 'hidden') return;
@@ -125,6 +130,7 @@ export function McpApprovalPrompt() {
 
   if (!current) return null;
   const agent = current.client_name || 'An AI agent';
+  const where = current.workspace_name ? ` in Team ${current.workspace_name}` : '';
   const remaining = queue.filter(proposal => !dismissed.current.has(proposal.id)).length;
   const createsProject = current.scope.categories.includes('projects');
   const canAlwaysAllow = Boolean(current.client_name) && current.scope.once_only.length === 0;
@@ -134,7 +140,7 @@ export function McpApprovalPrompt() {
 
   const onceOnlyNotice = current.scope.once_only.length > 0 && (
     <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-      <p className="font-medium">Only "Allow once" is offered, because this request can remove work:</p>
+      <p className="font-medium">Only "Allow once" is offered for this request:</p>
       <ul className="mt-1 list-disc space-y-0.5 pl-4">
         {current.scope.once_only.map(reason => <li key={reason}>{reason}</li>)}
       </ul>
@@ -166,7 +172,7 @@ export function McpApprovalPrompt() {
           </AlertDialogHeader>
           <AlertDialogBody className="space-y-3">
             <AlertDialogDescription>
-              {agent} asks to create {projects.map(item => item.label.replace(/^Create Project /, '')).join(', ')}. {current.summary}{waiting}
+              {agent} asks{where} to create {projects.map(item => item.label.replace(/^Create Project /, '')).join(', ')}. {current.summary}{waiting}
             </AlertDialogDescription>
             {files.length > 0 && (
               <div className="space-y-1">
@@ -201,7 +207,7 @@ export function McpApprovalPrompt() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Bot className="size-5 text-primary" aria-hidden />
-            {agent} wants to change your files
+            {agent} wants to change your files{where}
           </DialogTitle>
           <DialogDescription>
             {current.summary} Nothing is written until you allow it.{waiting}
