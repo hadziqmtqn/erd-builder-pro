@@ -138,10 +138,14 @@ function main() {
   mkdirSync(extractDir, { recursive: true });
 
   if (ext === "zip") {
-    // Windows: unzip and copy node.exe + npm
-    execSync(`unzip -o "${archivePath}" -d "${extractDir}"`, {
-      stdio: "inherit",
-    });
+    // Windows: extract and copy node.exe + npm. GitHub's Windows runner
+    // image no longer has `unzip` on PATH; the tar.exe (bsdtar) that ships
+    // with Windows 10+ reads zip archives.
+    const extractCommand =
+      platform === "win32"
+        ? `"${join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")}" -xf "${archivePath}" -C "${extractDir}"`
+        : `unzip -o "${archivePath}" -d "${extractDir}"`;
+    execSync(extractCommand, { stdio: "inherit" });
 
     // Find the root folder inside the zip
     const files = readdirSync(extractDir);
