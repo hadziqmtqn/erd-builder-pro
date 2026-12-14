@@ -85,6 +85,10 @@ Radio toggle pills in ChatInput (one active at a time). System prompt stored in 
 ### Context Prominence
 Entity context + selection text injected as **prefix of user message** (not system message). Fine-tuned models give lower weight to system messages.
 
+## Form Fields
+
+Every form field uses the shadcn components in `src/components/ui`: `Input`, `Textarea`, `Select`, `Checkbox`, `Switch`, and `Popover` + `Calendar` for dates. Do not write a native `<input type="date|datetime-local|time|checkbox|radio">`, `<select>` or `<textarea>` in feature components: the browser draws them with its own look and language, outside the theme (BUG-114). Native elements belong only inside `src/components/ui`. If no component fits, add one there with the shadcn CLI or extend an existing one, then reuse it.
+
 ## Theme System
 
 State in WorkspaceContext: `theme` (`'light'|'dark'|'system'`), `resolvedTheme` (`'light'|'dark'`). localStorage key `erd-builder-theme`. Class `dark` toggled on `<html>` + `<body>`.
