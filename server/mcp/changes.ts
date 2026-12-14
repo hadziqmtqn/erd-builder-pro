@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Marked } from "marked";
 import * as z from "zod/v4";
 import { prisma } from "../lib/prisma.js";
+import { publishFileChange } from "../lib/file-live-sync.js";
 import { canAddFilesTo } from "../lib/project-access.js";
 import { currentTeamScope, editableFileIdentifierWhere, projectScopeWhere } from "../lib/team-scope.js";
 import { loadDbmlCore } from "../../src/lib/dbml-core.js";
@@ -327,9 +328,18 @@ export async function prepareHistoryRestore(userId: string, input: HistoryRestor
   };
 }
 
+/**
+ * Live-sync actor for an applied change. It matches no user, so open editors of the file get the same signal as after
+ * a save, the approving user's own editor included: the agent wrote the change, not that editor (BUG-116).
+ */
+export const MCP_ACTOR_ID = "mcp:agent";
+
 const fileRef = (type: string, row: any) => ({ type, uid: String(row?.uid ?? row?.id), name: row?.title ?? row?.name });
 
-/** Applies an approved proposal in order. A failure stops the run; earlier steps stay applied and are reported. */
+/**
+ * Applies an approved proposal in order. A failure stops the run; earlier steps stay applied and are reported. Each
+ * edit is signalled to open editors of its file as soon as it is written, so a later failure leaves it signalled.
+ */
 export async function applyChanges(userId: string, changes: PreparedChange[]) {
   const applied: any[] = [];
   const createdProjects = new Map<string, number>();
@@ -353,6 +363,7 @@ export async function applyChanges(userId: string, changes: PreparedChange[]) {
           const result: any = await updateNote(change.uid, userId, { title: change.title, content: change.html, historySource: "mcp", expectedContent: change.expected_content });
           if (!result) throw new Error(`Note ${change.uid} not found`);
           if (result.conflict) throw new Error(`Conflict: Note ${change.uid} changed after the proposal was made`);
+          publishFileChange("note", change.uid, MCP_ACTOR_ID);
           applied.push({ op: change.op, type: "notes", uid: change.uid });
           break;
         }
@@ -365,6 +376,7 @@ export async function applyChanges(userId: string, changes: PreparedChange[]) {
           const result: any = await updateFlowchart(change.uid, userId, { title: change.title, fcData: change.data, expectedVersion: change.expected_version });
           if (!result) throw new Error(`Flowchart ${change.uid} not found`);
           if (result.conflict) throw new Error(`Conflict: Flowchart ${change.uid} changed after the proposal was made`);
+          publishFileChange("flowchart", change.uid, MCP_ACTOR_ID);
           applied.push({ op: change.op, type: "flowcharts", uid: change.uid });
           break;
         }
@@ -383,6 +395,8 @@ export async function applyChanges(userId: string, changes: PreparedChange[]) {
             if (saved.conflict) throw new Error(`Conflict: ERD ${change.uid} changed after the proposal was made`);
           }
           if (change.name !== undefined) await updateDiagram(change.uid, userId, { name: change.name });
+          // A rename alone is signalled too, like PUT /diagrams/:uid.
+          publishFileChange("diagram", change.uid, MCP_ACTOR_ID);
           applied.push({ op: change.op, type: "diagrams", uid: change.uid });
           break;
         }
@@ -390,6 +404,7 @@ export async function applyChanges(userId: string, changes: PreparedChange[]) {
           const result: any = await restoreHistoryRevision({ entityType: change.type, uid: change.uid, userId, revisionId: change.revision_id, expectedUpdatedAt: change.expected_updated_at });
           if (result.status === "not_found" || result.status === "revision_not_found") throw new Error("Document or history revision not found");
           if (result.status === "conflict") throw new Error("Conflict: the document changed after the restore was proposed");
+          publishFileChange(change.type.slice(0, -1), change.uid, MCP_ACTOR_ID);
           applied.push({ op: change.op, type: change.type, uid: change.uid });
           break;
         }
