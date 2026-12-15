@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   activateSelfHostInstanceLicense,
   checkSelfHostInstanceLicense,
+  describeStoredInstanceLicense,
   getStoredInstanceLicense,
   activateSelfHostLicense,
   getInstallationId,
@@ -391,6 +392,35 @@ describe("self-host license entitlement verification", () => {
       lastCheckedAt: new Date(expiredAt * 1000).toISOString(),
     });
     expect(() => verifyStoredInstanceLicense({ allowGrace: true })).toThrowError(expect.objectContaining({ code: "LICENSE_EXPIRED" }));
+  });
+
+  it("still describes an expired instance license so it does not read as never activated (BUG-127)", () => {
+    useTemporaryDirectory();
+    process.env.ERDBPRO_LICENSE_STATE_FILE = path.join(temporaryDirectory!, "license-state.json");
+    expect(describeStoredInstanceLicense()).toBeNull();
+
+    const installationId = getInstallationId();
+    const expiredAt = Math.floor(Date.now() / 1000) - 73 * 60 * 60;
+    const state = {
+      installationId,
+      clientToken: "instance-token",
+      signedEntitlement: signedEntitlement(installationId, ["team_files"], "erd-self-host-instance-license", expiredAt, expiredAt + 3600),
+      licenseId: "01a070a2-beb5-705e-9227-9f4c66e98241",
+      bindingGeneration: 1,
+      codeLastFour: "E822",
+      lastCheckedAt: new Date(expiredAt * 1000).toISOString(),
+    };
+    storeInstanceLicense(state);
+
+    expect(() => verifyStoredInstanceLicense({ allowGrace: true })).toThrowError(expect.objectContaining({ code: "LICENSE_EXPIRED" }));
+    expect(describeStoredInstanceLicense()).toEqual({
+      planCode: "team-10",
+      codeLastFour: "E822",
+      lastCheckedAt: state.lastCheckedAt,
+    });
+
+    storeInstanceLicense({ ...state, signedEntitlement: "not.a.lease" });
+    expect(describeStoredInstanceLicense()).toEqual({ planCode: null, codeLastFour: "E822", lastCheckedAt: state.lastCheckedAt });
   });
 });
 

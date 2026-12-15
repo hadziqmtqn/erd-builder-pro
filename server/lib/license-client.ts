@@ -483,6 +483,24 @@ export async function checkSelfHostInstanceLicense(data: { teamCount: number; me
   };
 }
 
+/**
+ * What an admin can still be shown about a stored instance license that no
+ * longer grants access, so an expired license does not read as never activated.
+ * The plan comes from the signed lease even after it expires; a lease that
+ * fails verification still names its code.
+ */
+export function describeStoredInstanceLicense(): { planCode: string | null; codeLastFour: string | null; lastCheckedAt: string } | null {
+  const state = getStoredInstanceLicense();
+  if (!state) return null;
+  let planCode: string | null = null;
+  try {
+    planCode = verifySignedEntitlement(state.signedEntitlement, getInstallationId(), state.bindingGeneration, { allowExpired: true }).planCode;
+  } catch {
+    planCode = null;
+  }
+  return { planCode, codeLastFour: state.codeLastFour ?? null, lastCheckedAt: state.lastCheckedAt };
+}
+
 export function verifyStoredInstanceLicense(options: { allowGrace?: boolean; now?: number } = {}): { state: StoredInstanceLicense; entitlement: VerifiedEntitlement } {
   const state = getStoredInstanceLicense();
   if (!state) throw new LicenseClientError("LICENSE_NOT_ACTIVATED", 409);
