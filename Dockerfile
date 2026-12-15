@@ -74,6 +74,8 @@ COPY --from=build /app/server ./server
 COPY --from=build /app/scripts/reset-password.ts ./scripts/reset-password.ts
 # Copy shared types (used by server indirectly via type resolution)
 COPY --from=build /app/shared ./shared
+# The server imports parsers and diagram helpers from src/ at runtime (MCP changes, schema check/diff); tsx loads them from source
+COPY --from=build /app/src ./src
 COPY --from=build /app/tsconfig.json ./
 
 # Copy entrypoint script
