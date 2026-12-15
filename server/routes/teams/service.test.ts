@@ -115,6 +115,31 @@ describe("Team integrity", () => {
     mocks.ssoMode.mockReturnValue(false);
   });
 
+  it("lists the member's locked Cloud Teams for the switcher notice while content access stays closed (BUG-124)", async () => {
+    mocks.ssoMode.mockReturnValue(true);
+    mocks.provisionedTeam = true;
+    mocks.provisionedMembership.mockReturnValue(true);
+    const lockedTeam = { id: "locked-team", name: "Acme", type: "team", status: "locked", members: [{ teamId: "locked-team", userId: "user-1", status: "active" }] };
+    mocks.database.teamMember.findMany.mockResolvedValue([
+      { userId: "user-1", role: "manager", status: "active", team: lockedTeam },
+      { userId: "user-1", role: "staff", status: "active", team: { ...lockedTeam, id: "active-team", status: "active" } },
+      { userId: "user-1", role: "staff", status: "active", team: { ...lockedTeam, id: "personal", type: "personal" } },
+    ]);
+
+    await expect(teams.listLockedTeams("user-1")).resolves.toEqual([{ id: "locked-team", name: "Acme", canManage: true, manageUrl: undefined }]);
+    expect(mocks.database.teamMember.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "user-1", status: "active" } }));
+
+    mocks.database.teamMember.findFirst.mockResolvedValue({ teamId: "locked-team", userId: "user-1", status: "active" });
+    mocks.database.team.findUnique.mockResolvedValue(lockedTeam);
+    await expect(teams.canAccessTeam("locked-team", "user-1", false)).resolves.toBe(false);
+
+    mocks.provisionedTeam = false;
+    await expect(teams.listLockedTeams("user-1")).resolves.toEqual([]);
+
+    mocks.ssoMode.mockReturnValue(false);
+    await expect(teams.listLockedTeams("user-1")).resolves.toEqual([]);
+  });
+
   it("revokes a removed member's access to their Team without affecting Personal access", async () => {
     mocks.ssoMode.mockReturnValue(true);
     mocks.database.teamMember.findFirst.mockResolvedValue(null);

@@ -216,6 +216,22 @@ export async function listTeamInventory(superAdmin: boolean) {
 }
 // Self-host check first: Desktop and CLI (SQLite) have no Teams, which is a 404, not a missing license (BUG-068).
 export async function listTeams(userId: string, superAdmin: boolean) { const db = database(); if (!isSsoAuthMode()) await requireActiveInstanceLicense(); const values = superAdmin ? await db.team.findMany({ include: teamInclude() }) : (await db.teamMember.findMany({ where: { userId, status: "active" }, include: { team: { include: teamInclude() } } })).map((member: any) => member.team); const output = await Promise.all(values.filter((value: any) => value.type !== "personal" && value.status === "active").map(async (value: any) => { try { await integrity(value); return response(value, await canManageTeam(value.id, userId, superAdmin)); } catch (error) { return superAdmin && error instanceof TeamServiceError && ["TEAM_INTEGRITY_UNAVAILABLE", "INSTANCE_CAPACITY_EXCEEDED"].includes(error.code) ? { ...response(value, true), integrity: { available: false, code: error.code } } : null; } })); return output.filter(Boolean); }
+/**
+ * Cloud Teams whose SaaS subscription is no longer active, for the member's own switcher
+ * notice only (BUG-124). Content access still fails closed in canAccessTeam.
+ */
+export async function listLockedTeams(userId: string) {
+  if (!isSsoAuthMode()) return [];
+  const memberships = await database().teamMember.findMany({ where: { userId, status: "active" }, include: { team: { include: teamInclude() } } });
+  const output = await Promise.all(memberships.map(async (membership: any) => {
+    const value = membership.team;
+    if (!value || value.type === "personal" || value.status !== "locked") return null;
+    try { await verifyTeamIntegrity(value); } catch { return null; }
+    const { id, name, manageUrl } = response(value, false);
+    return { id, name, canManage: membership.role === "manager", manageUrl };
+  }));
+  return output.filter(Boolean);
+}
 export async function getTeam(id: string, userId: string, superAdmin: boolean) {
   const value = await managedTeam(id, userId, superAdmin);
   if (!value) return null;

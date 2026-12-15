@@ -35,6 +35,20 @@ export type TeamSummary = {
   }>;
 };
 
+/** A Cloud Team the member still belongs to while its SaaS subscription is inactive (BUG-124). */
+export type LockedTeam = {
+  id: string;
+  name: string;
+  canManage: boolean;
+  manageUrl?: string;
+};
+
+/** The locked Team that explains why the selected workspace closed, or null when it was removed for another reason. */
+export function lockedTeamNotice(selected: string | null, teams: TeamSummary[], lockedTeams: LockedTeam[]): LockedTeam | null {
+  if (!selected || teams.some((team) => String(team.id) === selected)) return null;
+  return lockedTeams.find((team) => String(team.id) === selected) ?? null;
+}
+
 // The key holds "" once the user picks Personal and is missing before any choice, so a reload keeps Personal (BUG-063).
 function readActiveTeamId(): string | null {
   try {
@@ -66,6 +80,8 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
   const onUnavailableRef = useRef(onActiveTeamUnavailable);
   onUnavailableRef.current = onActiveTeamUnavailable;
   const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [lockedTeams, setLockedTeams] = useState<LockedTeam[]>([]);
+  const [lockedNotice, setLockedNotice] = useState<LockedTeam | null>(null);
   const [activeTeamId, setActiveTeamId] = useState<string | null>(readActiveTeamId);
   const [isLoading, setIsLoading] = useState(!isGuest);
   const [isAvailable, setIsAvailable] = useState(false);
@@ -94,6 +110,7 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
           : {};
         const selected = readActiveTeamId();
         setTeams([]);
+        setLockedTeams([]);
         setActiveTeamId(null);
         if (selected) {
           writeActiveTeamId(null);
@@ -108,8 +125,10 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
 
       const body = await response.json();
       const nextTeams = Array.isArray(body.data) ? body.data : [];
+      const nextLockedTeams: LockedTeam[] = Array.isArray(body.locked) ? body.locked : [];
       if (version !== fetchVersion.current) return nextTeams;
       setTeams(nextTeams);
+      setLockedTeams(nextLockedTeams);
       setIsAvailable(true);
       setLicenseRequired(false);
       setLoadFailed(false);
@@ -117,6 +136,8 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
       if (selected && nextTeams.some((team: TeamSummary) => String(team.id) === selected)) {
         setActiveTeamId(selected);
       } else if (selected) {
+        const notice = lockedTeamNotice(selected, nextTeams, nextLockedTeams);
+        if (notice) setLockedNotice(notice);
         setActiveTeamId(null);
         writeActiveTeamId(null);
         onUnavailableRef.current?.();
@@ -126,6 +147,7 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
       if (version !== fetchVersion.current) return [];
       console.error("Failed to fetch teams:", error);
       setTeams([]);
+      setLockedTeams([]);
       setIsAvailable(false);
       setLicenseRequired(false);
       setLoadFailed(true);
@@ -222,6 +244,9 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
 
   return {
     teams,
+    lockedTeams,
+    lockedNotice,
+    showLockedNotice: setLockedNotice,
     activeTeamId,
     activeTeam: teams.find((team) => team.id === activeTeamId) || null,
     isLoading,
