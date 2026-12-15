@@ -18,7 +18,7 @@ vi.mock('react', () => ({
 }));
 vi.mock('@/lib/api', () => ({ ACTIVE_TEAM_KEY: 'team', getApiBaseUrl: () => '', apiFetch: vi.fn() }));
 import { apiFetch } from '@/lib/api';
-import { seedActiveTeamId, useTeams } from './useTeams';
+import { lockedTeamNotice, seedActiveTeamId, useTeams } from './useTeams';
 
 beforeEach(() => {
   hooks.slots = []; hooks.cursor = 0;
@@ -56,4 +56,12 @@ it('keeps a Personal choice across reloads instead of reopening the sign-in Team
   expect(store.get('team')).toBe('');
   hooks.slots = []; hooks.cursor = 0;
   expect(useTeams(false, true).activeTeamId).toBeNull();
+});
+
+it('explains a selected Team that closed because its subscription is locked, and nothing else (BUG-124)', () => {
+  const locked = { id: 'team-1', name: 'Acme', canManage: false };
+  expect(lockedTeamNotice('team-1', [], [locked])).toEqual(locked);
+  expect(lockedTeamNotice('team-1', [{ id: 'team-1', name: 'Acme' }], [locked])).toBeNull();
+  expect(lockedTeamNotice('team-2', [], [locked])).toBeNull();
+  expect(lockedTeamNotice(null, [], [locked])).toBeNull();
 });

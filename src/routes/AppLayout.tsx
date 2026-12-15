@@ -592,6 +592,9 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
           isProjectsLoading={isProjectsLoading}
           onOpenFeedback={() => setIsFeedbackOpen(true)}
           teams={teamState.teams}
+          lockedTeams={teamState.lockedTeams}
+          lockedTeamNotice={teamState.lockedNotice}
+          onLockedTeamNoticeChange={teamState.showLockedNotice}
           teamsAvailable={teamState.isAvailable}
           licenseRequired={teamState.licenseRequired}
           activeTeamId={teamState.activeTeamId}

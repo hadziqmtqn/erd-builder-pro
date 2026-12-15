@@ -30,7 +30,7 @@ function requireLocalTeamManagement(): void {
 export async function list(_req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
     const current = actor(_req);
-    res.json({ data: await teams.listTeams(current.userId, current.isSuperAdmin) });
+    res.json({ data: await teams.listTeams(current.userId, current.isSuperAdmin), locked: await teams.listLockedTeams(current.userId) });
   } catch (error) {
     handleTeamError(res, error, "Failed to fetch teams");
   }

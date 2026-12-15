@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown, Plus, Settings2, UserRound, UsersRound } from "lucide-react";
+import { Check, ChevronsUpDown, Lock, Plus, Settings2, UserRound, UsersRound } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { TeamSummary } from "@/hooks/useTeams";
+import type { LockedTeam, TeamSummary } from "@/hooks/useTeams";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -22,6 +22,7 @@ export type SwitcherTeam = TeamSummary;
 
 export function TeamSwitcher({
   teams,
+  lockedTeams = [],
   activeTeamId,
   enabled,
   canManageTeams,
@@ -29,8 +30,10 @@ export function TeamSwitcher({
   onSelect,
   onAdd,
   onManage,
+  onLockedSelect,
 }: {
   teams: SwitcherTeam[];
+  lockedTeams?: LockedTeam[];
   activeTeamId: string | null;
   enabled: boolean;
   canManageTeams: boolean;
@@ -38,6 +41,7 @@ export function TeamSwitcher({
   onSelect: (teamId: string | null) => void;
   onAdd: () => void;
   onManage: (team: SwitcherTeam) => void;
+  onLockedSelect?: (team: LockedTeam) => void;
 }) {
   const { isMobile } = useSidebar();
   const activeTeam = teams.find((team) => team.id === activeTeamId) || null;
@@ -96,8 +100,8 @@ export function TeamSwitcher({
               </DropdownMenuItem>
             </DropdownMenuGroup>
 
-            {teams.length > 0 && <DropdownMenuSeparator className="my-1.5" />}
-            {teams.length > 0 && (
+            {teams.length + lockedTeams.length > 0 && <DropdownMenuSeparator className="my-1.5" />}
+            {teams.length + lockedTeams.length > 0 && (
               <DropdownMenuGroup>
                 <DropdownMenuLabel className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">Teams</DropdownMenuLabel>
                 {teams.map((team) => (
@@ -132,6 +136,21 @@ export function TeamSwitcher({
                           <TooltipContent side="top" className="text-xs">Manage team</TooltipContent>
                         </Tooltip>
                       )}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+                {lockedTeams.map((team) => (
+                  <DropdownMenuItem
+                    key={team.id}
+                    aria-label={`${team.name}, locked`}
+                    onClick={() => onLockedSelect?.(team)}
+                    className="cursor-pointer gap-2 px-2.5 py-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:bg-muted focus:text-foreground"
+                  >
+                    <UsersRound className="size-4 text-muted-foreground/70" />
+                    <span className="min-w-0 flex-1 truncate">{team.name}</span>
+                    <span className="ml-auto flex items-center gap-1 text-xs">
+                      <Lock className="size-3.5" aria-hidden="true" />
+                      Locked
                     </span>
                   </DropdownMenuItem>
                 ))}

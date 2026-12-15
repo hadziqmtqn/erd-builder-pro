@@ -6,9 +6,11 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { NavUser } from "@/components/nav-user"
 import { SponsorCarousel } from "@/components/SponsorCarousel"
 import { TeamSwitcher, type SwitcherTeam } from "@/components/team-switcher"
+import type { LockedTeam } from "@/hooks/useTeams"
 import { SpotlightSearch } from "@/components/sidebar/SpotlightSearch"
 import { WorkspaceSidebarPanel } from "@/components/sidebar/WorkspaceSidebarPanel"
 import { AddTeamDialog } from "@/components/team/AddTeamDialog"
+import { LockedTeamDialog } from "@/components/team/LockedTeamDialog"
 import { TeamLicenseDialog, teamLicenseIssue, type TeamLicenseIssue } from "@/components/team/TeamLicenseDialog"
 import {
   DropdownMenu,
@@ -48,6 +50,9 @@ interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   isOnline: boolean;
   onOpenFeedback: () => void;
   teams: SwitcherTeam[];
+  lockedTeams?: LockedTeam[];
+  lockedTeamNotice?: LockedTeam | null;
+  onLockedTeamNoticeChange?: (team: LockedTeam | null) => void;
   teamsAvailable: boolean;
   licenseRequired: boolean;
   activeTeamId: string | null;
@@ -80,6 +85,9 @@ export const AppSidebar = React.memo(({
   isOnline,
   onOpenFeedback,
   teams,
+  lockedTeams = [],
+  lockedTeamNotice = null,
+  onLockedTeamNoticeChange,
   teamsAvailable,
   licenseRequired,
   activeTeamId,
@@ -136,6 +144,7 @@ export const AppSidebar = React.memo(({
         <SidebarHeader className="gap-2 border-b border-sidebar-border">
           <TeamSwitcher
             teams={teams}
+            lockedTeams={lockedTeams}
             activeTeamId={activeTeamId}
             enabled={teamsAvailable || teams.length > 0 || (canManageInstance && licenseRequired)}
             canManageTeams={canManageInstance}
@@ -143,6 +152,7 @@ export const AppSidebar = React.memo(({
             onSelect={onTeamSelect}
             onAdd={() => { void openAddTeam(); }}
             onManage={onTeamManage}
+            onLockedSelect={(team) => onLockedTeamNoticeChange?.(team)}
           />
           <SpotlightSearch
             query={globalSearchQuery}
@@ -254,6 +264,10 @@ export const AppSidebar = React.memo(({
         onCreate={onTeamCreate}
         onCreated={onTeamCreated}
         onLicenseIssue={handleLicenseIssue}
+      />
+      <LockedTeamDialog
+        team={lockedTeamNotice}
+        onOpenChange={(open) => { if (!open) onLockedTeamNoticeChange?.(null); }}
       />
       <TeamLicenseDialog
         issue={licenseIssue}
