@@ -1,3 +1,5 @@
+import { ACCOUNT_MISMATCH_EVENT, isAccountMismatchResponse } from './accountMatch';
+
 function isTauri(): boolean {
   return typeof window !== 'undefined' &&
     !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__);
@@ -54,6 +56,11 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
     ...init,
     headers,
   });
+  if (response.status === 409) {
+    void isAccountMismatchResponse(response).then((mismatch) => {
+      if (mismatch && typeof window !== 'undefined') window.dispatchEvent(new Event(ACCOUNT_MISMATCH_EVENT));
+    });
+  }
   if (response.ok && OPENED_DOCUMENT.test(input)) {
     if (!init?.method || init.method === 'GET') void seedOpenedDocumentVersion(input, response.clone());
     else if (init.method === 'PUT') void recordSavedDocumentVersion(input, response.clone());

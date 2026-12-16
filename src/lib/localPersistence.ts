@@ -4,8 +4,11 @@
  */
 
 const DB_NAME = 'erd-builder-pro-db';
-const STORE_NAME = 'drafts';
-const DB_VERSION = 2;
+const LEGACY_DRAFT_STORE = 'drafts';
+// Drafts are keyed by their owner too (CLD-012): a draft made by account A is never sent, replaced or
+// cleared while account B is signed in, and comes back when A signs in again.
+const STORE_NAME = 'owned_drafts';
+const DB_VERSION = 3;
 
 import { DraftType } from '../types';
 
@@ -15,6 +18,37 @@ export interface Draft {
   data: string;
   updated_at: number;
   sync_pending: boolean;
+  /** Cloud/local user that made the draft; '' for drafts saved before owners existed or with no one signed in. */
+  owner_user_id?: string;
+}
+
+let currentOwner = '';
+
+/** Called by the auth state: drafts are read and written for this user from now on. */
+export function setDraftOwner(userId: string | null | undefined): void {
+  currentOwner = userId ? String(userId) : '';
+}
+
+/** A draft is usable by its owner, and by anyone when it has no owner (made before CLD-012). */
+export function draftBelongsTo(draft: Pick<Draft, 'owner_user_id'>, owner: string): boolean {
+  return !draft.owner_user_id || draft.owner_user_id === owner;
+}
+
+type DraftKey = [string, Draft['type'], string | number];
+
+function requestResult<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
 }
 
 class LocalPersistence {
@@ -29,7 +63,21 @@ class LocalPersistence {
       request.onupgradeneeded = (event) => {
         const db = (event.target as IDBOpenDBRequest).result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME, { keyPath: ['type', 'id'] });
+          const owned = db.createObjectStore(STORE_NAME, { keyPath: ['owner_user_id', 'type', 'id'] });
+          if (db.objectStoreNames.contains(LEGACY_DRAFT_STORE)) {
+            // Older drafts have no owner: keep them as unowned so they still sync for whoever signs in, as before.
+            const legacy = request.transaction!.objectStore(LEGACY_DRAFT_STORE);
+            const cursorRequest = legacy.openCursor();
+            cursorRequest.onsuccess = () => {
+              const cursor = cursorRequest.result;
+              if (cursor) {
+                owned.put({ ...(cursor.value as Draft), owner_user_id: '' });
+                cursor.continue();
+              } else {
+                db.deleteObjectStore(LEGACY_DRAFT_STORE);
+              }
+            };
+          }
         }
         // Store for full resources (not just drafts)
         if (!db.objectStoreNames.contains('resources')) {
@@ -49,136 +97,87 @@ class LocalPersistence {
     });
   }
 
-  // --- Draft Management (Existing) ---
+  private keys(type: Draft['type'], id: string | number): DraftKey[] {
+    return currentOwner ? [[currentOwner, type, id], ['', type, id]] : [['', type, id]];
+  }
+
+  /** The current user's draft, or an unowned one; never a draft of another account. */
+  private async findDraft(store: IDBObjectStore, type: Draft['type'], id: string | number): Promise<Draft | null> {
+    for (const key of this.keys(type, id)) {
+      const draft = await requestResult(store.get(key)) as Draft | undefined;
+      if (draft) return draft;
+    }
+    return null;
+  }
+
+  // --- Draft Management ---
   async saveDraft(type: Draft['type'], id: string | number, data: string, sync_pending = true): Promise<void> {
     const db = await this.init();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      
-      const draft: Draft = {
-        id,
-        type,
-        data,
-        updated_at: Date.now(),
-        sync_pending,
-      };
-
-      const request = store.put(draft);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    const draft: Draft = { id, type, data, updated_at: Date.now(), sync_pending, owner_user_id: currentOwner };
+    store.put(draft);
+    // Saving claims an unowned draft of the same file for the signed-in user.
+    if (currentOwner) store.delete(['', type, id]);
+    return transactionDone(transaction);
   }
 
   async getDraft(type: Draft['type'], id: string | number): Promise<Draft | null> {
     const db = await this.init();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.get([type, id]);
-
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = () => reject(request.error);
-    });
+    return this.findDraft(db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME), type, id);
   }
 
   async clearDraft(type: Draft['type'], id: string | number): Promise<void> {
-    const db = await this.init();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.delete([type, id]);
-
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
+    return this.deleteDraft(type, id);
   }
 
   async hasPendingSync(type: Draft['type'], id: string | number): Promise<boolean> {
-    const db = await this.init();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.get([type, id]);
-
-      request.onsuccess = () => {
-        const draft = request.result as Draft | undefined;
-        resolve(!!draft && draft.sync_pending);
-      };
-      request.onerror = () => reject(request.error);
-    });
+    const draft = await this.getDraft(type, id);
+    return !!draft && draft.sync_pending;
   }
 
   async markSynced(type: Draft['type'], id: string | number, lastUpdatedAt: number): Promise<boolean> {
     const db = await this.init();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.get([type, id]);
-
-      request.onsuccess = () => {
-        const draft = request.result as Draft | undefined;
-        if (draft && draft.updated_at === lastUpdatedAt) {
-          draft.sync_pending = false;
-          const updateRequest = store.put(draft);
-          updateRequest.onsuccess = () => resolve(true);
-          updateRequest.onerror = () => reject(updateRequest.error);
-        } else {
-          // Data was updated while we were syncing, don't mark as synced
-          resolve(false);
-        }
-      };
-      request.onerror = () => reject(request.error);
-    });
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    const draft = await this.findDraft(store, type, id);
+    if (!draft || draft.updated_at !== lastUpdatedAt) {
+      // Data was updated while we were syncing, don't mark as synced
+      return false;
+    }
+    store.put({ ...draft, sync_pending: false });
+    await transactionDone(transaction);
+    return true;
   }
 
+  /** Drops pending drafts of the signed-in user (and unowned ones) after a restore; other accounts' drafts stay. */
   async clearAllPendingSyncs(): Promise<void> {
     const db = await this.init();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.openCursor();
-
-      request.onsuccess = (event) => {
-        const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result;
-        if (cursor) {
-          const draft = cursor.value as Draft;
-          if (draft.sync_pending) {
-            cursor.delete();
-          }
-          cursor.continue();
-        } else {
-          resolve();
-        }
-      };
-      request.onerror = () => reject(request.error);
-    });
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    const request = transaction.objectStore(STORE_NAME).openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const draft = cursor.value as Draft;
+      if (draft.sync_pending && draftBelongsTo(draft, currentOwner)) cursor.delete();
+      cursor.continue();
+    };
+    return transactionDone(transaction);
   }
 
   async deleteDraft(type: Draft['type'], id: string | number): Promise<void> {
     const db = await this.init();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.delete([type, id]);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    for (const key of this.keys(type, id)) store.delete(key);
+    return transactionDone(transaction);
   }
 
+  /** Pending drafts that may be sent with the current session: the user's own and unowned ones. */
   async getAllPendingSyncs(): Promise<Draft[]> {
     const db = await this.init();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.getAll();
-
-      request.onsuccess = () => {
-        const all = request.result as Draft[];
-        resolve(all.filter(d => d.sync_pending));
-      };
-      request.onerror = () => reject(request.error);
-    });
+    const all = await requestResult(db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll()) as Draft[];
+    return all.filter((draft) => draft.sync_pending && draftBelongsTo(draft, currentOwner));
   }
 
   // --- Resource Management (New for Guest Mode) ---

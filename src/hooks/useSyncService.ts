@@ -7,6 +7,7 @@ import { getCachedDiagramVersion, updateCachedDiagramVersion, clearCachedDiagram
 import { edgeToRelationship } from '../lib/diagram-payload';
 import { mergeServerCommentAnchors } from '../lib/noteAnchorMerge';
 import { serializePaneSync } from '../lib/pane-sync';
+import { ACCOUNT_MATCH_RESOLVED_EVENT, isAccountMismatchResponse } from '../lib/accountMatch';
 
 export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean = false) {
   const [isSyncing, setIsSyncing] = useState(false);
@@ -184,6 +185,12 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                   break;
                 }
 
+                if (await isAccountMismatchResponse(res)) {
+                  // A different SaaS account is signed in here (CLD-012): hold every draft until the user picks an account.
+                  hasMoreToSync = false;
+                  break;
+                }
+
                 if (res.status === 409 && draft.type === DraftType.NOTES && await mergeNewCommentAnchors(draft, parsedData, mergedAnchorKeys)) {
                   // Another member only added comment anchors: they were copied onto this draft, which is sent again next round.
                   syncNeededRef.current = true;
@@ -266,8 +273,10 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
     };
 
     window.addEventListener('online', handleOnline);
+    window.addEventListener(ACCOUNT_MATCH_RESOLVED_EVENT, handleOnline);
     return () => {
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener(ACCOUNT_MATCH_RESOLVED_EVENT, handleOnline);
       if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
     }
   }, [syncDrafts, isAuthenticated, isGuest]);

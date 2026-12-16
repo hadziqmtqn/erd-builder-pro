@@ -110,6 +110,8 @@ export async function applySchemaMigrations(): Promise<void> {
   await addColumnIfMissing("users", "must_change_password", '"must_change_password" BOOLEAN NOT NULL DEFAULT false');
   await addColumnIfMissing("users", "sso_subject", '"sso_subject" TEXT');
   await addColumnIfMissing("users", "sso_email", '"sso_email" TEXT');
+  // Cloud SSO only (CLD-012); Desktop SQLite sessions never carry an account hint.
+  if (isPostgresDatabase()) await addColumnIfMissing("sessions", "account_hint_ack", '"account_hint_ack" TEXT');
   if (isDesktopMode() || isLocalPostgres()) {
     await addColumnIfMissing("users", "login_failed_attempts", '"login_failed_attempts" INTEGER NOT NULL DEFAULT 0');
     await addColumnIfMissing(

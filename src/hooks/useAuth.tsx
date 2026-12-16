@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { ACTIVE_TEAM_KEY, apiFetch, clearAuthToken, isInstalledApp, setAuthToken } from '../lib/api';
 import { seedActiveTeamId } from './useTeams';
+import { setDraftOwner } from '../lib/localPersistence';
 
 type AuthContextValue = {
   isAuthenticated: boolean | null;
@@ -32,6 +33,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<any>(null);
   const [isGuest, setIsGuest] = useState<boolean>(false);
   const retryRef = useRef(0);
+  // Drafts follow the signed-in user (CLD-012). Set during render so editors that read drafts in their first
+  // effects already see the right owner; it only assigns a module value.
+  setDraftOwner(isGuest || !isAuthenticated ? null : user?.id);
 
   const checkAuth = useCallback(async () => {
     if (sessionStorage.getItem('auth_mode') === 'guest') {
