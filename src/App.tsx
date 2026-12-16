@@ -1,4 +1,5 @@
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { AccountMatchDialog } from './components/AccountMatchDialog';
 import { lazy, Suspense, useRef, useEffect, useState, type ReactNode } from 'react';
 
 // Components
@@ -187,6 +188,7 @@ function AppContent() {
       </Routes>
       <SettingsModal />
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
+      <AccountMatchDialog user={isGuest ? null : user} />
     </WorkspaceProvider>
   );
 }

@@ -10,6 +10,7 @@ import rateLimit from "express-rate-limit";
 import path from "node:path";
 
 import { authenticate, checkSupabase } from "./lib/middleware.js";
+import { accountMatchGuard } from "./lib/account-match.js";
 import { httpLogger, logger, requestIdMiddleware, redactLogValue } from "./lib/logger.js";
 import { getInstallMode, isDesktopInstall } from "./lib/config.js";
 import { isSameHostOrigin } from "./lib/same-origin.js";
@@ -262,6 +263,9 @@ app.use("/api", (req, res, next) => {
   }
   checkSupabase(req, res, next);
 });
+
+// Hold document writes while this browser is signed in to a different SaaS account (CLD-012).
+app.use("/api", accountMatchGuard);
 
 app.get("/api/health", (_req, res) => {
   const mem = process.memoryUsage();

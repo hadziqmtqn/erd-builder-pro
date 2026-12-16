@@ -4,6 +4,7 @@ import { handleError } from "../../lib/utils.js";
 import { useLocalAuth, isDesktopInstall, isSsoAuthMode } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
 import * as authService from "./service.js";
+import { accountMatchFor } from "../../lib/account-match.js";
 
 export async function getAuthConfig(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   res.set("Cache-Control", "no-store");
@@ -191,6 +192,10 @@ export async function me(req: ExpressRequest, res: ExpressResponse): Promise<voi
       if (token) {
         const user = await authService.getLocalSession(token);
         if (user) {
+          if (isSsoAuthMode()) {
+            res.json({ authenticated: true, user, account_match: await accountMatchFor(req) });
+            return;
+          }
           res.json({ authenticated: true, user });
           return;
         }
