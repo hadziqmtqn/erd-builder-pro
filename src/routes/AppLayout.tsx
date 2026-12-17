@@ -28,6 +28,7 @@ import { DuplicateDocumentDialog } from '@/components/modals/DuplicateDocumentDi
 import { ExportAllDialog } from '@/components/modals/ExportAllDialog';
 import { ImportSQLModal } from '@/components/modals/ImportSQLModal';
 import { RelationshipPropertiesModal } from '@/components/modals/RelationshipPropertiesModal';
+import { shouldOpenRelationshipModal } from '@/lib/erd-relationship-modal';
 import { ImportNoteModal } from '@/components/modals/ImportNoteModal';
 import { ExportNoteModal } from '@/components/modals/ExportNoteModal';
 import { NoteExporter } from '@/lib/exporters/note-exporter';
@@ -810,8 +811,12 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
 
         {!isPublicView && (
           <RelationshipPropertiesModal
-            // An editable diagram edits relationships in its Explorer (ERD-004); the modal stays for read-only and DB Client views.
-            isOpen={!!selectedEdgeId && !(isActiveDiagramContext && canEditActiveDocument && !activeDiagramIsProductionDb)}
+            isOpen={shouldOpenRelationshipModal({
+              selectedEdgeId,
+              entityType: entityContext?.entityType,
+              canEditActiveDocument,
+              activeDiagramIsProductionDb,
+            })}
             onOpenChange={(open) => { if (!open) setSelectedEdgeId(null); }}
             selectedEdge={edges.find(e => e.id === selectedEdgeId) || null}
             nodes={nodes}
