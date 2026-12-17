@@ -1,5 +1,6 @@
 # Build Stage
-FROM node:26-alpine AS build
+# The base is pinned by digest so Dependabot (docker ecosystem) can propose updates (OPS-014).
+FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS build
 
 # Build args for Vite env vars (required)
 ARG VITE_SUPABASE_URL
@@ -37,7 +38,7 @@ COPY . .
 RUN npm run build
 
 # Production Stage
-FROM node:26-alpine
+FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3
 
 RUN node -e 'const [a,b,c]=process.versions.node.split(".").map(Number); if (a*1e6+b*1e3+c < 26012001) { console.error("Node 26.12.1+ is required (SEC-001)."); process.exit(1); }'
 
@@ -54,7 +55,10 @@ COPY package*.json ./
 # --ignore-scripts: nothing is compiled in this image; better-sqlite3 is swapped for the build stage's copy below
 # --fetch-timeout=300000 handles slow/distanced npm registries
 # postgresql-client provides psql to probe PostgreSQL databases; no compiler is installed here.
-RUN apk add --no-cache postgresql-client \
+# apk upgrade picks up Alpine security fixes released after the pinned base. It follows
+# ARG APP_VERSION, so the GHA layer cache reruns it on every release (OPS-014).
+RUN apk upgrade --no-cache \
+    && apk add --no-cache postgresql-client \
     && npm ci --omit=dev --ignore-scripts --fetch-timeout=300000
 
 # Swap in the better-sqlite3 module compiled in the build stage
