@@ -127,6 +127,9 @@ export function useERDSession(
       // Clear current view to avoid showing stale data from previous diagram
       setNodes([]);
       setEdges([]);
+      // A relationship selected in the previous diagram must not open the
+      // Relationship Properties modal of a read-only one (BUG-128).
+      setSelectedEdgeId(null);
     }
     try {
       let draft = await localPersistence.getDraft(DraftType.ERD, id);
@@ -374,7 +377,7 @@ export function useERDSession(
     } finally {
       loadingIdRef.current = null;
     }
-  }, [clearHistory, setNodes, setEdges, setSelectedNodeId, setViewport]);
+  }, [clearHistory, setNodes, setEdges, setSelectedNodeId, setSelectedEdgeId, setViewport]);
 
   const extractColumnIdFromHandle = useCallback((handle?: string | null) => {
     if (!handle) return null;
