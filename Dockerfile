@@ -61,6 +61,17 @@ RUN apk upgrade --no-cache \
     && apk add --no-cache postgresql-client \
     && npm ci --omit=dev --ignore-scripts --fetch-timeout=300000
 
+# npm 11 and 12 bundle tar 7.5.x, which has 22 High advisories fixed only in tar 8 (OPS-014).
+# Replace npm's copy with tar 8. tar 8 changed the API npm uses for pack and install, so
+# `npm install` and `npm pack` no longer work inside this image; `npm start`, `npm run` and
+# `npx` with the locally installed prisma/tsx do not use tar and keep working.
+RUN cd /tmp \
+    && npm pack tar@8.1.9 --silent --fetch-timeout=300000 \
+    && rm -rf /usr/local/lib/node_modules/npm/node_modules/tar \
+    && mkdir /usr/local/lib/node_modules/npm/node_modules/tar \
+    && tar -xzf tar-8.1.9.tgz -C /usr/local/lib/node_modules/npm/node_modules/tar --strip-components=1 \
+    && rm -rf tar-8.1.9.tgz /root/.npm
+
 # Swap in the better-sqlite3 module compiled in the build stage
 COPY --from=build /app/node_modules/better-sqlite3/ node_modules/better-sqlite3/
 
