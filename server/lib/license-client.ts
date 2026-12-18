@@ -21,6 +21,10 @@ const OFFICIAL_LICENSE_PUBLIC_KEY_ID = "production-1";
 const OFFICIAL_LICENSE_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEABi1Uek1UFOesLWNtuyL8T7+nZzbWIoBhNeRaQ/6w4Wk=
 -----END PUBLIC KEY-----`;
+// Official license service and issuers, used when ERDBPRO_LICENSE_API_URL or
+// ERDBPRO_LICENSE_ISSUER is unset (SH-008), so Docker installs need no license env.
+// The license host must answer the API itself: requests do not follow redirects.
+const OFFICIAL_LICENSE_API_URL = "https://license.erdbuilderpro.com";
 const OFFICIAL_LICENSE_ISSUERS = ["https://erdbuilderpro.com", "https://www.erdbuilderpro.com"];
 // Staging SaaS key and issuer, trusted only with ERDBPRO_LICENSE_ENVIRONMENT=staging (SH-006).
 const STAGING_LICENSE_PUBLIC_KEY_ID = "staging-1";
@@ -197,8 +201,7 @@ export function removeStoredInstanceLicense(): void {
 }
 
 function configuredApiUrl(): URL {
-  const raw = process.env.ERDBPRO_LICENSE_API_URL?.trim();
-  if (!raw) throw new LicenseClientError("LICENSE_CLIENT_NOT_CONFIGURED", 503);
+  const raw = process.env.ERDBPRO_LICENSE_API_URL?.trim() || OFFICIAL_LICENSE_API_URL;
 
   try {
     const url = new URL(raw);
@@ -231,10 +234,13 @@ async function requestLicenseApi(
   if (clientToken) headers.Authorization = `Bearer ${clientToken}`;
   if (action === "activate") headers["Idempotency-Key"] = randomUUID();
 
+  // Resolve the URL first so a misconfigured API URL keeps its own error code.
+  const url = endpointUrl(action);
   let response: Response;
   try {
-    response = await fetch(endpointUrl(action), {
+    response = await fetch(url, {
       method: "POST",
+      redirect: "manual",
       headers,
       body: JSON.stringify(body),
     });
@@ -323,7 +329,7 @@ function licenseTrust(): LicenseTrust {
   return {
     publicKey: process.env.ERDBPRO_LICENSE_PUBLIC_KEY?.trim().replace(/\\n/g, "\n") || OFFICIAL_LICENSE_PUBLIC_KEY,
     keyId: process.env.ERDBPRO_LICENSE_PUBLIC_KEY_ID?.trim() || OFFICIAL_LICENSE_PUBLIC_KEY_ID,
-    issuers: issuer ? [issuer] : [],
+    issuers: issuer ? [issuer] : OFFICIAL_LICENSE_ISSUERS,
     environment: null,
   };
 }
@@ -496,6 +502,24 @@ export async function checkSelfHostInstanceLicense(data: { teamCount: number; me
       ? { accepted: true, exceeded: report.exceeded === true }
       : capacityReport ? { accepted: false, exceeded: false } : undefined,
   };
+}
+
+/**
+ * What an admin can still be shown about a stored instance license that no
+ * longer grants access, so an expired license does not read as never activated.
+ * The plan comes from the signed lease even after it expires; a lease that
+ * fails verification still names its code.
+ */
+export function describeStoredInstanceLicense(): { planCode: string | null; codeLastFour: string | null; lastCheckedAt: string } | null {
+  const state = getStoredInstanceLicense();
+  if (!state) return null;
+  let planCode: string | null = null;
+  try {
+    planCode = verifySignedEntitlement(state.signedEntitlement, getInstallationId(), state.bindingGeneration, { allowExpired: true }).planCode;
+  } catch {
+    planCode = null;
+  }
+  return { planCode, codeLastFour: state.codeLastFour ?? null, lastCheckedAt: state.lastCheckedAt };
 }
 
 export function verifyStoredInstanceLicense(options: { allowGrace?: boolean; now?: number } = {}): { state: StoredInstanceLicense; entitlement: VerifiedEntitlement } {

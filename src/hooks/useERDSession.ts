@@ -1,7 +1,7 @@
 import { readPendingERDCanvas } from '@/lib/erd-draft-canvas';
 import { useEditorActive } from '@/contexts/FileSessionContext';
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, isInstalledApp } from '../lib/api';
 import { 
   useNodesState, 
   useEdgesState, 
@@ -16,10 +16,11 @@ import { toast } from 'sonner';
 import { Entity, Column, Diagram, DraftType, Relationship } from '../types';
 import { localPersistence } from '../lib/localPersistence';
 import { useUndoRedo } from './useUndoRedo';
+import { useERDHistoryShortcuts } from './useERDHistoryShortcuts';
 import { buildErdIndexes, erdColumnKey, erdSourceColumnKey } from '../lib/erd-indexes';
 import { getForeignKeyConstraintName } from '../lib/diagram-payload';
 import { databaseColumnToERD } from '../lib/column-metadata';
-import { hasViewportChanged, readSavedViewport } from '../lib/erd-viewport';
+import { hasViewportChanged, readRememberedViewport, readSavedViewport, rememberViewport } from '../lib/erd-viewport';
 import { separateTables } from '../lib/erd-geometry';
 
 /** Fix double "col-" prefix from buggy parseSQLToERD output.
@@ -40,7 +41,8 @@ export function useERDSession(
     broadcastEdgesUpdate?: (edges: Edge[]) => void;
     onEditEntity?: (entityId: string) => void;
     onDeleteEntity?: (entityId: string) => void;
-  }
+  },
+  historyShortcuts = true,
 ) {
   const editorActive = useEditorActive();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<Entity>>([]);
@@ -55,6 +57,7 @@ export function useERDSession(
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const viewportRef = useRef<Viewport>({ x: 0, y: 0, zoom: 1 });
   const settledViewportRef = useRef<Viewport>({ x: 0, y: 0, zoom: 1 });
+  const viewportKeyRef = useRef<string | null>(null);
   const { setViewport, getNodes, getEdges } = useReactFlow();
 
   // Wrapped onNodesChange to broadcast movement
@@ -124,6 +127,9 @@ export function useERDSession(
       // Clear current view to avoid showing stale data from previous diagram
       setNodes([]);
       setEdges([]);
+      // A relationship selected in the previous diagram must not open the
+      // Relationship Properties modal of a read-only one (BUG-128).
+      setSelectedEdgeId(null);
     }
     try {
       let draft = await localPersistence.getDraft(DraftType.ERD, id);
@@ -185,8 +191,9 @@ export function useERDSession(
 
       // Production DB diagram: fetch live schema + merge with saved positions
       // Detection: data.data exists and data.data._type === 'production_db_positions' and data.data.source exists
+      // The live schema is DB Client, which only Desktop and CLI serve (BUG-105); web keeps the saved canvas.
       const diagramData = (data as any).data;
-      if (diagramData && diagramData._type === 'production_db_positions' && diagramData.source) {
+      if (diagramData && diagramData._type === 'production_db_positions' && diagramData.source && isInstalledApp()) {
         try {
           const source = diagramData.source;
           const schemaRes = await apiFetch('/api/diagrams/fetch-schema', {
@@ -348,7 +355,8 @@ export function useERDSession(
       if ((latestDraft ?? draft)?.sync_pending) {
         try { pendingViewport = readSavedViewport(JSON.parse((latestDraft ?? draft)!.data)); } catch { /* ignore invalid local draft */ }
       }
-      const savedViewport = pendingViewport ?? readSavedViewport(finalData);
+      viewportKeyRef.current = String(finalData.uid ?? id);
+      const savedViewport = readRememberedViewport(viewportKeyRef.current) ?? pendingViewport ?? readSavedViewport(finalData);
       if (savedViewport) {
         setViewport(savedViewport, { duration: 0 });
         viewportRef.current = savedViewport;
@@ -369,7 +377,7 @@ export function useERDSession(
     } finally {
       loadingIdRef.current = null;
     }
-  }, [clearHistory, setNodes, setEdges, setSelectedNodeId, setViewport]);
+  }, [clearHistory, setNodes, setEdges, setSelectedNodeId, setSelectedEdgeId, setViewport]);
 
   const extractColumnIdFromHandle = useCallback((handle?: string | null) => {
     if (!handle) return null;
@@ -538,6 +546,7 @@ export function useERDSession(
       options?.broadcastNodeUpdate?.(newNode.id, newNode.data);
       return next;
     });
+    return id;
   };
 
   const updateEntity = useCallback((updatedEntity: Entity) => {
@@ -893,35 +902,12 @@ export function useERDSession(
     const changed = hasViewportChanged(previous, v);
     viewportRef.current = v;
     settledViewportRef.current = v;
-    if (!isPublicView && event && changed) setSaveCounter(prev => prev + 1);
+    // Panning or zooming is not an edit: saving here told every other user someone saved the file (BUG-084).
+    if (!isPublicView && event && changed && viewportKeyRef.current) rememberViewport(viewportKeyRef.current, v);
   }, [isPublicView]);
 
-  // ── ERD Keyboard Shortcuts (undo/redo) ──
-  // Extracted from App.tsx global keydown handler — only active in erd view
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!editorActive()) return;
-      const target = e.target as HTMLElement | null;
-      const isEditingText = target?.matches('input, textarea, [contenteditable="true"]')
-        || !!target?.closest('.cm-editor');
-      if (isEditingText) return;
-
-      const key = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && key === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) {
-          if (canRedo) handleRedo();
-        } else {
-          if (canUndo) handleUndo();
-        }
-      } else if ((e.ctrlKey || e.metaKey) && key === 'y') {
-        e.preventDefault();
-        if (canRedo) handleRedo();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [handleUndo, handleRedo, canUndo, canRedo]);
+  // ── ERD Keyboard Shortcuts (undo/redo), only while the ERD view is shown ──
+  useERDHistoryShortcuts(historyShortcuts, canUndo, canRedo, handleUndo, handleRedo);
 
   // ── ERD Custom Event Listener (deleteEntity) ──
   // Dispatched from EntityNode.tsx dropdown menu actions

@@ -1,5 +1,7 @@
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::Emitter;
 use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
@@ -37,6 +39,108 @@ fn suppress_window(cmd: &mut Command) {
 
 /// Holds the Node.js server child process so it can be killed on exit.
 struct ServerProcess(Mutex<Option<Child>>);
+
+/// True while the local server is up. Otherwise the updater window replaces the in-app update
+/// toast, which needs the dashboard (OPS-009).
+static BACKEND_READY: AtomicBool = AtomicBool::new(false);
+/// How long a start may take before the updater window opens. A slow first start (migration,
+/// a busy Mac) stays well under it; a server that exits opens the window at once.
+const BACKEND_START_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// Opens (or focuses) the updater window, a separate page that works without the local server.
+/// `step` and `exit_code` say what failed; the window can send them as an error report (OPS-010).
+fn open_updater_window(app: &tauri::AppHandle, reason: &str, step: Option<&str>, exit_code: Option<i64>) {
+    if let Some(window) = app.get_webview_window("updater") {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let info = serde_json::json!({
+        "reason": reason,
+        "step": step,
+        "exitCode": exit_code,
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+    });
+    let script = format!("window.__ERD_UPDATER__ = {};", info);
+    if let Err(e) = tauri::WebviewWindowBuilder::new(app, "updater", tauri::WebviewUrl::App("updater.html".into()))
+        .title("ERD Builder Pro Updater")
+        // The page resizes the window to its content once it renders.
+        .inner_size(460.0, 220.0)
+        .resizable(false)
+        .center()
+        .initialization_script(&script)
+        .build()
+    {
+        log::error!("Failed to open the updater window: {}", e);
+    }
+}
+
+/// None once the app has stopped the server (on quit or restart); Some(None) while it runs;
+/// Some(Some(status)) after it exited by itself.
+fn server_status(app: &tauri::AppHandle) -> Option<Option<std::process::ExitStatus>> {
+    let state = app.try_state::<ServerProcess>()?;
+    let mut guard = state.0.lock().ok()?;
+    Some(guard.as_mut()?.try_wait().unwrap_or(None))
+}
+
+/// The exit code for a report: a Unix signal becomes 128 + signal, as a shell shows it (SIGKILL = 137).
+fn exit_code(status: std::process::ExitStatus) -> Option<i64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return Some(128 + i64::from(signal));
+        }
+    }
+    // Windows codes are unsigned (0xC0000005), so report them as such.
+    #[cfg(windows)]
+    return status.code().map(|code| i64::from(code as u32));
+    #[cfg(not(windows))]
+    status.code().map(i64::from)
+}
+
+/// Waits for the local server; if it exits or never listens, opens the updater window so a
+/// release whose server cannot start can still be updated (OPS-009). After the start it keeps
+/// watching, so a server that exits later opens the window too.
+fn watch_backend(app: tauri::AppHandle, spawned: bool) {
+    let deadline = Instant::now() + BACKEND_START_TIMEOUT;
+    let mut failed = if spawned { ("timeout", None) } else { ("spawn", None) };
+    let mut ready = false;
+    while spawned && Instant::now() < deadline {
+        if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], 3099).into(), Duration::from_millis(500)).is_ok() {
+            ready = true;
+            break;
+        }
+        match server_status(&app) {
+            Some(None) => {}
+            Some(Some(status)) => {
+                failed = ("exit", exit_code(status));
+                break;
+            }
+            // The app stopped the server because it is quitting.
+            None => return,
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    if !ready {
+        log::warn!("Backend server is not reachable on port 3099 ({} {:?}); opening the updater window", failed.0, failed.1);
+        open_updater_window(&app, "server-failed", Some(failed.0), failed.1);
+        return;
+    }
+    BACKEND_READY.store(true, Ordering::SeqCst);
+    let status = loop {
+        std::thread::sleep(Duration::from_secs(1));
+        match server_status(&app) {
+            Some(None) => continue,
+            Some(Some(status)) => break status,
+            None => return,
+        }
+    };
+    BACKEND_READY.store(false, Ordering::SeqCst);
+    log::warn!("Backend server exited after it started ({:?}); opening the updater window", exit_code(status));
+    open_updater_window(&app, "server-stopped", Some("exit"), exit_code(status));
+}
 
 fn stop_backend_server(app_handle: &tauri::AppHandle) {
     if let Some(state) = app_handle.try_state::<ServerProcess>() {
@@ -83,8 +187,114 @@ fn run_mcp_stdio(app: &tauri::App) -> Result<i32, Box<dyn std::error::Error>> {
     Ok(status.code().unwrap_or(1))
 }
 
+/// Removes the WebView2 service worker data (registrations and caches) of the app's local data dir.
+/// A worker registered by an older version kept serving that version's page after an update (BUG-069).
+#[cfg(any(windows, test))]
+fn remove_service_worker(app_local_data: &std::path::Path) {
+    let dir = app_local_data.join("EBWebView").join("Default").join("Service Worker");
+    if dir.exists() {
+        if let Err(error) = std::fs::remove_dir_all(&dir) {
+            eprintln!("Could not remove old service worker data at {}: {}", dir.display(), error);
+        }
+    }
+}
+
+/// Runs `run` again while Windows refuses it because the file is in use (os error 32), up to `timeout`.
+/// After an update the installer starts the app before it has released the new node.exe (BUG-070).
+fn retry_while_locked<T>(timeout: Duration, mut run: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match run() {
+            // ERROR_SHARING_VIOLATION. On Unix errno 32 is EPIPE, which is not retried.
+            Err(error) if cfg!(windows) && error.raw_os_error() == Some(32) && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Whether the updater can replace the running app (BUG-097). On macOS the updater renames the `.app`
+/// bundle, using a temp folder next to the bundle when the system temp dir is on another volume. macOS
+/// runs a quarantined app that was not moved with Finder from a read-only App Translocation copy, and
+/// an app opened from a mounted disk image sits on a read-only volume; both fail with "Read-only file
+/// system (os error 30)". A folder the user may not write to is fine: the updater asks for an admin
+/// password there.
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInstallLocation {
+    can_install: bool,
+    translocated: bool,
+    read_only: bool,
+}
+
+/// The `.app` bundle that contains `exe`, if any (none in `tauri dev` or on other platforms).
+fn app_bundle_of(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    exe.ancestors()
+        .find(|path| path.extension().map_or(false, |ext| ext == "app"))
+        .map(std::path::Path::to_path_buf)
+}
+
+fn is_translocated(path: &std::path::Path) -> bool {
+    path.components().any(|part| part.as_os_str() == "AppTranslocation")
+}
+
+/// True for the "Read-only file system" error (EROFS). Other errors, such as a permission error the
+/// updater handles with an admin prompt, do not block the install.
+fn is_read_only_error(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::ReadOnlyFilesystem || (cfg!(unix) && error.raw_os_error() == Some(30))
+}
+
+/// Creates and removes a probe folder in `dir`, the operation the updater needs next to the bundle,
+/// and reports whether it failed because the volume is read-only.
+fn dir_is_on_read_only_volume(dir: &std::path::Path) -> bool {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let probe = dir.join(format!(".erdbpro-update-probe-{}-{}", std::process::id(), nanos));
+    match std::fs::create_dir(&probe) {
+        Ok(()) => {
+            let _ = std::fs::remove_dir(&probe);
+            false
+        }
+        Err(error) => is_read_only_error(&error),
+    }
+}
+
+fn update_install_location_for(exe: &std::path::Path) -> UpdateInstallLocation {
+    let Some(bundle) = app_bundle_of(exe) else {
+        return UpdateInstallLocation { can_install: true, translocated: false, read_only: false };
+    };
+    let translocated = is_translocated(&bundle);
+    let read_only = bundle.parent().map_or(false, dir_is_on_read_only_volume);
+    UpdateInstallLocation { can_install: !translocated && !read_only, translocated, read_only }
+}
+
+#[tauri::command]
+fn update_install_location() -> UpdateInstallLocation {
+    if !cfg!(target_os = "macos") {
+        return UpdateInstallLocation { can_install: true, translocated: false, read_only: false };
+    }
+    match std::env::current_exe() {
+        Ok(exe) => update_install_location_for(&exe),
+        // Unknown location: let the updater try, as before.
+        Err(_) => UpdateInstallLocation { can_install: true, translocated: false, read_only: false },
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+
+    // The main window from tauri.conf.json is created before setup runs, so clear it here.
+    // The --mcp process runs next to an open app and must not touch its WebView data.
+    #[cfg(windows)]
+    if !std::env::args().any(|arg| arg == "--mcp") {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            remove_service_worker(&std::path::Path::new(&local).join(&context.config().identifier));
+        }
+    }
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -100,6 +310,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![update_install_location])
         .setup(|app| {
             if std::env::args().any(|arg| arg == "--mcp") {
                 let code = match run_mcp_stdio(app) {
@@ -190,7 +401,8 @@ pub fn run() {
             // The server handles API requests (Express + Prisma + SQLite).
             // Errors here must NEVER panic — they would crash the GUI on launch.
             if cfg!(not(debug_assertions)) {
-                if let Err(e) = start_backend_server(app) {
+                let spawned = start_backend_server(app);
+                if let Err(e) = &spawned {
                     log::error!(
                         "Backend server failed to start (continuing without it): {}",
                         e
@@ -207,6 +419,12 @@ pub fn run() {
                         );
                     }
                 }
+                let handle = app.handle().clone();
+                let spawned = spawned.is_ok();
+                std::thread::spawn(move || watch_backend(handle, spawned));
+            } else {
+                // Debug builds use the dev server started outside the app.
+                BACKEND_READY.store(true, Ordering::SeqCst);
             }
 
             Ok(())
@@ -218,7 +436,12 @@ pub fn run() {
                     let _ = app_handle.emit("menu-about", ());
                 }
                 "check_update" => {
-                    let _ = app_handle.emit("menu-check-update", ());
+                    // The in-app update toast lives in the dashboard; without a server use the updater window.
+                    if BACKEND_READY.load(Ordering::SeqCst) {
+                        let _ = app_handle.emit("menu-check-update", ());
+                    } else {
+                        open_updater_window(app_handle, "menu", None, None);
+                    }
                 }
                 "settings" => {
                     let _ = app_handle.emit("menu-settings", ());
@@ -226,7 +449,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application");
 
     // Run the event loop — on exit, kill the backend server process.
@@ -455,10 +678,10 @@ fn start_backend_server(app: &tauri::App) -> Result<(), Box<dyn std::error::Erro
             &format!("  Using bundled Node.js: {}", bundled_node.display()),
         );
 
-        // On Linux/macOS, the resource directory may be mounted noexec
+        // On Linux the resource directory may be mounted noexec
         // (e.g. AppImage mounts on /tmp which can be mounted with noexec).
         // Copy the bundled node binary to a writable + executable location.
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         let node_bin = {
             use std::os::unix::fs::PermissionsExt;
             let cache_node = app_cache_dir.join("node-bin").join("node");
@@ -471,17 +694,17 @@ fn start_backend_server(app: &tauri::App) -> Result<(), Box<dyn std::error::Erro
             };
             if needs_copy {
                 let _ = std::fs::create_dir_all(cache_node.parent().unwrap());
-                if let Err(e) = std::fs::copy(&bundled_node, &cache_node) {
+                // Copy beside the cache and rename over it, so a copy that is running is never
+                // rewritten in place (BUG-067). The pid keeps the app and the MCP launcher apart.
+                let tmp = cache_node.with_extension(format!("tmp-{}", std::process::id()));
+                let replaced = std::fs::copy(&bundled_node, &tmp)
+                    .and_then(|_| std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)))
+                    .and_then(|_| std::fs::rename(&tmp, &cache_node));
+                if let Err(e) = replaced {
+                    let _ = std::fs::remove_file(&tmp);
                     startup_log(&log_dir, &format!(
                         "  WARN: Failed to copy node to cache (will try direct): {}",
                         e
-                    ));
-                } else if let Err(e) = std::fs::set_permissions(
-                    &cache_node,
-                    std::fs::Permissions::from_mode(0o755),
-                ) {
-                    startup_log(&log_dir, &format!(
-                        "  WARN: Failed to chmod node in cache: {}", e
                     ));
                 }
             }
@@ -494,6 +717,14 @@ fn start_backend_server(app: &tauri::App) -> Result<(), Box<dyn std::error::Erro
             } else {
                 win_path(&bundled_node)
             }
+        };
+        // macOS runs the bundled binary in place, as run_mcp_stdio does. After the 3.5.0 update
+        // macOS killed the overwritten cached copy at launch and the server never started
+        // (BUG-067), so the old cache is removed instead of reused.
+        #[cfg(target_os = "macos")]
+        let node_bin = {
+            let _ = std::fs::remove_file(app_cache_dir.join("node-bin").join("node"));
+            win_path(&bundled_node)
         };
         #[cfg(target_os = "windows")]
         let node_bin = win_path(&bundled_node);
@@ -520,13 +751,24 @@ fn start_backend_server(app: &tauri::App) -> Result<(), Box<dyn std::error::Erro
     let mut cmd = Command::new(&node_bin);
     cmd.arg("-v");
     suppress_window(&mut cmd);
+    // The first run of node waits for the installer, so every later step finds node.exe free.
+    let mut tries = 0;
     let node_version = String::from_utf8_lossy(
-        &cmd.output()
-            .map(|o| o.stdout)
-            .unwrap_or_default(),
+        &retry_while_locked(Duration::from_secs(20), || {
+            tries += 1;
+            cmd.output()
+        })
+        .map(|o| o.stdout)
+        .unwrap_or_default(),
     )
     .trim()
     .to_string();
+    if tries > 1 {
+        startup_log(
+            &log_dir,
+            &format!("  node.exe was in use by another process (os error 32); tried {} times", tries),
+        );
+    }
     startup_log(&log_dir, &format!("  node -v: {}", node_version));
 
     // Get the user's NODE_MODULE_VERSION
@@ -1062,7 +1304,7 @@ fn start_backend_server(app: &tauri::App) -> Result<(), Box<dyn std::error::Erro
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let child = cmd.spawn().map_err(|e| {
+    let child = retry_while_locked(Duration::from_secs(20), || cmd.spawn()).map_err(|e| {
         let msg = format!("Failed to spawn '{}': {}", node_bin, e);
         startup_log(&log_dir, &format!("FATAL: {}", msg));
         msg
@@ -1097,4 +1339,135 @@ fn copy_dir_recursive(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn remove_service_worker_keeps_the_rest_of_the_webview_profile() {
+        let base = std::env::temp_dir().join(format!("erd-bug069-{}", std::process::id()));
+        let profile = base.join("EBWebView").join("Default");
+        std::fs::create_dir_all(profile.join("Service Worker").join("CacheStorage")).unwrap();
+        std::fs::write(profile.join("Service Worker").join("CacheStorage").join("index.txt"), "old page").unwrap();
+        std::fs::create_dir_all(profile.join("Local Storage")).unwrap();
+
+        super::remove_service_worker(&base);
+        assert!(!profile.join("Service Worker").exists());
+        assert!(profile.join("Local Storage").exists());
+
+        super::remove_service_worker(&base); // nothing left to remove
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn retry_while_locked_retries_only_the_windows_sharing_violation() {
+        let mut calls = 0;
+        let result = super::retry_while_locked(std::time::Duration::from_secs(5), || {
+            calls += 1;
+            if calls < 3 { Err(std::io::Error::from_raw_os_error(32)) } else { Ok(calls) }
+        });
+        if cfg!(windows) {
+            assert_eq!(result.unwrap(), 3);
+        } else {
+            // errno 32 is EPIPE on Unix: returned at once.
+            assert!(result.is_err());
+            assert_eq!(calls, 1);
+        }
+    }
+
+    use super::{app_bundle_of, is_read_only_error, is_translocated, update_install_location_for, UpdateInstallLocation};
+    use std::path::Path;
+
+    #[test]
+    fn only_the_read_only_volume_error_blocks_the_install() {
+        assert!(is_read_only_error(&std::io::Error::from(std::io::ErrorKind::ReadOnlyFilesystem)));
+        if cfg!(unix) {
+            assert!(is_read_only_error(&std::io::Error::from_raw_os_error(30))); // EROFS
+            assert!(!is_read_only_error(&std::io::Error::from_raw_os_error(13))); // EACCES: admin prompt
+        }
+        assert!(!is_read_only_error(&std::io::Error::from(std::io::ErrorKind::NotFound)));
+    }
+
+    #[test]
+    fn app_bundle_of_finds_the_enclosing_app() {
+        let exe = Path::new("/Applications/ERD Builder Pro.app/Contents/MacOS/ERD Builder Pro");
+        assert_eq!(app_bundle_of(exe).unwrap(), Path::new("/Applications/ERD Builder Pro.app"));
+        assert_eq!(app_bundle_of(Path::new("/usr/local/bin/erd-builder-pro")), None);
+    }
+
+    #[test]
+    fn is_translocated_matches_only_the_translocation_folder() {
+        assert!(is_translocated(Path::new(
+            "/private/var/folders/rj/x/T/AppTranslocation/2B6F053D/d/ERD Builder Pro.app"
+        )));
+        assert!(!is_translocated(Path::new("/Applications/ERD Builder Pro.app")));
+        assert!(!is_translocated(Path::new("/Users/me/AppTranslocationNotes/ERD Builder Pro.app")));
+    }
+
+    #[test]
+    fn update_install_location_needs_a_writable_bundle_folder() {
+        let base = std::env::temp_dir().join(format!("erd-bug097-{}", std::process::id()));
+        let exe = base.join("ERD Builder Pro.app").join("Contents").join("MacOS").join("ERD Builder Pro");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+
+        // Writable folder: the update can be installed, and the probe folder is cleaned up.
+        assert_eq!(
+            update_install_location_for(&exe),
+            UpdateInstallLocation { can_install: true, translocated: false, read_only: false }
+        );
+        assert_eq!(std::fs::read_dir(&base).unwrap().count(), 1);
+
+        // A folder the user may not write to is left to the updater, which asks for an admin password.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let location = update_install_location_for(&exe);
+            std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(location, UpdateInstallLocation { can_install: true, translocated: false, read_only: false });
+        }
+
+        std::fs::remove_dir_all(&base).unwrap();
+
+        // Translocated copy: refused whatever the folder allows.
+        let translocated = Path::new("/private/var/folders/x/T/AppTranslocation/ID/d/ERD Builder Pro.app/Contents/MacOS/ERD Builder Pro");
+        let location = update_install_location_for(translocated);
+        assert!(location.translocated);
+        assert!(!location.can_install);
+    }
+
+    /// Mounts a real read-only disk image, like a downloaded DMG. macOS only, so run it on demand:
+    /// `cargo test --lib -- --ignored read_only_disk_image`.
+    #[test]
+    #[ignore]
+    #[cfg(target_os = "macos")]
+    fn read_only_disk_image_blocks_the_install() {
+        use std::process::Command;
+        let base = std::env::temp_dir().join(format!("erd-bug097-dmg-{}", std::process::id()));
+        let source = base.join("source");
+        let mount = base.join("mount");
+        let image = base.join("test.dmg");
+        std::fs::create_dir_all(source.join("ERD Builder Pro.app/Contents/MacOS")).unwrap();
+        std::fs::write(source.join("ERD Builder Pro.app/Contents/MacOS/ERD Builder Pro"), "exe").unwrap();
+        std::fs::create_dir_all(&mount).unwrap();
+        let run = |args: &[&std::ffi::OsStr]| Command::new("hdiutil").args(args).output().unwrap();
+        let created = run(&["create".as_ref(), "-quiet".as_ref(), "-srcfolder".as_ref(), source.as_os_str(), "-format".as_ref(), "UDZO".as_ref(), image.as_os_str()]);
+        assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+        let attached = run(&["attach".as_ref(), "-readonly".as_ref(), "-nobrowse".as_ref(), "-noautoopen".as_ref(), "-mountpoint".as_ref(), mount.as_os_str(), image.as_os_str()]);
+        assert!(attached.status.success(), "{}", String::from_utf8_lossy(&attached.stderr));
+
+        let location = update_install_location_for(&mount.join("ERD Builder Pro.app/Contents/MacOS/ERD Builder Pro"));
+
+        run(&["detach".as_ref(), "-quiet".as_ref(), mount.as_os_str()]);
+        std::fs::remove_dir_all(&base).unwrap();
+        assert_eq!(location, UpdateInstallLocation { can_install: false, translocated: false, read_only: true });
+    }
+
+    #[test]
+    fn update_install_location_outside_a_bundle_keeps_the_old_behaviour() {
+        assert_eq!(
+            update_install_location_for(Path::new("/tmp/target/debug/app")),
+            UpdateInstallLocation { can_install: true, translocated: false, read_only: false }
+        );
+    }
 }

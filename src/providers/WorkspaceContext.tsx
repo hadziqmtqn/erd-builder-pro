@@ -117,7 +117,7 @@ export interface WorkspaceContextValue {
 
   // Sidebar
   handleSidebarDiagramCreate: (title: string, projectId?: string | null, options?: { silent?: boolean }) => Promise<any>;
-  handleSidebarNoteCreate: (title: string, projectId?: string | null) => Promise<any>;
+  handleSidebarNoteCreate: (title: string, projectId?: string | null, options?: { silent?: boolean }) => Promise<any>;
   handleSidebarDrawingCreate: (title: string, projectId?: string | null, options?: { silent?: boolean }) => Promise<any>;
   handleSidebarFlowchartCreate: (title: string, projectId?: string | null, options?: { silent?: boolean }) => Promise<any>;
   handleSidebarProjectCreate: (name: string) => Promise<Project | null>;
@@ -179,6 +179,7 @@ export interface WorkspaceContextValue {
   handleCopyMarkdown: () => void;
   handleImportMarkdown: () => void;
   executeImportMarkdown: (file: File) => Promise<void>;
+  executeExportMarkdown: () => void;
   handleDuplicate: () => void;
   executeDuplicate: () => Promise<void>;
 
@@ -199,7 +200,7 @@ export interface WorkspaceContextValue {
   canRedo: boolean;
   undo: () => void;
   redo: () => void;
-  addEntity: () => void;
+  addEntity: () => string | void;
   duplicateEntity: (id: string) => void;
   deleteEntity: (id: string) => void;
   deleteEdge: (id: string) => void;

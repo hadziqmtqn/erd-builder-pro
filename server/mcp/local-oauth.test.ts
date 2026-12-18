@@ -106,4 +106,32 @@ describe("local MCP OAuth", () => {
     await expect(provider.verifyAccessToken(refreshed.access_token)).rejects.toThrow();
   });
 
+  it("grants read only when the client asks for no scope, and write only when asked (ERD-009)", async () => {
+    const resourceUrl = new URL("https://mcp.example.com/api/mcp");
+    const provider = new LocalMcpOAuthProvider({
+      authProvider: "local",
+      resourceUrl,
+      issuerUrl: new URL("https://mcp.example.com/"),
+      consentUrl: new URL("https://app.example.com/oauth/consent"),
+      scopes: ["mcp:read", "mcp:write"],
+    });
+    const client = await provider.clientsStore.registerClient!({
+      client_id: "scope-client",
+      client_id_issued_at: Math.floor(Date.now() / 1000),
+      client_name: "Scope Agent",
+      redirect_uris: ["https://agent.example.com/callback"],
+      token_endpoint_auth_method: "none",
+    } as any);
+    const consentFor = async (scopes: string[] | undefined) => {
+      let redirect = "";
+      await provider.authorize(client, {
+        redirectUri: client.redirect_uris[0], codeChallenge: "challenge", scopes, state: "s", resource: resourceUrl,
+      }, { redirect: (_status: number, url: string) => { redirect = url; } } as any);
+      return provider.getAuthorization(new URL(redirect).searchParams.get("authorization_id")!);
+    };
+    expect((await consentFor(undefined))?.scope).toBe("mcp:read");
+    expect((await consentFor(["mcp:read", "mcp:write"]))?.scope).toBe("mcp:read mcp:write");
+    await expect(consentFor(["mcp:admin"])).rejects.toThrow("Unsupported OAuth scope");
+  });
+
 });

@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight, Database, DatabaseZap, FileText, GitBranch, PenTool, Plus } from 'lucide-react'
 import { useFilePanes } from '@/contexts/FilePanesContext'
-import { type PaneFile } from '@/lib/file-panes'
+import { createdPaneFile, createInFilePane, type PaneFile } from '@/lib/file-panes'
 import { ProjectFileTabButton } from './ProjectFileTabButton'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { Input } from '@/components/ui/input'
@@ -225,10 +225,15 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
     setCreating(true)
     try {
       const pid = String(projectId)
-      if (createType === 'notes') await handleSidebarNoteCreate(name, pid)
-      else if (createType === 'erd') await handleSidebarDiagramCreate(name, pid)
-      else if (createType === 'flowchart') await handleSidebarFlowchartCreate(name, pid)
-      else await handleSidebarDrawingCreate(name, pid)
+      const type = createType
+      const created = await createInFilePane(pid, options => {
+        if (type === 'notes') return handleSidebarNoteCreate(name, pid, options)
+        if (type === 'erd') return handleSidebarDiagramCreate(name, pid, options)
+        if (type === 'flowchart') return handleSidebarFlowchartCreate(name, pid, options)
+        return handleSidebarDrawingCreate(name, pid, options)
+      }, record => createdPaneFile(type === 'notes' || type === 'erd' || type === 'flowchart' ? type : 'drawings', record, pid))
+      // Cancelled choice of the open file to replace: keep the form so the name is not lost.
+      if (!created) return
       setCreateOpen(false)
       setNewName('')
     } finally {
@@ -237,6 +242,8 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
   }
 
   // The strip scrolls sideways when a Project has more files than fit; the arrows only show when there is more to reach.
+  // Files that can open in split view; DB Client does not (ERD-007.4).
+  const splitFileCount = projectFiles.filter(item => item.type !== 'db-client').length
   const stripRef = useRef<HTMLDivElement>(null)
   const [reach, setReach] = useState({ before: false, after: false })
   const measureReach = useCallback(() => {
@@ -310,7 +317,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
           }}
           className="overflow-x-auto scrollbar-hide"
         >
-          <div className="flex w-max items-center justify-start gap-1 py-1">
+          <div className="flex w-max items-center justify-start gap-0.5 py-1">
           {projectFiles.map(({ file, type }) => {
             const feature = FEATURES.find(item => item.id === type)!
             const Icon = feature.icon
@@ -318,7 +325,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
             const pane: PaneFile | null = type === 'db-client' ? null : { type, uid: String(uid), title: getFileName(file), projectId: String(projectId) }
             return (
               <ProjectFileTabButton key={`${type}-${uid}`} file={pane} title={getFileName(file)} feature={feature.label} icon={Icon}
-                active={currentView === type && String(activeUid) === String(uid)} onSelect={() => navigateTo(type, file)} />
+                active={currentView === type && String(activeUid) === String(uid)} alone={splitFileCount < 2} onSelect={() => navigateTo(type, file)} />
             )
           })}
           </div>

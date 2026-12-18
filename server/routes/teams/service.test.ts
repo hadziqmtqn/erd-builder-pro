@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   ssoMode: vi.fn(() => false),
+  notify: vi.fn(),
+  localPostgres: vi.fn(() => true),
   provisionedTeam: false,
   provisionedMembership: vi.fn((member: { teamId: string }) => false),
   database: {
@@ -23,8 +25,9 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../lib/config.js", () => ({ isLocalPostgres: () => true, isSsoAuthMode: mocks.ssoMode }));
+vi.mock("../../lib/config.js", () => ({ isLocalPostgres: mocks.localPostgres, isSsoAuthMode: mocks.ssoMode }));
 vi.mock("../../lib/prisma.js", () => ({ prisma: mocks.database }));
+vi.mock("../../lib/team-notifications.js", () => ({ notifyTeamMember: mocks.notify }));
 vi.mock("../../lib/team-provisioning.js", () => ({
   isProvisionedTeam: () => mocks.provisionedTeam,
   isProvisionedMembership: mocks.provisionedMembership,
@@ -42,6 +45,7 @@ const teams = await import("./service.js");
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.ssoMode.mockReturnValue(false);
+  mocks.localPostgres.mockReturnValue(true);
   mocks.provisionedTeam = false;
   mocks.provisionedMembership.mockReturnValue(false);
   mocks.license.getStored.mockReturnValue({ lastCheckedAt: new Date().toISOString() });
@@ -82,6 +86,20 @@ describe("Team integrity", () => {
     mocks.ssoMode.mockReturnValue(false);
   });
 
+  it("answers Self-host only before asking for a license on Desktop and CLI (BUG-068)", async () => {
+    mocks.localPostgres.mockReturnValue(false);
+    mocks.license.getStored.mockReturnValue(null);
+
+    await expect(teams.listTeams("desktop-admin", true)).rejects.toMatchObject({ code: "SELF_HOST_ONLY", status: 404 });
+    expect(mocks.license.getStored).not.toHaveBeenCalled();
+  });
+
+  it("still asks an unlicensed Self-host for a license (SH-007)", async () => {
+    mocks.license.getStored.mockReturnValue(null);
+
+    await expect(teams.listTeams("self-host-admin", true)).rejects.toMatchObject({ code: "INSTANCE_LICENSE_REQUIRED", status: 403 });
+  });
+
   it("does not let a Manager deactivate their own Team membership", async () => {
     await expect(teams.removeMember("team-1", "manager-1", "manager-1", false)).rejects.toMatchObject({ code: "CANNOT_REMOVE_SELF" });
     expect(mocks.database.teamMember.findFirst).not.toHaveBeenCalled();
@@ -95,6 +113,31 @@ describe("Team integrity", () => {
 
     await expect(teams.canUserLogin("user-1")).resolves.toEqual({ allowed: true });
     mocks.ssoMode.mockReturnValue(false);
+  });
+
+  it("lists the member's locked Cloud Teams for the switcher notice while content access stays closed (BUG-124)", async () => {
+    mocks.ssoMode.mockReturnValue(true);
+    mocks.provisionedTeam = true;
+    mocks.provisionedMembership.mockReturnValue(true);
+    const lockedTeam = { id: "locked-team", name: "Acme", type: "team", status: "locked", members: [{ teamId: "locked-team", userId: "user-1", status: "active" }] };
+    mocks.database.teamMember.findMany.mockResolvedValue([
+      { userId: "user-1", role: "manager", status: "active", team: lockedTeam },
+      { userId: "user-1", role: "staff", status: "active", team: { ...lockedTeam, id: "active-team", status: "active" } },
+      { userId: "user-1", role: "staff", status: "active", team: { ...lockedTeam, id: "personal", type: "personal" } },
+    ]);
+
+    await expect(teams.listLockedTeams("user-1")).resolves.toEqual([{ id: "locked-team", name: "Acme", canManage: true, manageUrl: undefined }]);
+    expect(mocks.database.teamMember.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "user-1", status: "active" } }));
+
+    mocks.database.teamMember.findFirst.mockResolvedValue({ teamId: "locked-team", userId: "user-1", status: "active" });
+    mocks.database.team.findUnique.mockResolvedValue(lockedTeam);
+    await expect(teams.canAccessTeam("locked-team", "user-1", false)).resolves.toBe(false);
+
+    mocks.provisionedTeam = false;
+    await expect(teams.listLockedTeams("user-1")).resolves.toEqual([]);
+
+    mocks.ssoMode.mockReturnValue(false);
+    await expect(teams.listLockedTeams("user-1")).resolves.toEqual([]);
   });
 
   it("revokes a removed member's access to their Team without affecting Personal access", async () => {
@@ -194,6 +237,8 @@ describe("Team integrity", () => {
       update: expect.objectContaining({ role: "staff" }),
     }));
     expect(mocks.database.teamMember.findFirst).toHaveBeenCalledTimes(2);
+    // NOT-001.9: the member and the Team's Managers hear about it after the transaction.
+    expect(mocks.notify).toHaveBeenCalledWith({ type: "team.member_added", teamId: "team-2", userId: "user-1", actorId: "admin" });
     mocks.provisionedTeam = false;
   });
 
@@ -264,6 +309,7 @@ describe("Team integrity", () => {
     mocks.provisionedMembership.mockReturnValue(false);
 
     await expect(teams.quarantineMember("team-1", "user-1", "admin-1", true)).resolves.toBe(true);
+    expect(mocks.notify).toHaveBeenCalledWith({ type: "team.member_removed", teamId: "team-1", userId: "user-1", actorId: "admin-1" });
 
     expect(tx.teamMember.updateMany).toHaveBeenCalledWith({
       where: { id: member.id, teamId: member.teamId, userId: member.userId, role: member.role, status: member.status, joinedAt: member.joinedAt, provisioningSignature: member.provisioningSignature },

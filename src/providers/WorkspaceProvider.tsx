@@ -1,6 +1,7 @@
 import { fileAccessRole, isFileViewer } from '@/lib/fileOwnership';
 import { useEditorActive, useFileSession } from '@/contexts/FileSessionContext';
 import { flushWorkspaceEditors } from '@/lib/file-panes';
+import { isSyncShortcut } from '@/lib/shortcuts';
 import { EntityNodeProvider } from '@/contexts/EntityNodeContext';
 import React, {
   useState, useCallback, useEffect, useMemo, useRef,
@@ -25,9 +26,11 @@ import { useDrawings } from '../hooks/useDrawings';
 import { useFlowcharts } from '../hooks/useFlowcharts';
 import { useTrash } from '../hooks/useTrash';
 import { useConnectionStatus } from '../hooks/useConnectionStatus';
-import { useSyncService } from '../hooks/useSyncService';
-import { usePWAInstall } from '../hooks/usePWAInstall';
+import { offerLatestVersion, useSyncService } from '../hooks/useSyncService';
+import { shouldOfferInstall, usePWAInstall } from '../hooks/usePWAInstall';
 import { useRealtimeSync } from '../hooks/useRealtimeSync';
+import { openFileEventsPath, useFileChanges } from '../hooks/useFileChanges';
+import { documentVersionKey, getCachedDiagramVersion } from '../lib/diagramVersioning';
 import { useERDSession } from '../hooks/useERDSession';
 import { useSQLGenerator } from '../hooks/useSQLGenerator';
 import { useUpdateCheck } from '../hooks/useUpdateCheck';
@@ -47,7 +50,6 @@ import { useNoteChangeHandler } from '../hooks/useNoteChangeHandler';
 import { useDrawingChangeHandler } from '../hooks/useDrawingChangeHandler';
 import { useFlowchartChangeHandler } from '../hooks/useFlowchartChangeHandler';
 import { useFocusSync } from '../hooks/useFocusSync';
-import { useTableViewPagination } from '../hooks/useTableViewPagination';
 import { useDocumentActions } from '../hooks/useDocumentActions';
 import { useAppMetadata } from '../hooks/useAppMetadata';
 import { useFileOperations } from '../hooks/useFileOperations';
@@ -120,6 +122,9 @@ export function WorkspaceProvider({
 
   // ── Derived view from URL ──
   const view = useMemo(() => deriveViewFromPath(location.pathname), [location.pathname]);
+  // The open Project page (`/projects/:key`) is the Project new files default to (COL-008).
+  const projectKey = location.pathname.match(/^\/projects\/([^/]+)$/)?.[1];
+  const selectedWorkspaceUid = projectKey ? decodeURIComponent(projectKey) : null;
   const [sidebarViewState, setSidebarViewState] = useState<AppView>(() => {
     const saved = localStorage.getItem('erd-builder-last-sidebar-view') as AppView;
     return saved || 'notes';
@@ -290,7 +295,7 @@ export function WorkspaceProvider({
     undo, redo, canUndo, canRedo, takeSnapshot, isItemLoading: isERDItemLoading, saveCounter,
     onNodeDragStop, onMoveEnd,
     extractColumnIdFromHandle, getRelationKey, dedupeEdgesByRelation,
-  } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions);
+  } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions, view === 'erd');
 
   // Effective ID for realtime sync
   const effectiveDiagramId = isPublicView ? publicData?.id : activeDiagramId;
@@ -549,6 +554,28 @@ export function WorkspaceProvider({
     return () => window.removeEventListener('document-conflict-resolved', reload);
   }, [refreshActiveDocument]);
 
+  // A read-only viewer has no local edits to lose, so other people's saves replace the view as they arrive (BUG-023).
+  // An editor may be mid-edit, so they are offered the latest version instead of having it swapped under them.
+  const liveUid = activeDocument?.uid ?? activeDocument?.id;
+  const liveVersionId = view === 'erd' ? activeDiagramId : liveUid;
+  useFileChanges(isPublicView ? null : openFileEventsPath(view, liveUid, location.pathname), () => {
+    if (isReadOnlyFile(activeDocument)) { void refreshActiveDocument(); return; }
+    offerLatestVersion(view as DraftType, view === 'erd' ? activeDiagramId! : String(liveUid), {
+      title: 'Someone else saved this file',
+      description: 'Load the latest version to see their changes. Your unsaved edits are kept as a recovery copy.',
+    });
+  }, () => {
+    // The user's role on this Project changed (BUG-061). The open file carries its own role from the server, which wins
+    // over the Project list, so reload both. An unsynced local draft still wins over the reloaded content.
+    void fetchProjects(false, debouncedSearchQuery);
+    void refreshActiveDocument();
+    toast.info('Your access to this Project changed.');
+  }, () => (liveVersionId == null ? Promise.resolve(null) : getCachedDiagramVersion(documentVersionKey(view, liveVersionId))), (teamId) => {
+    // Self-host has no Team live channel (BUG-079); this is the event Cloud's channel sends, so the Discussions badge,
+    // the panel and the comment markers refresh the same way.
+    window.dispatchEvent(new CustomEvent('cloud-workspace-sync', { detail: { teamId, eventType: 'cloud.workspace.sync', revision: String(Date.now()) } }));
+  });
+
   // URL routing for /drawings/:uid
   useEffect(() => {
     if (!isAuthenticated || getSharePathInfo()) return;
@@ -563,7 +590,7 @@ export function WorkspaceProvider({
   // ── File operations ──
   const {
     handleExportMarkdown, handleImportMarkdown, handleCopyMarkdown,
-    executeImportMarkdown,
+    executeImportMarkdown, executeExportMarkdown,
   } = useFileOperations({
     activeNote, activeNoteUid, activeProjectId, createNote, saveNote,
     setActiveNoteUid, handleNoteChange, setIsExportNoteModalOpen, setIsImportNoteModalOpen,
@@ -612,7 +639,7 @@ export function WorkspaceProvider({
 
   const { handleOpenEditDocument, handleOpenCreateDocument } = useDocumentActions({
     view, notes, diagrams, drawings, flowcharts, projects,
-    selectedWorkspaceUid: tableSearchParams.get('workspace'),
+    selectedWorkspaceUid,
     setEditDialogNote, setNewName, setRenameProjectId,
     setIsRenameDialogOpen, setCreateDialogOpen, setCreateDialogView,
   });
@@ -650,16 +677,14 @@ export function WorkspaceProvider({
       const savedToken = sessionStorage.getItem(`share_token_${shareInfo.uid}`);
       fetchPublicDocument(shareInfo.type, shareInfo.uid, setNodes, setEdges, savedToken || undefined);
     }
-    if (isInstallable) {
-      const hasSeenToast = sessionStorage.getItem('pwa-install-toast-shown');
-      if (!hasSeenToast) {
-        toast('✨ Enhance your experience', {
-          description: 'Install ERD Builder Pro as a desktop app for offline access and better performance.',
-          action: { label: 'Install', onClick: () => installApp() },
-          duration: 10000,
-        });
-        sessionStorage.setItem('pwa-install-toast-shown', 'true');
-      }
+    // Not on the first visit, and in a corner so it does not cover the file tabs or the dashboard (ERD-007.6).
+    if (isInstallable && shouldOfferInstall(localStorage, sessionStorage)) {
+      toast('Install ERD Builder Pro', {
+        description: 'Open it as an app from your desktop, with offline access.',
+        action: { label: 'Install', onClick: () => installApp() },
+        duration: 10000,
+        position: 'bottom-right',
+      });
     }
   }, [isInstallable, installApp]);
 
@@ -846,22 +871,12 @@ export function WorkspaceProvider({
   const [pendingErdDiffTrigger, setPendingErdDiffTrigger] = useState(0);
   const triggerPendingErdDiff = useCallback(() => setPendingErdDiffTrigger(k => k + 1), []);
   const [tableLoadingState, setTableLoadingState] = useState<'idle' | 'loading'>('idle');
-  useTableViewPagination({
-    view, pathname: location.pathname, hasActiveItem, isAuthenticated, isPublicView,
-    selectedWorkspaceUid: tableSearchParams.get('workspace'),
-    tableSearchParams, projects,
-    fileSearchQuery: debouncedFileSearchQuery,
-    fetchNotes, fetchDiagrams, fetchFlowcharts, fetchDrawings,
-    tableRefreshKey,
-    tableLoadingState,
-    setTableLoadingState,
-  });
 
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!editorActive()) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if (isSyncShortcut(e)) {
         e.preventDefault();
         if (hasPendingSyncs && !isSyncing && isOnline) syncDrafts();
       }
@@ -1099,7 +1114,7 @@ export function WorkspaceProvider({
   const stableHandlers = useStableHandlers({
     handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, handleEntityUpdate, handleSidebarDiagramCreate,
     handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate, handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
-    handleHeaderExportSQL, executeImportMarkdown, executeDuplicate, onConnect, undo, redo,
+    handleHeaderExportSQL, executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
     addEntity, duplicateEntity, deleteEntity, deleteEdge, handleEdgeUpdate, handleEdgeFlip,
     handleWorkspaceExportSQL, handleTrashRestoreProject, handleTrashRestoreDiagram, handleTrashRestoreNote, handleTrashRestoreDrawing, handleTrashRestoreFlowchart,
     handleTrashRestoreDbClient, confirmPermanentDelete, updateDiagram, updateNote, updateDrawing, updateFlowchart,
@@ -1151,7 +1166,7 @@ export function WorkspaceProvider({
     fileSearchQuery, setFileSearchQuery,
     fileSearchRef,
 
-    selectedWorkspaceUid: tableSearchParams.get('workspace'),
+    selectedWorkspaceUid,
     handleWorkspaceFilter,
 
     activeDocument, activeNote, activeDiagram, activeDrawing, activeFlowchart,

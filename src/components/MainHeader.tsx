@@ -11,7 +11,11 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
-import { Globe, CloudOff } from 'lucide-react';
+import { Globe, CloudOff, Loader2, Sparkles } from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { toast } from 'sonner';
 import { Badge } from "@/components/ui/badge";
 import { ShareModal } from "./modals/ShareModal";
@@ -62,7 +66,11 @@ interface MainHeaderProps {
   canManage?: boolean;
   onRefresh?: () => void;
   discussionPanel?: React.ReactNode;
+  /** The notification bell (NOT-001.2) on every page; left out for guests, public links, Desktop and CLI. */
+  notificationBell?: React.ReactNode;
   tabsRef?: (element: HTMLDivElement | null) => void;
+  /** The AI Assistant toggle at the end of the header (ERD-004); left out where AI Chat is not available. */
+  aiAssistant?: { open: boolean; answering?: boolean; onToggle: () => void; shortcut: { label: string; ariaKeyShortcuts: string } };
 }
 
 export const MainHeader = React.memo(({
@@ -102,7 +110,9 @@ export const MainHeader = React.memo(({
   canManage = true,
   onRefresh,
   discussionPanel,
+  notificationBell,
   tabsRef,
+  aiAssistant,
 }: MainHeaderProps) => {
   const location = useLocation();
   const [isShareModalOpen, setIsShareModalOpen] = React.useState(false);
@@ -151,6 +161,8 @@ export const MainHeader = React.memo(({
                   </BreadcrumbItem>
                 );
               }
+              // The Project page shows its own title; no breadcrumb (COL-008).
+              if (path.startsWith('/projects/')) return null;
               if (path.startsWith('/table/')) {
                 const tableLabels: Record<string, string> = {
                   notes: 'Notes',
@@ -264,7 +276,38 @@ export const MainHeader = React.memo(({
 
           </div>
         )}
+        {notificationBell}
+        {aiAssistant && <AIAssistantButton {...aiAssistant} />}
       </div>
     </header>
   );
 });
+
+/** The header AI toggle; its shortcut sits in the tooltip (COL-009), which also opens on keyboard focus. */
+export function AIAssistantButton({ open, answering, onToggle, shortcut }: NonNullable<MainHeaderProps['aiAssistant']>) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onToggle}
+          aria-pressed={open}
+          aria-keyshortcuts={shortcut.ariaKeyShortcuts}
+          className={cn('ml-1 h-8 gap-2 px-2.5 text-[13px] font-medium', open && 'border-ring bg-muted')}
+        />
+      }>
+        <Sparkles className="size-4 text-primary" />
+        {/* sr-only rather than hidden: without the old title, this text is the button's name on narrow screens. */}
+        <span className="sr-only sm:not-sr-only">AI Assistant</span>
+        {answering && !open && (
+          <span title="AI is still answering" className="text-primary">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            <span className="sr-only">AI is still answering</span>
+          </span>
+        )}
+      </TooltipTrigger>
+      <TooltipContent side="bottom">AI Assistant <Kbd>{shortcut.label}</Kbd></TooltipContent>
+    </Tooltip>
+  );
+}

@@ -10,8 +10,10 @@ import rateLimit from "express-rate-limit";
 import path from "node:path";
 
 import { authenticate, checkSupabase } from "./lib/middleware.js";
+import { accountMatchGuard } from "./lib/account-match.js";
 import { httpLogger, logger, requestIdMiddleware, redactLogValue } from "./lib/logger.js";
-import { getInstallMode, isDesktopMode } from "./lib/config.js";
+import { getInstallMode, isDesktopInstall } from "./lib/config.js";
+import { isSameHostOrigin } from "./lib/same-origin.js";
 import authRouter from "./routes/auth/index.js";
 import diagramsRouter from "./routes/diagrams/index.js";
 import projectsRouter from "./routes/projects/index.js";
@@ -24,6 +26,8 @@ import backupsRouter from "./routes/backups/index.js";
 import { initAutoBackupScheduler } from "./lib/auto-backup-init.js";
 import commonRouter from "./routes/common/index.js";
 import storageUsageRouter from "./routes/storage-usage/index.js";
+import trialSurveyRouter from "./routes/trial-survey/index.js";
+import notificationsRouter from "./routes/notifications/index.js";
 import aiRouter from "./routes/ai/index.js";
 import aiSettingsRouter from "./routes/ai-settings/index.js";
 import aiChatRouter from "./routes/ai-chat/index.js";
@@ -39,6 +43,8 @@ import teamsRouter from "./routes/teams/index.js";
 import usersRouter from "./routes/users/index.js";
 import { createPublicMcpRouter } from "./mcp/public-router.js";
 import { getPublicMcpClientConfig } from "./mcp/public-auth.js";
+import { McpConnectError, createConnectEnv, ensureLauncherShim, getRuntimeMcpLaunch, mcpServerName } from "./mcp/client-connect.js";
+import mcpClientsRouter from "./routes/mcp-clients/index.js";
 import controlPlaneRouter from "./routes/control-plane.js";
 import { createAuthRateLimiters } from "./lib/auth-rate-limit.js";
 
@@ -50,7 +56,7 @@ app.set('trust proxy', 1);
 
 // Security headers
 const isProd = process.env.NODE_ENV === 'production';
-app.use(helmet({
+const securityHeaders = (upgradeInsecureRequests: boolean) => helmet({
   contentSecurityPolicy: isProd ? {
     directives: {
       defaultSrc: ["'self'"],
@@ -67,11 +73,16 @@ app.use(helmet({
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
       formAction: ["'self'"],
+      // On a plain-HTTP install (LAN IP, Dokploy sslip.io) this would rewrite every asset to https and blank the page (BUG-074).
+      ...(upgradeInsecureRequests ? {} : { upgradeInsecureRequests: null }),
     },
   } : false,
   crossOriginEmbedderPolicy: false,
   crossOriginResourcePolicy: { policy: "cross-origin" },
-}));
+});
+const httpsSecurityHeaders = securityHeaders(true);
+const httpSecurityHeaders = securityHeaders(false);
+app.use((req, res, next) => (req.secure ? httpsSecurityHeaders : httpSecurityHeaders)(req, res, next));
 
 // CORS — configurable via CORS_ORIGINS env var
 // In production, Vercel domains (*.vercel.app) are allowed by default
@@ -80,7 +91,7 @@ const allowedOrigins = process.env.CORS_ORIGINS
   ? process.env.CORS_ORIGINS.split(",").map(s => s.trim())
   : [];
 
-app.use(cors({
+const corsMiddleware = cors({
   origin: (origin, callback) => {
     if (!origin) {
       return callback(null, true);
@@ -95,8 +106,9 @@ app.use(cors({
     // frontend (Tauri webview). The Origin header varies across platforms
     // and Tauri versions — it can be tauri://, https://tauri.localhost,
     // file://, or even null. There is no cross-origin risk when both
-    // frontend and backend are on the same local machine.
-    if (isDesktopMode()) {
+    // frontend and backend are on the same local machine. Docker on SQLite
+    // is a server, so it gets the same origin checks as PostgreSQL.
+    if (isDesktopInstall()) {
       return callback(null, true);
     }
     
@@ -145,7 +157,9 @@ app.use(cors({
     callback(Object.assign(new Error("Not allowed by CORS"), { status: 403 }));
   },
   credentials: true
-}));
+});
+// The app's own pages load module scripts with an Origin header; a same-host request is not cross-origin (BUG-074).
+app.use((req, res, next) => isSameHostOrigin(req.headers.origin, req.headers.host, req.protocol) ? next() : corsMiddleware(req, res, next));
 
 const publicMcpRouter = createPublicMcpRouter();
 if (publicMcpRouter) app.use(publicMcpRouter);
@@ -250,6 +264,9 @@ app.use("/api", (req, res, next) => {
   checkSupabase(req, res, next);
 });
 
+// Hold document writes while this browser is signed in to a different SaaS account (CLD-012).
+app.use("/api", accountMatchGuard);
+
 app.get("/api/health", (_req, res) => {
   const mem = process.memoryUsage();
   const usedMb = mem.rss / 1024 / 1024;
@@ -266,26 +283,24 @@ app.get("/api/ready", (_req, res) => {
   res.json({ ready: true, timestamp: new Date().toISOString() });
 });
 
-app.get("/api/mcp/client-config", authenticate, (_req, res) => {
+app.get("/api/mcp/client-config", authenticate, async (_req, res) => {
   const installMode = getInstallMode();
   if (installMode !== "desktop" && installMode !== "cli") {
     res.json(getPublicMcpClientConfig());
     return;
   }
 
-  const isDevelopmentDesktop = installMode === "desktop" && process.env.NODE_ENV !== "production";
-  const command = process.env.ERDBPRO_MCP_COMMAND || (isDevelopmentDesktop ? process.execPath : "");
-  if (!command) {
-    res.status(503).json({ error: "The MCP launcher is not available in this development build." });
-    return;
-  }
-
   try {
-    const fallbackArgs = isDevelopmentDesktop ? [path.resolve("scripts/dev-mcp-launcher.js")] : [];
-    const args = JSON.parse(process.env.ERDBPRO_MCP_ARGS || JSON.stringify(fallbackArgs));
-    if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) throw new Error();
-    res.json({ mode: installMode, transport: "stdio", command, args, platform: process.platform });
-  } catch {
+    const launch = getRuntimeMcpLaunch();
+    if (!launch) {
+      res.status(503).json({ error: "The MCP launcher is not available in this development build." });
+      return;
+    }
+    // Copied configs use the stable shim too, so they survive moving or updating the app (ERD-008).
+    const stable = await ensureLauncherShim(launch, createConnectEnv());
+    res.json({ mode: installMode, transport: "stdio", server_name: mcpServerName(), ...stable, platform: process.platform });
+  } catch (error) {
+    if (!(error instanceof McpConnectError)) logger.error({ err: error }, "MCP launcher setup failed");
     res.status(500).json({ error: "The MCP launcher configuration is invalid." });
   }
 });
@@ -400,10 +415,13 @@ app.use("/api/ai/chat", aiChatRouter);
 app.use("/api/ai/rules", (await import("./routes/ai-rules/index.js")).default);
 app.use("/api", feedbackRouter);
 app.use("/api", storageUsageRouter);
+app.use("/api", trialSurveyRouter);
+app.use("/api", notificationsRouter);
 app.use("/api", commonRouter);
 app.use("/api/guest", guestImportRouter);
 app.use("/api/desktop", desktopImportRouter);
 app.use("/api", connectionsRouter);
+app.use("/api/mcp/local", mcpClientsRouter);
 app.use("/api/storage", storageRouter);
 app.use("/api/entity-changes", entityChangesRouter);
 

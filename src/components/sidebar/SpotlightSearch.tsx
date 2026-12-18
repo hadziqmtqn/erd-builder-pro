@@ -15,8 +15,9 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { Input } from "@/components/ui/input"
+import { Kbd } from "@/components/ui/kbd"
 
 function getSearchShortcutLabel(): string {
   if (typeof navigator === "undefined") return "Ctrl+K"
@@ -83,18 +84,21 @@ export function SpotlightSearch({
 
   return (
     <>
-      <Button
-        type="button"
-        onClick={() => setIsOpen(true)}
-        disabled={!isOnline}
-        aria-label={`Search files (${shortcutLabel})`}
-        title={`Search files (${shortcutLabel})`}
-        variant="ghost"
-        size="icon"
-        className="size-8 shrink-0"
-      >
-        <Search className="size-4" aria-hidden="true" />
-      </Button>
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            onClick={() => setIsOpen(true)}
+            disabled={!isOnline}
+            aria-label={`Search files (${shortcutLabel})`}
+            tooltip={`Search (${shortcutLabel})`}
+            className="border border-sidebar-border bg-background text-muted-foreground shadow-xs"
+          >
+            <Search aria-hidden="true" />
+            <span className="flex-1">Search</span>
+            <Kbd className="group-data-[collapsible=icon]:hidden">{shortcutLabel}</Kbd>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
 
       <Dialog open={isOpen} onOpenChange={(open) => {
         setIsOpen(open)
@@ -119,7 +123,7 @@ export function SpotlightSearch({
               aria-label="Spotlight file search"
               className="min-w-0 flex-1"
             />
-            <kbd className="rounded-lg border border-border/60 bg-muted/50 px-2.5 py-1.5 text-xs font-medium text-muted-foreground">ESC</kbd>
+            <Kbd className="h-7 rounded-lg px-2.5 text-xs">Esc</Kbd>
           </div>
           <div className="flex items-center gap-2 overflow-x-auto border-b border-border/60 px-4 py-2.5 text-sm">
             <span className="text-muted-foreground">Filter:</span>

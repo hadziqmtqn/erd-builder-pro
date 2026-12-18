@@ -1,3 +1,5 @@
+import { ACCOUNT_MISMATCH_EVENT, isAccountMismatchResponse } from './accountMatch';
+
 function isTauri(): boolean {
   return typeof window !== 'undefined' &&
     !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__);
@@ -23,8 +25,8 @@ export function getApiBaseUrl(): string {
 
 export const AUTH_TOKEN_KEY='***';
 export const ACTIVE_TEAM_KEY = 'erd-active-team-id';
-// Trash, uploads, the Library and usage belong to the active workspace too (CLD-010).
-const TEAM_SCOPED_API = /^\/api\/(?:projects|diagrams|notes|drawings|flowcharts|search|entity-changes|trash|upload|library|cloud\/usage|ai\/(?:chat|proxy|rules|settings\/prompts))(?=[/?#]|$)/;
+// Trash, uploads, the Library and usage belong to the active workspace too (CLD-010); Cloud Feedback and the Trial survey name their Team (CLD-013).
+const TEAM_SCOPED_API = /^\/api\/(?:projects|diagrams|notes|drawings|flowcharts|search|entity-changes|trash|upload|library|feedback|cloud\/(?:usage|trial-survey)|ai\/(?:chat|proxy|rules|settings\/prompts))(?=[/?#]|$)/;
 
 export function getAuthToken(): string | null {
   if (typeof window === 'undefined') return null;
@@ -54,6 +56,11 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
     ...init,
     headers,
   });
+  if (response.status === 409) {
+    void isAccountMismatchResponse(response).then((mismatch) => {
+      if (mismatch && typeof window !== 'undefined') window.dispatchEvent(new Event(ACCOUNT_MISMATCH_EVENT));
+    });
+  }
   if (response.ok && OPENED_DOCUMENT.test(input)) {
     if (!init?.method || init.method === 'GET') void seedOpenedDocumentVersion(input, response.clone());
     else if (init.method === 'PUT') void recordSavedDocumentVersion(input, response.clone());

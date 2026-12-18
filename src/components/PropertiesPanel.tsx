@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
-import { useState, useEffect, useRef, type PointerEvent } from 'react';
+import { COLUMN_HINTS } from '@/lib/erd-plain-labels';
+import { useState, useEffect, useRef, type PointerEvent, type ReactNode } from 'react';
 import { ArrowLeft, Plus, Trash2, Key, Check, X, Type, GripVertical, Wand2, MoreHorizontal, Clock3 } from 'lucide-react';
 import { Entity, Column } from '../types';
 import { cn } from '../lib/utils';
@@ -37,6 +38,9 @@ interface PropertiesPanelProps {
   onDeleteEntity: (id: string) => void;
   onBackToTables?: () => void;
   propertiesOnly?: boolean;
+  /** Extra header buttons after Delete, e.g. pin and close of the table popover. */
+  headerActions?: ReactNode;
+  dbmlReadOnly?: boolean;
 }
 
 export default function PropertiesPanel({ 
@@ -45,6 +49,8 @@ export default function PropertiesPanel({
   onDeleteEntity,
   onBackToTables,
   propertiesOnly = false,
+  headerActions,
+  dbmlReadOnly = false,
 }: PropertiesPanelProps) {
   const [editingEntity, setEditingEntity] = useState<Entity | null>(selectedEntity);
   const [activeEditorTab, setActiveEditorTab] = useState<'properties' | 'schema' | 'dbml'>('properties');
@@ -322,17 +328,19 @@ export default function PropertiesPanel({
           >
             <Trash2 className="size-4" />
           </Button>
+          {headerActions}
         </div>
         {!propertiesOnly && <div className="flex w-full gap-1 rounded-lg border border-border bg-muted p-1" aria-label="Table editor sections">
           {[
             ['properties', 'Properties'],
             ['schema', 'Schema'],
-            ['dbml', 'DBML'],
+            ['dbml', 'As text'],
           ].map(([value, label]) => (
             <button
               key={value}
               type="button"
               aria-pressed={activeEditorTab === value}
+              title={value === 'dbml' ? 'This table written as DBML text' : undefined}
               onClick={() => setActiveEditorTab(value as 'properties' | 'schema' | 'dbml')}
               className={cn(
                 'flex flex-1 items-center justify-center rounded-md px-3 py-2 text-xs font-semibold transition-colors',
@@ -351,6 +359,7 @@ export default function PropertiesPanel({
         <TableCodePanel
           entity={editingEntity}
           mode={activeEditorTab}
+          dbmlReadOnly={dbmlReadOnly}
           onUpdateEntity={(updated) => {
             setEditingEntity(updated);
             onUpdateEntity(updated);
@@ -370,6 +379,7 @@ export default function PropertiesPanel({
                 value={editingEntity.name}
                 onChange={(e) => handleEntityNameChange(e.target.value)}
                 onBlur={() => syncWithParent(editingEntity)}
+                data-table-name-input={editingEntity.id}
                 className="pl-10 h-10 transition-all focus:ring-1"
               />
             </div>
@@ -586,7 +596,9 @@ export default function PropertiesPanel({
                     "h-8 w-8 transition-all",
                     col.is_pk ? "bg-yellow-500 hover:bg-yellow-600 text-white" : "text-muted-foreground hover:text-foreground bg-background/50"
                   )}
-                  title="Primary Key"
+                  title={col.is_pk ? COLUMN_HINTS.primaryKeyOn : COLUMN_HINTS.primaryKeyOff}
+                  aria-label={`Primary key: ${col.name}`}
+                  aria-pressed={Boolean(col.is_pk)}
                 >
                   <Key className="w-3.5 h-3.5" />
                 </Button>
@@ -599,7 +611,9 @@ export default function PropertiesPanel({
                     "h-8 w-8 transition-all",
                     !col.is_nullable ? "bg-primary hover:bg-primary/90 text-primary-foreground" : "text-muted-foreground hover:text-foreground bg-background/50"
                   )}
-                  title="Not Null"
+                  title={col.is_nullable ? COLUMN_HINTS.requiredOff : COLUMN_HINTS.requiredOn}
+                  aria-label={`Required: ${col.name}`}
+                  aria-pressed={!col.is_nullable}
                 >
                   {col.is_nullable ? <X className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
                 </Button>
@@ -628,24 +642,28 @@ export default function PropertiesPanel({
                             : "text-muted-foreground hover:text-foreground bg-background/50",
                           col.comment && openAttributeColumnId !== col.id && "border-primary/60",
                         )}
-                        title="Field attributes"
-                        aria-label="Field attributes"
+                        title="More column settings: unique, default value, comment"
+                        aria-label={`More settings: ${col.name}`}
                       >
                         <MoreHorizontal className="w-3.5 h-3.5" />
                       </Button>
                     }
                   />
                   <PopoverContent align="end" side="left" className="w-72 space-y-2">
-                    <Label className="text-xs font-semibold">Field Attributes</Label>
-                    <label className="flex items-center gap-2 text-xs">
-                      <Checkbox
-                        checked={Boolean(col.is_unique)}
-                        onCheckedChange={(checked) => updateColumnSync(col.id, { is_unique: checked === true }, true)}
-                      />
-                      Unique
-                    </label>
+                    <Label className="text-xs font-semibold">Column settings</Label>
+                    <div className="space-y-0.5">
+                      <label className="flex items-center gap-2 text-xs">
+                        <Checkbox
+                          checked={Boolean(col.is_unique)}
+                          onCheckedChange={(checked) => updateColumnSync(col.id, { is_unique: checked === true }, true)}
+                        />
+                        Unique
+                      </label>
+                      <p className="pl-6 text-[11px] leading-snug text-muted-foreground">{COLUMN_HINTS.unique}</p>
+                    </div>
                     <div className="space-y-1.5">
                       <Label htmlFor={`default-${col.id}`} className="text-xs text-muted-foreground">Default value</Label>
+                      <p className="text-[11px] leading-snug text-muted-foreground">{COLUMN_HINTS.defaultValue}</p>
                       <Input
                         id={`default-${col.id}`}
                         value={col.default_value ?? (Boolean(col.is_nullable) ? 'NULL' : '')}
@@ -657,6 +675,7 @@ export default function PropertiesPanel({
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor={`comment-${col.id}`} className="text-xs text-muted-foreground">Comment</Label>
+                      <p className="text-[11px] leading-snug text-muted-foreground">{COLUMN_HINTS.comment}</p>
                       <Textarea
                         id={`comment-${col.id}`}
                         value={col.comment || ''}

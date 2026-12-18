@@ -15,7 +15,10 @@ import { toast } from "sonner";
 
 type Status = {
   active: boolean;
-  planCode?: string;
+  code?: string;
+  hasStoredLicense: boolean;
+  codeLastFour?: string | null;
+  planCode?: string | null;
   expiresAt?: string;
   lastCheckedAt?: string;
   maxTeams?: number | null;
@@ -25,8 +28,12 @@ type Status = {
 
 type ApiStatus = {
   active?: boolean;
-  planCode?: string;
-  plan_code?: string;
+  hasStoredLicense?: boolean;
+  has_stored_license?: boolean;
+  codeLastFour?: string | null;
+  code_last_four?: string | null;
+  planCode?: string | null;
+  plan_code?: string | null;
   expiresAt?: string;
   expires_at?: string;
   lastCheckedAt?: string;
@@ -50,9 +57,14 @@ type LicenseTabError = {
   code?: string;
 };
 
-function normalizeStatus(body: ApiStatus): Status {
+export function normalizeStatus(body: ApiStatus): Status {
+  const active = body.active === true;
   return {
-    active: body.active === true,
+    active,
+    code: body.code,
+    hasStoredLicense:
+      active || (body.hasStoredLicense ?? body.has_stored_license) === true,
+    codeLastFour: body.codeLastFour ?? body.code_last_four,
     planCode: body.planCode ?? body.plan_code,
     expiresAt: body.expiresAt ?? body.expires_at,
     lastCheckedAt: body.lastCheckedAt ?? body.last_checked_at,
@@ -65,7 +77,22 @@ function normalizeStatus(body: ApiStatus): Status {
   };
 }
 
+/** Headline for the status box; a stored license that stopped working is not "no license" (BUG-127). */
+export function licenseHeadline(status: Status): string {
+  if (status.active) return `Active: ${status.planCode}`;
+  if (!status.hasStoredLicense) return "No commercial license is active";
+  if (status.code === "LICENSE_EXPIRED") return "License expired";
+  return "License can't be verified";
+}
+
 function responseError(body: ApiStatus, fallback: string): LicenseTabError {
+  if (body.code === "LICENSE_EXPIRED") {
+    return {
+      message:
+        "The license is still expired in SaaS. Renew the subscription, then check again.",
+      code: body.code,
+    };
+  }
   return {
     message: body.error || fallback,
     ...(body.code ? { code: body.code } : {}),
@@ -180,18 +207,32 @@ export function LicenseTab() {
 
         {status && (
           <div className="rounded-lg border p-4 text-sm">
-            <p className="font-medium">
-              {status.active
-                ? `Active: ${status.planCode}`
-                : "No commercial license is active"}
-            </p>
+            <p className="font-medium">{licenseHeadline(status)}</p>
+            {!status.active && status.hasStoredLicense && (
+              <p className="mt-1 text-muted-foreground">
+                {[
+                  status.planCode ? `Plan: ${status.planCode}` : null,
+                  status.codeLastFour
+                    ? `Code ending ${status.codeLastFour}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+            {!status.active && status.code === "LICENSE_EXPIRED" && (
+              <p className="mt-1 text-muted-foreground">
+                Teams are locked until the subscription is renewed in SaaS. Team
+                data is kept. After renewing, check the license.
+              </p>
+            )}
             <p className="mt-1 text-muted-foreground">
               Active Teams: {status.usage.teamCount} /{" "}
               {status.maxTeams ?? (status.active ? "No limit" : "N/A")} · Active
               members: {status.usage.memberCount} /{" "}
               {status.maxMembers ?? (status.active ? "No limit" : "N/A")}
             </p>
-            {status.active && (
+            {status.hasStoredLicense && (
               <>
                 <Button
                   variant="outline"
@@ -209,7 +250,8 @@ export function LicenseTab() {
                 </Button>
                 {status.lastCheckedAt && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Last checked: {new Date(status.lastCheckedAt).toLocaleString()}
+                    {status.active ? "Last checked" : "Last successful check"}:{" "}
+                    {new Date(status.lastCheckedAt).toLocaleString()}
                   </p>
                 )}
               </>

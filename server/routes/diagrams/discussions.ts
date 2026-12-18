@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
-import { publishCloudWorkspaceSync } from "../../lib/cloud-live-sync.js";
+import { publishCloudWorkspaceSync, publishUserNotification } from "../../lib/cloud-live-sync.js";
+import { isSsoAuthMode } from "../../lib/config.js";
+import { publishFileCollaboration } from "../../lib/file-live-sync.js";
+import { readNotificationGroup } from "../../lib/notifications.js";
 import { prisma } from "../../lib/prisma.js";
 import { canCommentRole, projectRoleFor } from "../../lib/project-access.js";
 import { currentTeamScope } from "../../lib/team-scope.js";
 import { handleError } from "../../lib/utils.js";
 import { resolveCommentAnchorLabel, type CommentFeature } from "./comment-anchors.js";
+import { notifyThreadMessage } from "./discussion-notifications.js";
 
 const router = Router({ mergeParams: true });
 const notFound = { error: "Resource not found" };
@@ -200,6 +204,20 @@ async function scopedFeatureContext(featureType: FeatureType, fileId: string, pr
   return rows[0] ? { ...rows[0], featureType } : null;
 }
 
+/** The file a discussion was started on (its first context), still in this Project and Team; null for a Project-only thread. */
+async function threadOriginFile(threadId: string, projectId: number | bigint, teamId: string): Promise<ScopedFile | null> {
+  if (!prisma) return null;
+  const rows = await prisma.$queryRawUnsafe<Array<{ featureType: string; fileId: string }>>(`
+    SELECT c."feature_type" AS "featureType", c."file_id" AS "fileId"
+    FROM "discussion_contexts" c WHERE c."thread_id" = $1
+    ORDER BY c."created_at" ASC, c."id" ASC LIMIT 1
+  `, threadId);
+  const origin = rows[0];
+  return origin && origin.featureType in featureTables
+    ? scopedFeatureContext(origin.featureType as FeatureType, origin.fileId, projectId, teamId)
+    : null;
+}
+
 /** Resolves the Project or file a request targets; a Viewer reads but gets the generic not-found on every write (COL-004). */
 async function scopedResource(req: Request, actor: DiscussionActor): Promise<ScopedResource | null> {
   const resource = await resolveResource(req, actor);
@@ -237,8 +255,27 @@ async function actorName(userId: string, fallback: string): Promise<string> {
   return rows[0]?.name?.trim() || rows[0]?.email || fallback || "Team member";
 }
 
-function notifyTeam(teamId: string): void {
+type ThreadChange = { kind: ResourceKind; threadId: string; actorId: string };
+
+/**
+ * Cloud refreshes collaboration views through the Team live channel. Self-host has none, so it also signals the change
+ * on the change streams of the thread's files, and whoever has one open refreshes its badges and markers (BUG-079).
+ */
+function notifyTeam(teamId: string, change?: ThreadChange): void {
   void publishCloudWorkspaceSync({ teamId, eventType: "cloud.workspace.sync", revision: randomUUID() });
+  if (change && !isSsoAuthMode()) void signalThreadFiles(teamId, change);
+}
+
+async function signalThreadFiles(teamId: string, { kind, threadId, actorId }: ThreadChange): Promise<void> {
+  if (!prisma) return;
+  const rows = await prisma.$queryRawUnsafe<Array<{ featureType: string; fileId: string }>>(kind === "comment"
+    ? 'SELECT "feature_type" AS "featureType", "file_id" AS "fileId" FROM "comment_threads" WHERE "id" = $1'
+    : 'SELECT "feature_type" AS "featureType", "file_id" AS "fileId" FROM "discussion_contexts" WHERE "thread_id" = $1', threadId)
+    .catch(() => []);
+  for (const row of rows) {
+    const model = featureTypeSchema.safeParse(row.featureType);
+    if (model.success) publishFileCollaboration(model.data, String(row.fileId), actorId, teamId);
+  }
 }
 
 type CreateThreadInput = z.infer<typeof createThreadSchema>;
@@ -648,7 +685,14 @@ router.post("/", async (req, res) => {
     });
     if (created === null) { res.status(409).json({ error: "Reopen this thread before commenting" }); return; }
     if (!created) { res.status(404).json(notFound); return; }
-    notifyTeam(actor.teamId);
+    if (kind === "comment") {
+      // NOT-001.4: the rows exist before the Team sync event, so a bell that refetches on that event sees them.
+      await notifyThreadMessage({
+        kind, threadId: created, messageId, actorId: actor.id, teamId: actor.teamId,
+        projectId: Number(resource.projectId), projectName: resource.projectName, file: context.file,
+      });
+    }
+    notifyTeam(actor.teamId, { kind, threadId: created, actorId: actor.id });
     res.status(201).json({ id: created, messageId, kind, fileId: context.file ? String(context.file.id) : null });
   } catch (error) {
     handleError(res, error, "Failed to create collaboration thread");
@@ -711,6 +755,8 @@ router.post("/:threadId/read", async (req, res) => {
       VALUES ($1, $2, CURRENT_TIMESTAMP)
       ON CONFLICT ("thread_id", "user_id") DO UPDATE SET "last_read_at" = CURRENT_TIMESTAMP
     `, req.params.threadId, actor.id);
+    // BUG-081: reading the thread also reads its bell notifications, and the user's open bells refresh.
+    if (await readNotificationGroup(actor.id, `${kind}:${req.params.threadId}`)) await publishUserNotification([actor.id]);
     res.json({ success: true });
   } catch (error) {
     handleError(res, error, "Failed to mark collaboration thread as read");
@@ -765,7 +811,16 @@ router.post("/:threadId/messages", async (req, res) => {
     });
     if (result === "missing") { res.status(404).json(notFound); return; }
     if (result === "resolved") { res.status(409).json({ error: "Reopen this thread before replying" }); return; }
-    notifyTeam(actor.teamId);
+    // NOT-001.3 and .4: the rows exist before the Team sync event, so a bell that refetches on that event sees them.
+    // A comment route is always scoped to its file; a discussion links to the file it started on.
+    const file = kind === "comment"
+      ? resource.currentFile
+      : await threadOriginFile(req.params.threadId, resource.projectId, actor.teamId).catch(() => null);
+    await notifyThreadMessage({
+      kind, threadId: req.params.threadId, messageId, actorId: actor.id, teamId: actor.teamId,
+      projectId: Number(resource.projectId), projectName: resource.projectName, file,
+    });
+    notifyTeam(actor.teamId, { kind, threadId: req.params.threadId, actorId: actor.id });
     res.status(201).json({ id: messageId });
   } catch (error) {
     handleError(res, error, "Failed to reply to collaboration thread");
@@ -828,7 +883,7 @@ router.patch("/:threadId/messages/:messageId", async (req, res) => {
     });
     if (updated === "missing") { res.status(404).json(notFound); return; }
     if (updated === "conflict") { res.status(409).json({ error: "This message changed. Refresh before editing it again." }); return; }
-    notifyTeam(actor.teamId);
+    notifyTeam(actor.teamId, { kind, threadId: req.params.threadId, actorId: actor.id });
     res.json({ id: req.params.messageId, body: input.data.body });
   } catch (error) {
     handleError(res, error, "Failed to edit collaboration message");
@@ -890,7 +945,7 @@ router.delete("/:threadId/messages/:messageId", async (req, res) => {
 
     if (deleted === "missing") { res.status(404).json(notFound); return; }
     if (deleted === "conflict") { res.status(409).json({ error: "This message changed. Refresh before deleting it again." }); return; }
-    notifyTeam(actor.teamId);
+    notifyTeam(actor.teamId, { kind: "discussion", threadId: req.params.threadId, actorId: actor.id });
     res.json({ success: true, id: req.params.messageId });
   } catch (error) {
     handleError(res, error, "Failed to delete collaboration message");
@@ -940,7 +995,7 @@ router.patch("/:threadId", async (req, res) => {
     });
     if (changed === null) { res.status(404).json(notFound); return; }
     if (changed === "conflict") { res.status(409).json({ error: "Thread status changed. Refresh before trying again." }); return; }
-    if (changed) notifyTeam(actor.teamId);
+    if (changed) notifyTeam(actor.teamId, { kind, threadId: req.params.threadId, actorId: actor.id });
     res.json({ status: input.data.status });
   } catch (error) {
     handleError(res, error, "Failed to update collaboration thread");
@@ -1005,7 +1060,7 @@ router.post("/:threadId/contexts", async (req, res) => {
       return true;
     });
     if (!found) { res.status(409).json({ error: "Reopen this thread before adding context" }); return; }
-    notifyTeam(actor.teamId);
+    notifyTeam(actor.teamId, { kind: "discussion", threadId: req.params.threadId, actorId: actor.id });
     res.status(201).json({ success: true });
   } catch (error) {
     handleError(res, error, "Failed to add discussion context");

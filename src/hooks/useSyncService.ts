@@ -7,6 +7,7 @@ import { getCachedDiagramVersion, updateCachedDiagramVersion, clearCachedDiagram
 import { edgeToRelationship } from '../lib/diagram-payload';
 import { mergeServerCommentAnchors } from '../lib/noteAnchorMerge';
 import { serializePaneSync } from '../lib/pane-sync';
+import { ACCOUNT_MATCH_RESOLVED_EVENT, isAccountMismatchResponse } from '../lib/accountMatch';
 
 export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean = false) {
   const [isSyncing, setIsSyncing] = useState(false);
@@ -127,9 +128,11 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                 }
               }
 
+              // A content save never sends the Project: moving is its own request, and a draft made before someone else
+              // moved the file would otherwise move it back (BUG-096).
               if (draft.type === DraftType.NOTES) {
                 endpoint = `/api/notes/${draft.id}`;
-                body = { title: parsedData.title, content: parsedData.content, project_id: parsedData.project_id, expectedVersion: await baseVersion(draft) };
+                body = { title: parsedData.title, content: parsedData.content, expectedVersion: await baseVersion(draft) };
               } else if (draft.type === DraftType.ERD) {
                 endpoint = `/api/diagrams/save/${draft.id}`;
                 
@@ -163,10 +166,10 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                 }
               } else if (draft.type === DraftType.FLOWCHART) {
                 endpoint = `/api/flowcharts/${draft.id}`;
-                body = { title: parsedData.title, data: parsedData.data || draft.data, project_id: parsedData.project_id, expectedVersion: await baseVersion(draft) };
+                body = { title: parsedData.title, data: parsedData.data || draft.data, expectedVersion: await baseVersion(draft) };
               } else if (draft.type === DraftType.DRAWINGS) {
                 endpoint = `/api/drawings/${draft.id}`;
-                body = { title: parsedData.title, data: parsedData.data || draft.data, project_id: parsedData.project_id, expectedVersion: await baseVersion(draft) };
+                body = { title: parsedData.title, data: parsedData.data || draft.data, expectedVersion: await baseVersion(draft) };
               }
 
               if (endpoint) {
@@ -178,6 +181,12 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                 });
 
                 if (res.status === 429) {
+                  hasMoreToSync = false;
+                  break;
+                }
+
+                if (await isAccountMismatchResponse(res)) {
+                  // A different SaaS account is signed in here (CLD-012): hold every draft until the user picks an account.
                   hasMoreToSync = false;
                   break;
                 }
@@ -264,8 +273,10 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
     };
 
     window.addEventListener('online', handleOnline);
+    window.addEventListener(ACCOUNT_MATCH_RESOLVED_EVENT, handleOnline);
     return () => {
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener(ACCOUNT_MATCH_RESOLVED_EVENT, handleOnline);
       if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
     }
   }, [syncDrafts, isAuthenticated, isGuest]);
@@ -305,10 +316,23 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
 
 /** Tell the user a save was refused and let them load the newer version; their local copy is kept as a recovery draft. */
 function announceConflict(type: DraftType, id: string | number, conflicts: Set<string>) {
-  toast.error('This file was changed by someone else', {
+  offerLatestVersion(type, id, {
+    title: 'This file was changed by someone else',
+    description: 'Your unsaved changes were not sent so nothing is overwritten.',
+  }, () => conflicts.delete(`${type}:${id}`));
+}
+
+/** Offers the server's latest version of an open file in place; any local draft is kept as a recovery copy first. */
+export function offerLatestVersion(
+  type: DraftType,
+  id: string | number,
+  message: { title: string; description: string },
+  onLoad?: () => void,
+) {
+  toast.error(message.title, {
     id: `conflict:${type}:${id}`,
     duration: Infinity,
-    description: 'Your unsaved changes were not sent so nothing is overwritten.',
+    description: message.description,
     action: {
       label: 'Load latest',
       onClick: async () => {
@@ -316,13 +340,12 @@ function announceConflict(type: DraftType, id: string | number, conflicts: Set<s
         if (draft) await localPersistence.saveDraft(type, `${id}:recovery`, draft.data, false);
         await localPersistence.deleteDraft(type, id);
         await clearCachedDiagramVersion(documentVersionKey(type, id));
-        conflicts.delete(`${type}:${id}`);
+        onLoad?.();
         window.dispatchEvent(new CustomEvent('document-conflict-resolved'));
       },
     },
   });
 }
-
 
 /**
  * A Note save refused with 409 may only be missing comment anchors that another member added. In that case copy them

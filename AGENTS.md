@@ -126,11 +126,23 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 - `styledNodes`/`styledEdges` preserve references — only create new objects for nodes whose selected state changed.
 - Filter `type: 'select'` changes before forwarding to React Flow.
 - `defaultEdgeOptions` memoized.
+- Edge routing (BUG-040): while an endpoint table is dragging, `ERDRoutedEdge` uses `routeErdEdgeWhileDragging` (direct, then boundary lane, then the plain route that may cross a table). It skips the A* grid search and never uses the outside lane (SH-004). The drop flips `dragging` and routes fully with `routeErdEdge`. Measure with `npm run bench:erd-routing`.
+- Table overlap (BUG-043): `constrainTableChanges` ignores position changes with `dragging: true`, so a dragged table follows the cursor over other tables; React Flow's final `dragging: false` change (sent before `onNodeDragStop`) separates it, so the saved position is the separated one. It covers `ERDView`, `NotesCompanionPane` and `constrainDbClientChanges`. Do not take a history snapshot on drop: the only one is in `handleNodeDragStartLocal`, so Undo restores the pre-drag positions in one step.
 
 ### Schema Diff & Merge
 - `computeSchemaDiff` matches tables by name (lowercase). Diff overlay on canvas with green/amber/red borders.
 - Merge panel: approve/reject per table. `handleApplyMerge` explicitly calls `saveDiagram` + `triggerDebouncedSync` after merge.
 - `isDiffMode` flag blocks all editing (double-click, dropdown, delete) during diff review.
+
+### Explorer, table editor and DBML drawer (ERD-004)
+- All three belong to one ERD pane and live in its `ERDView` state, so split panes keep their own; they render inside the pane's `ReactFlowProvider` and move the camera with `useERDCanvasFocus()` directly.
+- **Explorer** (`ERDExplorer`): floating Tables/Relationships panel left of the canvas, opened from the toolbar or ⇧⌘F (`useJumpToTableShortcut`; replaces the Jump to table dialog in ERD). Its tab, searches, last clicked rows and relationship editor are `ERDExplorerState` held by `useERDPanels`, so reopening it keeps them. Opening the table editor closes it and it stays closed when the editor closes; `‹ Tables` reopens it. A click on the empty canvas or a table closes it. Read-only and DB Client get it without edit buttons.
+- Row click highlights the item: the table (or both tables of a relationship) gets the `erd-node-focus` ring and its lines `edge-animated-active`; every other table stays solid (the owner asked for no dimming). The camera moves only when `isVisibleBesidePanel` says the target is not fully visible in the area the Explorer leaves free (`src/lib/erd-panel-geometry.ts`).
+- Clicking a relationship line in an editable diagram opens its editor in the Explorer; `AppLayout`'s `RelationshipPropertiesModal` now opens only for read-only and DB Client views.
+- **Table editor** (`ERDTablePopover`, wraps `PropertiesPanel`; its DBML tab is read-only with Copy): opened by Edit in the table menu, double-click, or ✎ in the Explorer (`useEditERDTable()` from table nodes, a stable function). Floating (384 px) next to the table on the side `choosePopoverSide` picks (away from related tables), after at most one camera move; pan, zoom and drag are locked until Esc, an empty-area click or close. Clicking another table moves it. Pin docks it beside the canvas; by default it docks when the pane is at least `DOCK_MIN_WIDTH` (1100 px) wide, and on phones.
+- **DBML drawer** (`ERDDBMLDrawer`): the full editable schema at the bottom of the canvas, height resizable (20–85 %), mounted while closed so an unapplied draft survives.
+- Relationship rows put the FK side first using the `is_pk` rule from `onConnect` (`src/lib/erd-relationship-list.ts`). Canvas-drawn edges are not normalized, so `edge.source` can be the PK.
+- The app-wide right panel (`rightPanelMode`: AI Chat, History, Repository) is an overlay drawer below the header; it no longer narrows the panes or collapses the sidebar. AI Chat opens from the "AI Assistant" toggle at the end of `MainHeader` or Cmd/Ctrl+J (no floating button); `AIChatPanel` has its own close button.
 
 ## Flowchart Architecture
 
@@ -157,10 +169,11 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 |------|-----------|------|-----|--------|
 | Pure PostgreSQL (main) | `postgresql://` + no `SUPABASE_URL` | Local | Int | `schema.pg.prisma` |
 | Official Cloud | Pure PostgreSQL + `AUTH_MODE=sso` | SSO; local password routes disabled | Int | `schema.pg.prisma` |
-| Desktop/SQLite (and CLI) | `file:` or `.db` in URL | Local (desktop-auth) | Int | `schema.sqlite.prisma` |
+| Desktop/SQLite (and CLI) | `file:` or `.db` in URL, install mode `desktop`/`cli` | Local (desktop-auth), automatic sign-in, user is admin | Int | `schema.sqlite.prisma` |
+| Docker/SQLite | `file:` URL + `ERD_INSTALL_MODE=docker` (set in `Dockerfile`) | Local password, first-run admin setup, per-user SuperAdmin | Int | `schema.sqlite.prisma` |
 | Supabase (legacy) | `postgresql://` + `SUPABASE_URL` | Supabase JWT | BigInt | `schema.prisma` |
 
-Detection: `isDesktopMode()`, `isLocalPostgres()`, `useLocalAuth()`. Supabase auth via `supabase.auth.getUser(token)`.
+Detection: `isDesktopMode()`, `isLocalPostgres()`, `useLocalAuth()`, `isDesktopInstall()`. Supabase auth via `supabase.auth.getUser(token)`. `isDesktopMode()` only says the database is SQLite; automatic sign-in, admin for every user and other single-user allowances use `isDesktopInstall()` (BUG-104).
 
 Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VARIANT` defaults to `pg`; `npm run dev` and `npm run dev:api` generate the PostgreSQL client without pushing the schema. `postinstall` generates the legacy Supabase client first (kept for Supabase deployments that build with `npm install`), then the PostgreSQL client, so `@prisma/client` types follow `schema.pg.prisma`.
 
@@ -184,6 +197,20 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - API keys masked as `'***'` in GET/POST responses
 - `err.message` never leaked to client; generic error messages only
 - Frontend Supabase client fully removed — all calls via `apiFetch` → Express → Prisma
+
+### Notifications (NOT-001)
+- One `notifications` row per recipient. Producers call `createNotifications()` (`server/lib/notifications.ts`) after the main mutation commits, with metadata only, never message or document content. Event, scope and feature types are allowlists; a repeated `sourceEventId` for the same recipient is skipped, and an actor never notifies themselves.
+- `link` must be an app-relative path such as `/diagrams/<uid>?thread=<id>`; anything else is dropped. A link is never proof of access: the target route re-authorizes.
+- `GET /api/notifications` lists the session user's rows across every workspace. Items from a Team the user can no longer open keep only the Team name and event type. The read endpoints answer the generic not-found for another user's id.
+- The daily storage maintenance deletes read rows after `NOTIFICATION_READ_RETENTION_DAYS` (90) and every row after `NOTIFICATION_RETENTION_DAYS` (180). Desktop and CLI hide the bell.
+- `AppLayout` passes the bell (`NotificationBell`, NOT-001.2) to `MainHeader`. It refetches on focus, visibility and its own live channel (NOT-001.5), never on a timer. Payload keys arrive in snake_case like every other API key.
+- `discussion.reply` (NOT-001.3, `server/routes/diagrams/discussion-notifications.ts`) notifies the thread creator and earlier authors who are still active Team members. Its `?thread=<id>` link opens the thread in the panel of the file in the URL path, which then drops the parameter.
+- `comment.created` (NOT-001.4, same module) covers a new comment and a comment reply. It notifies the thread creator, earlier authors and the file's creator who are still active Team members, and its payload names the node, never the comment. Its `?comment=<id>` link opens the Comments tab, loads the thread to learn its node and opens it like a marker click: ERD tables and relationships and Flowchart symbols are centred (`erd-discussion-anchor-selected`, `flowchart-comment-anchor-selected`); a deleted node, a Note block or a Drawing element only opens the thread. A thread the user cannot load shows "This comment is no longer available."
+- Producers call `publishUserNotification(recipients)` (`server/lib/cloud-live-sync.ts`) after the rows are stored. It sends a content-free `notification.created` to the recipients' `/api/notifications/live` sockets (NOT-001.5), which run in Cloud and in Self-host on PostgreSQL. The handshake needs the same origin, the `token` session cookie and a user who still exists; in Cloud, the user must also still be linked to SSO. Team sockets (`/api/cloud/live-sync`) stay Cloud-only and never carry it. `GET /api/notifications` returns `live`, so the bell connects only where the channel exists. `src/lib/live-socket.ts` holds the reconnect logic shared with Team sync. A reverse proxy in front of Self-host must forward WebSocket upgrades, or the bell falls back to refetching on focus.
+- `file.deleted` (moved to the Trash) and `file.restored` (NOT-001.6, `server/lib/file-notifications.ts`) come from the single-file trash and restore services of the four features. Their write only changes a row whose Trash state really differs, so a repeated request never notifies twice. Only the file's creator can do either, so the notice goes to the Project's owner, the Team Managers and its Editor grants (`projectEditors`), active members only, without the actor. A file in the Trash links to the Project page; a restored file links to itself. Project-wide trash, Empty Trash, auto-purge and permanent delete send nothing.
+- `file.moved` (NOT-001.7, same module) comes from the four update services after a successful write. Autosave sends the Project on every save, so `notifyFileMoved` only notifies when the Project really changed, and a refused save (409) sends nothing. The editors of both Projects hear about it once each; the link opens the file and the bell shows "from → to".
+- `project.access_granted` and `project.role_changed` (NOT-001.8, `server/lib/project-notifications.ts`) come from `setProjectAccess` and `clearProjectAccess` when the stored role really changed; the audit event id is the `source_event_id`. The member hears about it, and so does the Project creator when someone else made the change (their row also names the member). There is no `project.access_revoked`: an active member never drops below the default Commenter.
+- `team.member_added` and `team.member_removed` (NOT-001.9, `server/lib/team-notifications.ts`) come from the Self-host Team service: adding or reactivating a member, and deactivating, banning or quarantining one. The member and the Team's other active Managers hear about it, without the actor; Managers' rows name the member. A removed member gets no link and sees the item as a Team they can no longer open. Cloud refuses these mutations (members come from SaaS, NOT-002), so the runtime never creates these events there.
 
 ## Account Update — Mode-Aware
 
@@ -210,6 +237,9 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 | Login second round-trip | Login page stays visible after success | Use `handleLogin(userData)` synchronous — no `checkAuth()` call |
 | Edge reconnect preserves old edge | Edge snaps back to original | Use atomic `reconnectEdge()` from `@xyflow/system`, not filter + connect |
 | Base-UI select focus-out close | Column type dropdown closes mid-typing | `eventDetails.cancel()` on `'focus-out'` reason |
+| Right panel `fitView` in split view | A panel outside the pane moves nothing or the other pane | Keep canvas controls inside the pane (ERD-004 Explorer and table editor live in `ERDView`) |
+| `fitView()` does nothing on the ERD canvas | Canvas stays put until some other node change | React Flow 12 queues `fitView` behind a no-op nodes update that `ERDView` drops; use `getViewportForBounds` + `setViewport`/`setCenter` |
+| Selected ERD edge hidden | Orange line stays under overlapping lines | `elevateEdgesOnSelect` is off; `styleErdEdges` raises `edge.selected` (hover stays above) |
 
 ## Notable Conventions
 

@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./prisma.js", () => ({ prisma: mocks }));
 vi.mock("./team-scope.js", () => ({ currentTeamScope: () => mocks.scope }));
 
-import { canCommentRole, canEditRole, canManageAccessRole, fileAccessRole, isForeignProjectMove, projectRoleFor, projectRolesFor } from "./project-access.js";
+import { canAddFilesRole, canAddFilesTo, canCommentRole, canEditRole, canManageAccessRole, effectiveRole, fileAccessRole, isForeignProjectMove, limitedCreatorRole, projectRoleFor, projectRolesFor } from "./project-access.js";
 
 function project(overrides: { userId?: string; manager?: boolean; grant?: string }) {
   return {
@@ -23,6 +23,36 @@ function project(overrides: { userId?: string; manager?: boolean; grant?: string
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.scope = { mode: "team", teamId: "team-1" };
+});
+
+describe("adding files to a Team Project (BUG-056)", () => {
+  it.each([
+    [true, "its creator", { userId: "member" }],
+    [true, "a Manager, whatever their grant", { manager: true, grant: "viewer" }],
+    [true, "an Editor", { grant: "editor" }],
+    [true, "a member without a grant (Commenter)", {}],
+    [true, "a Commenter by grant", { grant: "commenter" }],
+    [false, "a Viewer", { grant: "viewer" }],
+    [false, "its creator a Manager limited to Commenter", { userId: "member", grant: "commenter" }],
+    [false, "its creator a Manager limited to Viewer", { userId: "member", grant: "viewer" }],
+    [true, "its creator a Manager set to Editor", { userId: "member", grant: "editor" }],
+  ])("is %s for %s (COL-004, COL-007)", async (allowed, _who, overrides) => {
+    mocks.project.findFirst.mockResolvedValue(project(overrides));
+    expect(await canAddFilesTo(7, "member")).toBe(allowed);
+  });
+
+  it("is false for a Project outside the active Team and outside a Team scope", async () => {
+    mocks.project.findFirst.mockResolvedValue(null);
+    expect(await canAddFilesTo(7, "member")).toBe(false);
+    mocks.scope = { mode: "personal", teamId: null };
+    expect(await canAddFilesTo(7, "member")).toBe(false);
+  });
+
+  it("decides from the role and whether the user created the Project", () => {
+    expect(["owner", "manager", "editor", "commenter"].map((role) => canAddFilesRole(role as any, false))).toEqual([true, true, true, true]);
+    expect(["viewer", null].map((role) => canAddFilesRole(role as any, false))).toEqual([false, false]);
+    expect(["owner", "editor", "commenter", "viewer"].map((role) => canAddFilesRole(role as any, true))).toEqual([true, true, false, false]);
+  });
 });
 
 describe("Project role", () => {
@@ -65,6 +95,16 @@ describe("Project role", () => {
   });
 });
 
+describe("Effective Project role (COL-007)", () => {
+  it("keeps the creator full until a Manager stores a role, and never limits a Manager", () => {
+    expect(effectiveRole(true, false, undefined)).toBe("owner");
+    expect(effectiveRole(true, false, "viewer")).toBe("viewer");
+    expect(effectiveRole(true, true, "viewer")).toBe("owner");
+    expect(effectiveRole(false, true, "viewer")).toBe("manager");
+    expect(effectiveRole(false, false, undefined)).toBe("commenter");
+  });
+});
+
 describe("Project roles for a list", () => {
   it("resolves a page with one member lookup and one grant lookup", async () => {
     mocks.teamMember.findFirst.mockResolvedValue({ role: "staff" });
@@ -91,9 +131,25 @@ describe("Project roles for a list", () => {
 });
 
 describe("File role", () => {
-  it("makes the file creator its owner without a lookup", async () => {
+  it("makes the file creator its owner, including a Staff creator with a role on someone else's Project", async () => {
+    mocks.project.findFirst.mockResolvedValue(project({ userId: "creator", grant: "viewer" }));
     expect(await fileAccessRole({ userId: "member", projectId: 7 }, "member")).toBe("owner");
-    expect(mocks.project.findFirst).not.toHaveBeenCalled();
+    mocks.project.findFirst.mockResolvedValue(project({ userId: "member" }));
+    expect(await fileAccessRole({ userId: "member", projectId: 7 }, "member")).toBe("owner");
+    expect(await fileAccessRole({ userId: "member", projectId: null }, "member")).toBe("owner");
+  });
+
+  it("limits the Project creator on their own file once a Manager stores Viewer or Commenter (COL-007)", async () => {
+    for (const grant of ["viewer", "commenter"]) {
+      mocks.project.findFirst.mockResolvedValue(project({ userId: "member", grant }));
+      expect(await fileAccessRole({ userId: "member", projectId: 7 }, "member")).toBe(grant);
+      expect(await limitedCreatorRole(7, "member")).toBe(grant);
+    }
+    mocks.project.findFirst.mockResolvedValue(project({ userId: "member", grant: "editor" }));
+    expect(await fileAccessRole({ userId: "member", projectId: 7 }, "member")).toBe("owner");
+    expect(await limitedCreatorRole(7, "member")).toBeNull();
+    mocks.project.findFirst.mockResolvedValue(project({ userId: "member", grant: "viewer", manager: true }));
+    expect(await limitedCreatorRole(7, "member")).toBeNull();
   });
 
   it("inherits the Project role for another member's file", async () => {

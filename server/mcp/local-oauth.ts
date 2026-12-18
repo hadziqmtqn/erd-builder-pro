@@ -48,7 +48,8 @@ function parseScopes(value: string) {
 }
 
 function validateScopes(requested: string[] | undefined, supported: string[]) {
-  const scopes = requested?.length ? [...new Set(requested)] : supported;
+  // A client that asks for nothing gets read access only; mcp:write is granted only when asked for and approved (ERD-009).
+  const scopes = requested?.length ? [...new Set(requested)] : supported.filter(scope => scope !== "mcp:write");
   if (scopes.some(scope => !supported.includes(scope))) throw new InvalidScopeError("Unsupported OAuth scope");
   return scopes;
 }

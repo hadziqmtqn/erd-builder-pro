@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown, Plus, Settings2, UserRound, UsersRound } from "lucide-react";
+import { Check, ChevronsUpDown, Lock, Plus, Settings2, UserRound, UsersRound } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { TeamSummary } from "@/hooks/useTeams";
+import type { LockedTeam, TeamSummary } from "@/hooks/useTeams";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -22,6 +22,7 @@ export type SwitcherTeam = TeamSummary;
 
 export function TeamSwitcher({
   teams,
+  lockedTeams = [],
   activeTeamId,
   enabled,
   canManageTeams,
@@ -29,8 +30,10 @@ export function TeamSwitcher({
   onSelect,
   onAdd,
   onManage,
+  onLockedSelect,
 }: {
   teams: SwitcherTeam[];
+  lockedTeams?: LockedTeam[];
   activeTeamId: string | null;
   enabled: boolean;
   canManageTeams: boolean;
@@ -38,6 +41,7 @@ export function TeamSwitcher({
   onSelect: (teamId: string | null) => void;
   onAdd: () => void;
   onManage: (team: SwitcherTeam) => void;
+  onLockedSelect?: (team: LockedTeam) => void;
 }) {
   const { isMobile } = useSidebar();
   const activeTeam = teams.find((team) => team.id === activeTeamId) || null;
@@ -48,10 +52,17 @@ export function TeamSwitcher({
       size="lg"
       aria-label={`Switch workspace. Current workspace: ${workspaceName}`}
       title={`Workspace: ${workspaceName}`}
-      className="h-9 cursor-pointer px-2 transition-colors hover:bg-accent/50 active:bg-accent/70"
+      className="cursor-pointer transition-colors hover:bg-accent/50 active:bg-accent/70"
       onClick={enabled ? undefined : () => onSelect(null)}
     >
-      <span className="min-w-0 flex-1 truncate text-left font-medium">{workspaceName}</span>
+      <span className="flex size-8 shrink-0 items-center justify-center" aria-hidden="true">
+        <img src="/img/ERD-Builder-Pro-Light-1.svg" alt="" className="size-full dark:hidden" />
+        <img src="/img/ERD-Builder-Pro-Dark-1.svg" alt="" className="hidden size-full dark:block" />
+      </span>
+      <span className="grid min-w-0 flex-1 text-left leading-tight">
+        <span className="truncate font-semibold">ERD Builder Pro</span>
+        <span className="truncate text-xs text-muted-foreground">{workspaceName}</span>
+      </span>
       {enabled && <ChevronsUpDown className="ml-auto size-4 shrink-0" />}
     </SidebarMenuButton>
   );
@@ -78,7 +89,7 @@ export function TeamSwitcher({
             sideOffset={6}
           >
             <DropdownMenuGroup>
-              <DropdownMenuLabel className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">Team</DropdownMenuLabel>
+              <DropdownMenuLabel className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">Workspace</DropdownMenuLabel>
               <DropdownMenuItem
                 onClick={() => onSelect(null)}
                 className={`cursor-pointer gap-2 px-2.5 py-2 transition-colors hover:bg-brand/10 hover:text-foreground focus:bg-brand/10 focus:text-foreground focus:[&>svg]:text-brand ${!activeTeamId ? "bg-brand/10 text-foreground [&>svg]:text-brand" : ""}`}
@@ -89,8 +100,8 @@ export function TeamSwitcher({
               </DropdownMenuItem>
             </DropdownMenuGroup>
 
-            {teams.length > 0 && <DropdownMenuSeparator className="my-1.5" />}
-            {teams.length > 0 && (
+            {teams.length + lockedTeams.length > 0 && <DropdownMenuSeparator className="my-1.5" />}
+            {teams.length + lockedTeams.length > 0 && (
               <DropdownMenuGroup>
                 <DropdownMenuLabel className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">Teams</DropdownMenuLabel>
                 {teams.map((team) => (
@@ -125,6 +136,21 @@ export function TeamSwitcher({
                           <TooltipContent side="top" className="text-xs">Manage team</TooltipContent>
                         </Tooltip>
                       )}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+                {lockedTeams.map((team) => (
+                  <DropdownMenuItem
+                    key={team.id}
+                    aria-label={`${team.name}, locked`}
+                    onClick={() => onLockedSelect?.(team)}
+                    className="cursor-pointer gap-2 px-2.5 py-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:bg-muted focus:text-foreground"
+                  >
+                    <UsersRound className="size-4 text-muted-foreground/70" />
+                    <span className="min-w-0 flex-1 truncate">{team.name}</span>
+                    <span className="ml-auto flex items-center gap-1 text-xs">
+                      <Lock className="size-3.5" aria-hidden="true" />
+                      Locked
                     </span>
                   </DropdownMenuItem>
                 ))}

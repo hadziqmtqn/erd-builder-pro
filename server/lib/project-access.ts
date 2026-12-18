@@ -18,8 +18,17 @@ function grantedRole(role: string | undefined): GrantableRole {
   return role === "editor" || role === "viewer" ? role : "commenter";
 }
 
-/** The signed-in user's role on one Project of the active Team, or null when the Project is outside it. */
-export async function projectRoleFor(projectId: number | bigint, userId: string): Promise<ProjectRole | null> {
+/**
+ * A Manager keeps full access; a creator does too unless a Manager stored a role for them (COL-007);
+ * everyone else follows their grant, Commenter by default.
+ */
+export function effectiveRole(isCreator: boolean, isManager: boolean, grant: string | undefined): ProjectRole {
+  if (isCreator && (isManager || grant === undefined)) return "owner";
+  if (isManager) return "manager";
+  return grantedRole(grant);
+}
+
+async function projectAccessFor(projectId: number | bigint, userId: string): Promise<{ role: ProjectRole; isCreator: boolean } | null> {
   const scope = currentTeamScope();
   if (scope?.mode !== "team" || !scope.teamId || !prisma) return null;
   const project = await (prisma as any).project.findFirst({
@@ -31,9 +40,35 @@ export async function projectRoleFor(projectId: number | bigint, userId: string)
     },
   });
   if (!project) return null;
-  if (project.userId === userId) return "owner";
-  if (project.team?.members?.[0]?.role === "manager") return "manager";
-  return grantedRole(project.accessGrants?.[0]?.role);
+  const isCreator = project.userId === userId;
+  return { isCreator, role: effectiveRole(isCreator, project.team?.members?.[0]?.role === "manager", project.accessGrants?.[0]?.role) };
+}
+
+/** The signed-in user's role on one Project of the active Team, or null when the Project is outside it. */
+export async function projectRoleFor(projectId: number | bigint, userId: string): Promise<ProjectRole | null> {
+  return (await projectAccessFor(projectId, userId))?.role ?? null;
+}
+
+/**
+ * The Viewer or Commenter role a Manager stored for the Project creator, or null. It also covers the files that
+ * creator made in the Project, so they cannot edit, delete, share or add files there (COL-007).
+ */
+export async function limitedCreatorRole(projectId: number | bigint, userId: string): Promise<"viewer" | "commenter" | null> {
+  const access = await projectAccessFor(projectId, userId);
+  return access?.isCreator && (access.role === "viewer" || access.role === "commenter") ? access.role : null;
+}
+
+/**
+ * Whether a role may add files to a Team Project: not a Viewer (COL-004), and not a Project creator a Manager limited
+ * to Commenter, since the files they add would be limited too (COL-007).
+ */
+export const canAddFilesRole = (role: ProjectRole | null, isCreator: boolean): boolean =>
+  canCommentRole(role) && !(isCreator && role === "commenter");
+
+/** Whether the signed-in user may add files to this Project of the active Team; false outside it. */
+export async function canAddFilesTo(projectId: number | bigint, userId: string): Promise<boolean> {
+  const access = await projectAccessFor(projectId, userId);
+  return access !== null && canAddFilesRole(access.role, access.isCreator);
 }
 
 /** Roles for a page of Projects in one round trip; Personal Projects are always the user's own. */
@@ -54,19 +89,24 @@ export async function projectRolesFor(
   const granted = new Map<number, string>(grants.map((grant: { projectId: number; role: string }) => [grant.projectId, grant.role]));
   for (const project of projects) {
     const id = Number(project.id);
-    roles.set(id, project.userId === userId ? "owner" : member?.role === "manager" ? "manager" : grantedRole(granted.get(id)));
+    roles.set(id, effectiveRole(project.userId === userId, member?.role === "manager", granted.get(id)));
   }
   return roles;
 }
 
-/** Role on one file: its creator is the owner; anyone else inherits the Project role, and a missing Project reads as `viewer`. */
+/**
+ * Role on one file: its creator is the owner unless they created the Project and a Manager limited them (COL-007);
+ * anyone else inherits the Project role, and a missing Project reads as `viewer`.
+ */
 export async function fileAccessRole(
   file: { userId?: string | null; projectId?: number | bigint | null },
   userId: string,
 ): Promise<ProjectRole> {
-  if (currentTeamScope()?.mode !== "team" || file.userId === userId) return "owner";
-  if (file.projectId === null || file.projectId === undefined) return "viewer";
-  return (await projectRoleFor(file.projectId, userId)) ?? "viewer";
+  if (currentTeamScope()?.mode !== "team") return "owner";
+  const hasProject = file.projectId !== null && file.projectId !== undefined;
+  if (file.userId === userId) return (hasProject && await limitedCreatorRole(file.projectId!, userId)) || "owner";
+  if (!hasProject) return "viewer";
+  return (await projectRoleFor(file.projectId!, userId)) ?? "viewer";
 }
 
 /** True when a request moves a file to another Project, which only the file's creator may do. */

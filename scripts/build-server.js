@@ -115,6 +115,11 @@ async function main() {
   console.log("   → dist-server/schema-check.js");
   console.log("   → dist-server/schema-diff.js");
 
+  // The erdbpro Skill that Connect installs into AI clients (ERD-009.2); skill-install.ts reads it from dist-server/skill.
+  rmSync(resolve(OUT_DIR, "skill"), { recursive: true, force: true });
+  cpSync(resolve(ROOT, "server/mcp/skill"), resolve(OUT_DIR, "skill"), { recursive: true });
+  console.log("   → dist-server/skill");
+
   // 2. Copy essential node_modules for external native modules.
   //
   // Naively copying only the top-level externals breaks because transitive
@@ -176,6 +181,19 @@ async function main() {
           if (base.includes("sqlite")) return true;
           // Skip all other DB engines and source maps
           return false;
+        }
+        // better-sqlite3 13 ships every platform's prebuild and loads it before build/.
+        // Foreign ELF files (arm64, musl) make linuxdeploy fail, and src/deps/build are
+        // compile leftovers. macOS keeps both archs for the universal app.
+        if (pkgName === "better-sqlite3") {
+          const rel = srcPath.slice(src.length + 1).split(/[\\/]/);
+          if (["src", "deps", "build"].includes(rel[0])) return false;
+          if (rel[0] === "prebuilds" && rel[1]) {
+            const target = rel[1].replace(/\.node$/, "");
+            return process.platform === "darwin"
+              ? target.startsWith("darwin-")
+              : target === `${process.platform}-${process.arch}`;
+          }
         }
         return true;
       },
@@ -294,15 +312,17 @@ async function main() {
     }
   }
   if (schemaSql) {
-    const oneActiveMemberIndex = 'CREATE UNIQUE INDEX "team_members_one_active_user_key" ON "team_members"("user_id") WHERE "status" = \'active\';';
-    if (!schemaSql.includes('"team_members_one_active_user_key"')) {
-      schemaSql = `${schemaSql}\n\n${oneActiveMemberIndex}`;
-    }
+    // No "one active Team per user" index: startup drops it so a user can be active in several Teams, and
+    // run.ts applies schema.sql on every Desktop and CLI start, which would bring it back (BUG-057).
     writeFileSync(schemaSqlPath, schemaSql + "\n", "utf8");
     console.log(`   → schema.sql (${schemaSql.split("\n").length} lines)`);
   }
 
-  // 5. Copy the offline migration script
+  // 5. sql.js is bundled into index.js but loads its WASM from a file next to it (DB Client SQLite, BUG-064)
+  copyFileSync(resolve(ROOT, "node_modules/sql.js/dist/sql-wasm.wasm"), resolve(OUT_DIR, "sql-wasm.wasm"));
+  console.log("   → sql-wasm.wasm");
+
+  // 6. Copy the offline migration script
   const migrateSrc = resolve(ROOT, "scripts/migrate-db.mjs");
   if (existsSync(migrateSrc)) {
     copyFileSync(migrateSrc, resolve(OUT_DIR, "migrate-db.mjs"));

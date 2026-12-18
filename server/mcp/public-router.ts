@@ -14,6 +14,9 @@ import { logger } from "../lib/logger.js";
 import { createSupabaseMcpTokenVerifier, getPublicMcpConfig } from "./public-auth.js";
 import { activateLocalMcpOAuth, hashOAuthSecret } from "./local-oauth.js";
 import { registerPublicMcpTools } from "./public-tools.js";
+import { listPublicWorkspaces, MCP_READ_SCOPE, MCP_WRITE_SCOPE, publicWriteContext } from "./public-write.js";
+import { registerWriteTools } from "./write-tools.js";
+import * as z from "zod/v4";
 
 export function createPublicMcpRouter(): Router | null {
   if (["desktop", "cli"].includes(getInstallMode())) {
@@ -47,11 +50,27 @@ export function createPublicMcpRouter(): Router | null {
   const handler = createMcpHandler(({ authInfo }) => {
     const userId = authInfo?.extra?.userId;
     if (typeof userId !== "string" || !userId) throw new Error("Authenticated MCP user is missing");
+    const canWrite = config.authProvider === "local" && Boolean(authInfo?.scopes.includes(MCP_WRITE_SCOPE));
     const server = new McpServer({ name: "erdbpro-web", version: process.env.APP_VERSION || "3.3.4" }, {
       maxToolInputElements: 1000,
-      instructions: "Read ERD Builder Pro Web App workspace content only. DB Client, production database diagrams, credentials, SQL execution, filesystem access, and all write operations are unavailable.",
+      instructions: canWrite
+        ? "Read ERD Builder Pro Web App workspace content and propose creating or editing Projects, Notes, Flowcharts, and ERDs. Every write is a proposal the user approves in the ERD Builder Pro app; you cannot approve it. Call workspace_get_rules before proposing (the user's direct instruction wins over their AI Rules, which win over the conventions), pick the workspace with workspace_list_workspaces, show the user the preview, then call workspace_apply_proposal. There is no delete. DB Client, production database diagrams, credentials, SQL execution, and filesystem access are unavailable."
+        : "Read ERD Builder Pro Web App workspace content only. DB Client, production database diagrams, credentials, SQL execution, filesystem access, and all write operations are unavailable.",
     });
     registerPublicMcpTools(server, userId);
+    if (canWrite) {
+      const clientId = authInfo!.clientId;
+      const label = async () => (await localProvider?.clientsStore.getClient(clientId))?.client_name || null;
+      server.registerTool("workspace_list_workspaces", {
+        description: "List the workspaces you may propose changes to: Personal, and each active Team with the user's role. Pass the workspace value to workspace_propose_changes.",
+        inputSchema: z.object({}),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      }, async () => {
+        const value = await listPublicWorkspaces(userId);
+        return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }], structuredContent: value };
+      });
+      registerWriteTools(server as any, publicWriteContext(userId, clientId, label, new URL("/", config.resourceUrl)));
+    }
     return server;
   }, { legacy: "stateless", responseMode: "json", onerror: error => logger.warn({ err: error }, "Public MCP request failed") });
   const nodeHandler = toNodeHandler(handler, { onerror: error => logger.error({ err: error }, "Public MCP transport failed") });
@@ -95,7 +114,8 @@ export function createPublicMcpRouter(): Router | null {
     secureOrigin,
     limiter,
     express.json({ limit: "1mb", type: ["application/json", "application/*+json"] }),
-    requireBearerAuth({ verifier, requiredScopes: config.scopes, resourceMetadataUrl: metadataUrl, expectedResource: config.resourceUrl }),
+    // Every token needs read access; write tools are added per request only for tokens that also carry mcp:write.
+    requireBearerAuth({ verifier, requiredScopes: config.authProvider === "local" ? [MCP_READ_SCOPE] : config.scopes, resourceMetadataUrl: metadataUrl, expectedResource: config.resourceUrl }),
     (req, res, next) => { void nodeHandler(req, res, req.body).catch(next); },
   );
   router.all(endpointPath, secureHost, (_req, res) => {

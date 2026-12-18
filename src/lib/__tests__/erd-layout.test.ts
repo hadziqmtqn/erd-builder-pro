@@ -1,12 +1,16 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { applyNodeChanges, type Node } from '@xyflow/react';
 import type { Entity } from '@/types';
 import { autoLayoutERD } from '../autoLayoutERD';
 import { alignErdHandles, constrainDbClientChanges, constrainTableChanges, separateTables, tableSize, tablesOverlap } from '../erd-geometry';
 import { dbmlToERD } from '../dbml-converter';
 import { parseSQLToERD } from '../sqlParser';
-import { edgeRoutingObstacles, routeErdEdge, segmentBlocked } from '../erd-routing';
+import { edgeRoutingObstacles, roundedRoutePath, routeErdEdge, segmentBlocked } from '../erd-routing';
+import { loadDbmlCore } from '@/lib/dbml-core';
+
+// The parser is ~15 MB; loading it in parallel test workers can exceed the 10 s hook default.
+beforeAll(() => loadDbmlCore(), 60_000);
 
 const node = (id: string, x = 0, y = 0, width = 220, height = 150): Node<Entity> => ({
   id, position: { x, y }, measured: { width, height },
@@ -86,23 +90,25 @@ describe('SH-004 table collision handling', () => {
     Object.defineProperty(measured.data, 'columns', { get: () => { throw new Error('unnecessary column scan'); } });
     expect(tableSize(measured)).toEqual({ width: 220, height: 150 });
   });
-  it('does not rearrange a DB Client catalog on initial measurement, but constrains a real drag', () => {
+  it('does not rearrange a DB Client catalog on initial measurement, but constrains a real drag on drop', () => {
     const nodes = Array.from({ length: 100 }, (_, i) => node(String(i), (i % 4) * 240, Math.floor(i / 4) * 200));
     const measurements = nodes.map(n => ({ type: 'dimensions' as const, id: n.id, dimensions: { width: 350, height: 800 } }));
     expect(constrainDbClientChanges(measurements, nodes)).toBe(measurements);
     const small = [node('fixed', 0, 0), node('moved', 400, 0)];
     const drag = [{ type: 'position' as const, id: 'moved', position: { x: 5, y: 5 }, dragging: true }];
-    noOverlap(applyNodeChanges(constrainDbClientChanges(drag, small), small));
+    // BUG-043: overlap is allowed while the mouse is down and resolved on the drop.
+    expect(constrainDbClientChanges(drag, small)).toBe(drag);
+    noOverlap(applyNodeChanges(constrainDbClientChanges([{ ...drag[0], dragging: false }], small), small));
   });
-  it('separates a whole dragged group without moving other tables or changing group offsets', () => {
+  it('separates a whole dragged group on drop without moving other tables or changing group offsets', () => {
     const initial = [node('fixed', 100, 100), node('a', 500, 100), node('b', 500, 350)];
-    const changes = [{ type: 'position' as const, id: 'a', position: { x: 120, y: 110 }, dragging: true },
-      { type: 'position' as const, id: 'b', position: { x: 120, y: 360 }, dragging: true }];
+    const changes = [{ type: 'position' as const, id: 'a', position: { x: 120, y: 110 }, dragging: false },
+      { type: 'position' as const, id: 'b', position: { x: 120, y: 360 }, dragging: false }];
     const next = applyNodeChanges(constrainTableChanges(changes, initial), initial);
     noOverlap(next);
     expect(next[0]).toBe(initial[0]);
     expect(next[2].position.y - next[1].position.y).toBe(250);
-    expect(next[1].dragging).toBe(true);
+    expect(next[1].dragging).toBe(false);
   });
 
   it('handles measured growth, repeated insertions and unchanged non-overlapping canvases', () => {
@@ -163,6 +169,13 @@ describe('SH-004 orthogonal routing', () => {
       expect(points[i].x === points[i - 1].x || points[i].y === points[i - 1].y).toBe(true);
       expect(segmentBlocked(points[i - 1], points[i], obstacles)).toBe(false);
     }
+  });
+
+  it('rounds each bend by at most half of the shorter neighbouring segment', () => {
+    expect(roundedRoutePath([{ x: 0, y: 0 }, { x: 16, y: 0 }, { x: 16, y: 40 }, { x: 60, y: 40 }]))
+      .toBe('M0,0 L8,0 Q16,0 16,8 L16,32 Q16,40 24,40 L60,40');
+    expect(roundedRoutePath([{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }], 12)).toBe('M0,0 L28,0 Q40,0 40,12 L40,40');
+    expect(roundedRoutePath([{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 10, y: 0 }])).not.toContain('NaN');
   });
 
   it('routes self-references outside the table', () => {

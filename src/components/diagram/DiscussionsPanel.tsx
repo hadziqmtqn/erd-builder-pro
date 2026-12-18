@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, CheckCircle2, Database, FileText, MessageCircle, MessageSquareText, MoreHorizontal, Network, PenTool, Pencil, Plus, RotateCcw, Send, Trash2, X, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,8 +15,10 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { CommentAvatar, shortCommentTime } from "@/components/comments/CommentThreadView";
 import { ReplyBox } from "@/components/comments/ReplyBox";
 import { apiFetch } from "@/lib/api";
+import { fetchWithRetry } from "@/hooks/aiChat/fetchWithRetry";
 import { cn } from "@/lib/utils";
 import { useFileSession } from '@/contexts/FileSessionContext';
+import { DRAWING_COMMENTS_ENABLED } from "@/lib/fileComments";
 
 export type CollaborationFeatureType = "diagram" | "note" | "drawing" | "flowchart";
 export type CollaborationAnchorType = "general" | "table" | "relationship" | "block" | "shape" | "point";
@@ -50,7 +53,8 @@ type MessageCursor = { createdAt: string; id: string };
 type MessageHistoryPage = { hasMore: boolean; nextCursor: MessageCursor | null };
 type MessageHistoryState = MessageHistoryPage & { messages: DiscussionMessageData[] };
 type PendingDelete = { type: "thread"; threadId: string } | { type: "message"; threadId: string; message: DiscussionMessageData };
-type PendingCommentOpen = { type: DiscussionAnchor["type"]; id: string };
+type PendingCommentOpen = { type: DiscussionAnchor["type"]; id: string; threadId?: string };
+export type LinkedThread = { kind: "discussion" | "comment"; threadId: string };
 type RawRecord = Record<string, unknown>;
 
 function resizeDiscussionTextarea(element: HTMLTextAreaElement, maxHeight = 144): void {
@@ -136,12 +140,19 @@ function requestPath(base: string, query: Record<string, string | undefined>): s
   return encoded ? `${base}?${encoded}` : base;
 }
 
-async function requestJson(path: string, init?: RequestInit) {
-  const response = await apiFetch(path, init);
+async function requestJson(path: string, init?: RequestInit, retryTransient = false) {
+  const send = () => apiFetch(path, init);
+  const response = retryTransient ? await fetchWithRetry(send, (status) => status >= 500) : await send();
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || "The request could not be completed.");
   return body;
 }
+
+/**
+ * BUG-082: a thread list retries a network failure or a 5xx twice with a short pause before the panel shows its error.
+ * A 4xx, such as the generic not-found, is final.
+ */
+export const requestListJson = (path: string) => requestJson(path, undefined, true);
 
 function avatarInitials(name: string): string {
   const initials = name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("");
@@ -236,7 +247,7 @@ function normalizeContext(raw: RawRecord, fallback?: Partial<CollaborationContex
   };
 }
 
-function normalizeThread(raw: RawRecord): Thread {
+export function normalizeThread(raw: RawRecord): Thread {
   const contexts = Array.isArray(raw.contexts)
     ? raw.contexts.map((context) => normalizeContext(context as RawRecord)).filter(Boolean) as CollaborationContext[]
     : [];
@@ -321,6 +332,43 @@ function mergeLiveMessages(current: MessageHistoryState, incoming: DiscussionMes
   };
 }
 
+/**
+ * A notification link `?thread=<id>` (NOT-001.3) or `?comment=<id>` (NOT-001.4) belongs to the file in the URL path,
+ * so only that file's panel opens it.
+ */
+export function linkedThread(search: string, pathname: string, fileId: string): LinkedThread | null {
+  const params = new URLSearchParams(search);
+  const discussion = params.get("thread")?.trim();
+  const comment = params.get("comment")?.trim();
+  const link: LinkedThread | null = discussion ? { kind: "discussion", threadId: discussion }
+    : comment ? { kind: "comment", threadId: comment } : null;
+  const segment = pathname.split("/").filter(Boolean).at(-1);
+  if (!link || !segment) return null;
+  try {
+    return decodeURIComponent(segment) === fileId ? link : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Which screen opening a node's comments shows, given the file's comment list (`null` when that request was
+ * superseded or failed). A notification link names a thread the detail request already authorized, so it opens
+ * that thread even when the list is unknown or older than the comment; an unknown list loads the node's threads
+ * instead of offering a new comment (BUG-087). `threadId: null` lets the node's thread request pick the newest.
+ */
+export function commentOpenTarget(
+  snapshot: Thread[] | null,
+  anchor: PendingCommentOpen,
+  readOnly: boolean,
+): { screen: "thread"; threadId: string | null } | { screen: "compose" | "list" } {
+  const group = snapshot && groupCommentThreads(snapshot).find((candidate) => candidate.representative.anchorType === anchor.type && candidate.representative.anchorId === anchor.id);
+  // A notification link names its thread; a marker click opens the newest one.
+  if (group) return { screen: "thread", threadId: group.threads.find((thread) => thread.id === anchor.threadId)?.id ?? anchor.threadId ?? group.representative.id };
+  if (anchor.threadId || !snapshot) return { screen: "thread", threadId: anchor.threadId ?? null };
+  return { screen: readOnly ? "list" : "compose" };
+}
+
 type ActiveDetailRefreshTarget =
   | { kind: "thread"; threadId: string }
   | { kind: "anchor"; anchor: DiscussionAnchor; threadId: string | null };
@@ -334,6 +382,27 @@ export function getActiveDetailRefreshTarget(
   if (screen !== "thread") return null;
   if (activeTab === "comments" && activeCommentAnchor) return { kind: "anchor", anchor: activeCommentAnchor, threadId: selectedThreadId };
   return selectedThreadId ? { kind: "thread", threadId: selectedThreadId } : null;
+}
+
+/** Threads whose newest message is from someone else and arrived after the last snapshot (toast check for both tabs). */
+export function threadsWithNewActivity<T extends { id: string; unread: boolean; latestMessageId: string | null; latestAuthorId: string | null }>(
+  threads: T[],
+  seen: ReadonlyMap<string, string>,
+  userId?: string,
+): T[] {
+  return threads.filter((thread) => {
+    if (!thread.latestMessageId || thread.latestAuthorId === userId) return false;
+    const previous = seen.get(thread.id);
+    return previous ? previous !== thread.latestMessageId : thread.unread;
+  });
+}
+
+/**
+ * Toast text for new activity. The comments list is always the open file's own (the server filters it by feature_type and
+ * file_id), and its rows carry the numeric file id without a file name, so they use the open file's label (BUG-072).
+ */
+export function newActivityLabel(thread: Pick<Thread, "contexts">, fromCommentList: boolean, fileLabel: string): string {
+  return `New activity in ${thread.contexts[0]?.fileName || (fromCommentList ? fileLabel : "Project discussion")}`;
 }
 
 type CommentThreadGroup = {
@@ -397,6 +466,27 @@ const commentAnchors: Record<CollaborationFeatureType, ReadonlySet<DiscussionAnc
   flowchart: new Set(["shape"]),
 };
 
+function drawingCommentsPaused(tab: "discussions" | "comments", featureType: CollaborationFeatureType, drawingCommentsEnabled: boolean): boolean {
+  return tab === "comments" && featureType === "drawing" && !drawingCommentsEnabled;
+}
+
+/** What an empty thread list tells this user. While Drawing comments are paused it says so, instead of naming nodes (BUG-083). */
+export function emptyThreadsHint(tab: "discussions" | "comments", featureType: CollaborationFeatureType, readOnly: boolean): string {
+  if (drawingCommentsPaused(tab, featureType, DRAWING_COMMENTS_ENABLED)) return "Comments aren't available on drawings.";
+  if (readOnly) return "You can read threads here, but only members with comment access can start one.";
+  return tab === "comments" ? "Use the node context menu to start one." : "Start a thread to capture a question or design decision.";
+}
+
+/** Whether the list shows the "+" button. While Drawing comments are paused it could only toast "Select an item", so it is hidden (BUG-090). */
+export function canStartThread(
+  tab: "discussions" | "comments",
+  featureType: CollaborationFeatureType,
+  readOnly: boolean,
+  drawingCommentsEnabled = DRAWING_COMMENTS_ENABLED,
+): boolean {
+  return !readOnly && !drawingCommentsPaused(tab, featureType, drawingCommentsEnabled);
+}
+
 export function isCommentAnchorForFeature(featureType: CollaborationFeatureType, anchorType: unknown): anchorType is DiscussionAnchor["type"] {
   return typeof anchorType === "string" && commentAnchors[featureType].has(anchorType as DiscussionAnchor["type"]);
 }
@@ -434,7 +524,9 @@ export function DiscussionsPanel({
   const [screen, setScreen] = useState<"list" | "compose" | "thread">("list");
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  // BUG-072: the header badge counts both tabs, so a new comment shows while Discussions is the open tab and vice versa.
+  const [unreadByTab, setUnreadByTab] = useState({ discussions: 0, comments: 0 });
+  const unreadCount = unreadByTab.discussions + unreadByTab.comments;
   const [messageHistory, setMessageHistory] = useState<MessageHistoryState>({ messages: [], hasMore: false, nextCursor: null });
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
@@ -449,6 +541,9 @@ export function DiscussionsPanel({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [draft, setDraft] = useState("");
   const [pendingCommentOpen, setPendingCommentOpen] = useState<PendingCommentOpen | null>(null);
+  const [pendingThreadOpen, setPendingThreadOpen] = useState<LinkedThread | null>(null);
+  const location = useLocation();
+  const [, setSearchParams] = useSearchParams();
   const [composeAnchor, setComposeAnchor] = useState<DiscussionAnchor | null>(null);
   const [activeCommentAnchor, setActiveCommentAnchor] = useState<DiscussionAnchor | null>(null);
   const messages = messageHistory.messages;
@@ -492,43 +587,57 @@ export function DiscussionsPanel({
     anchor_type: activeTab === "comments" && !isCommentRail && anchorContext ? anchorContext.type : undefined,
     anchor_id: activeTab === "comments" && !isCommentRail && anchorContext ? anchorContext.id : undefined,
   }), [activeTab, anchorContext, discussionScope, endpoint, fileContext.featureType, fileContext.fileId, isCommentRail]);
+  const otherTab = activeTab === "comments" ? "discussions" : "comments";
+  const otherListEndpoint = useMemo(() => requestPath(`/api/projects/${encodeURIComponent(projectId)}/${otherTab}`, {
+    scope: otherTab === "discussions" ? discussionScope : undefined,
+    feature_type: fileContext.featureType,
+    file_id: fileContext.fileId,
+  }), [discussionScope, fileContext.featureType, fileContext.fileId, otherTab, projectId]);
   const threadEndpoint = useCallback((threadId: string) => requestPath(`${endpoint}/${encodeURIComponent(threadId)}`, activeTab === "comments" ? {
     feature_type: fileContext.featureType,
     file_id: fileContext.fileId,
   } : {}), [activeTab, endpoint, fileContext.featureType, fileContext.fileId]);
 
-  const loadThreads = useCallback(async (notify = false): Promise<Thread[]> => {
+  /** Resolves to `null` when a newer request superseded this one or the request failed: the list is then unknown, not empty. */
+  const loadThreads = useCallback(async (notify = false): Promise<Thread[] | null> => {
     const requestId = ++listRequest.current;
     setLoadError("");
     if (!hasInitialSnapshot.current) setLoadingThreads(true);
     try {
-      const data = await requestJson(listEndpoint);
-      if (requestId !== listRequest.current) return [];
+      // The other tab only feeds the badge and the toast, so its failure must not hide the active list.
+      const [data, other] = await Promise.all([requestListJson(listEndpoint), requestListJson(otherListEndpoint).catch(() => null)]);
+      if (requestId !== listRequest.current) return null;
       const nextThreads: Thread[] = Array.isArray(data.threads) ? data.threads.map((thread: RawRecord) => normalizeThread(thread)) : [];
+      const otherThreads: Thread[] = Array.isArray(other?.threads) ? other.threads.map((thread: RawRecord) => normalizeThread(thread)) : [];
+      const watched = [...nextThreads, ...otherThreads];
       if (notify && hasInitialSnapshot.current) {
-        for (const thread of nextThreads) {
-          const previousMessageId = seenMessages.current.get(thread.id);
-          if (thread.latestMessageId && thread.latestAuthorId !== userId
-            && ((previousMessageId && thread.latestMessageId !== previousMessageId) || (!previousMessageId && thread.unread))) {
-            toast.info(`New activity in ${thread.contexts[0]?.fileName || "Project discussion"}`);
-          }
+        const commentThreads = activeTab === "comments" ? nextThreads : otherThreads;
+        for (const thread of threadsWithNewActivity(watched, seenMessages.current, userId)) {
+          toast.info(newActivityLabel(thread, commentThreads.includes(thread), fileContext.label));
         }
       }
-      seenMessages.current = new Map(nextThreads.filter((thread: Thread) => thread.latestMessageId).map((thread: Thread) => [thread.id, thread.latestMessageId!]));
+      // Keep the other tab's last snapshot when its request failed, so its unread threads do not toast again later.
+      const nextSeen = new Map(other ? [] : seenMessages.current);
+      for (const thread of watched) if (thread.latestMessageId) nextSeen.set(thread.id, thread.latestMessageId);
+      seenMessages.current = nextSeen;
       hasInitialSnapshot.current = true;
       setThreads(nextThreads);
       const selected = threadView.current;
       if (selected.screen === "thread" && selected.selectedThreadId
         && !nextThreads.some((thread) => thread.id === selected.selectedThreadId)) clearThreadView();
-      setUnreadCount(Number(data.unreadCount ?? data.unread_count) || 0);
+      setUnreadByTab((current) => ({
+        ...current,
+        [activeTab]: Number(data.unreadCount ?? data.unread_count) || 0,
+        ...(other ? { [otherTab]: Number(other.unreadCount ?? other.unread_count) || 0 } : {}),
+      }));
       return nextThreads;
     } catch {
       if (requestId === listRequest.current) setLoadError(`Couldn't load ${activeTab}. Try again.`);
-      return [];
+      return null;
     } finally {
       if (requestId === listRequest.current) setLoadingThreads(false);
     }
-  }, [activeTab, clearThreadView, listEndpoint, userId]);
+  }, [activeTab, clearThreadView, fileContext.label, listEndpoint, otherListEndpoint, otherTab, userId]);
 
   const focusAnchor = useCallback((anchor: DiscussionAnchor) => {
     onContextSelected?.({
@@ -688,6 +797,18 @@ export function DiscussionsPanel({
     };
   }, [loadThreads, projectId, refreshActiveDetail, teamId]);
 
+  // BUG-082: a list that failed also recovers when the tab is shown again or the connection returns.
+  useEffect(() => {
+    if (!loadError) return;
+    const reload = () => { if (document.visibilityState === "visible") void loadThreads(true); };
+    window.addEventListener("online", reload);
+    document.addEventListener("visibilitychange", reload);
+    return () => {
+      window.removeEventListener("online", reload);
+      document.removeEventListener("visibilitychange", reload);
+    };
+  }, [loadError, loadThreads]);
+
   useEffect(() => {
     if (!open) return;
     const interval = window.setInterval(() => {
@@ -722,18 +843,50 @@ export function DiscussionsPanel({
     void (async () => {
       const snapshot = await loadThreads();
       if (cancelled) return;
-      const group = groupCommentThreads(snapshot).find((candidate) => candidate.representative.anchorType === anchor.type && candidate.representative.anchorId === anchor.id);
-      if (group) {
+      const target = commentOpenTarget(snapshot, anchor, readOnly);
+      if (target.screen === "thread") {
         setScreen("thread");
-        setSelectedThreadId(group.representative.id);
-        await loadAnchor(anchor, true, false, group.representative.id);
+        setSelectedThreadId(target.threadId);
+        await loadAnchor(anchor, true, false, target.threadId ?? undefined);
       } else {
-        setScreen(readOnly ? "list" : "compose");
+        setScreen(target.screen);
       }
       if (!cancelled) setPendingCommentOpen(null);
     })();
     return () => { cancelled = true; };
   }, [activeTab, loadAnchor, loadThreads, pendingCommentOpen]);
+
+  useEffect(() => {
+    const link = linkedThread(location.search, location.pathname, fileContext.fileId);
+    if (!link) return;
+    // Open once, then drop the parameter so a reload or the next file switch does not reopen it.
+    setSearchParams((params) => { params.delete("thread"); params.delete("comment"); return params; }, { replace: true });
+    clearThreadView();
+    setPendingCommentOpen(null);
+    setActiveTab(link.kind === "comment" ? "comments" : "discussions");
+    setOpen(true);
+    setPendingThreadOpen(link);
+  }, [clearThreadView, fileContext.fileId, location.pathname, location.search, setSearchParams]);
+
+  useEffect(() => {
+    const link = pendingThreadOpen;
+    if (!link || activeTab !== (link.kind === "comment" ? "comments" : "discussions")) return;
+    setPendingThreadOpen(null);
+    if (link.kind === "discussion") {
+      setScreen("thread");
+      setSelectedThreadId(link.threadId);
+      // The detail request re-authorizes; a thread the user can no longer open shows the panel's load error.
+      void loadThread(link.threadId, true);
+      return;
+    }
+    // A comment opens through its node like a marker click, which also focuses the node when the editor still has it;
+    // the detail request re-authorizes the link and names the node (NOT-001.4).
+    void requestJson(threadEndpoint(link.threadId)).then((data) => {
+      const context = Array.isArray(data.contexts) && data.contexts[0] ? normalizeContext(data.contexts[0] as RawRecord) : null;
+      if (!context?.anchorId || !isCommentAnchorForFeature(fileContext.featureType, context.anchorType)) throw new Error("Comment anchor missing");
+      setPendingCommentOpen({ type: context.anchorType, id: context.anchorId, threadId: link.threadId });
+    }).catch(() => toast.error("This comment is no longer available."));
+  }, [activeTab, fileContext.featureType, loadThread, pendingThreadOpen, threadEndpoint]);
 
   const hasUnsavedText = ((screen === "thread" || screen === "compose") && draft.trim() !== "")
     || (editingMessageId !== null && editDraft !== editOriginalBody);
@@ -1107,7 +1260,7 @@ export function DiscussionsPanel({
               {!loadingThreads && !loadError && (isCommentRail ? commentGroups.length : threads.length) === 0 && (
                 <div className="mx-4 mt-4 rounded-lg border border-dashed border-border px-4 py-8 text-center">
                   <p className="text-sm font-medium">{activeTab === "comments" ? "No comments on this file yet." : "No discussions in this view yet."}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{readOnly ? "You can read threads here, but only members with comment access can start one." : activeTab === "comments" ? "Use the node context menu to start one." : "Start a thread to capture a question or design decision."}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{emptyThreadsHint(activeTab, fileContext.featureType, readOnly)}</p>
                 </div>
               )}
               {!loadError && isCommentRail && commentGroups.map((group) => {
@@ -1172,7 +1325,7 @@ export function DiscussionsPanel({
                 );
               })}
             </div>
-            {!readOnly && (<TooltipProvider delay={250}>
+            {canStartThread(activeTab, fileContext.featureType, readOnly) && (<TooltipProvider delay={250}>
               <Tooltip>
                 <TooltipTrigger render={<Button type="button" size="icon-lg" className="absolute bottom-4 right-4 z-10 min-h-11 min-w-11 rounded-full shadow-lg" aria-label={activeTab === "comments" ? "Add a comment" : "Start a discussion"} onClick={startCompose}><Plus aria-hidden="true" /></Button>} />
                 <TooltipContent side="left">{activeTab === "comments" ? "Add a comment" : "Start a discussion"}</TooltipContent>
@@ -1281,6 +1434,24 @@ export function DiscussionsPanel({
             {readOnly && <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">You can read this thread but not reply to it.</p>}
           </div>
         )}
+
+        {/* BUG-087: a linked thread that is not in the list yet waits here instead of falling back to another screen. */}
+        {screen === "thread" && !activeThread && (threadError ? (
+          <div className="m-4 rounded-lg border border-destructive/40 p-4 text-sm" role="alert">
+            <p>{threadError}</p>
+            <Button
+              variant="outline"
+              className="mt-3 min-h-11"
+              onClick={() => {
+                void loadThreads();
+                if (isCommentRail && activeCommentAnchor) void loadAnchor(activeCommentAnchor, true, false, selectedThreadId || undefined);
+                else if (selectedThreadId) void loadThread(selectedThreadId, true);
+              }}
+            >Retry</Button>
+          </div>
+        ) : (
+          <p role="status" className="px-4 py-5 text-center text-sm text-muted-foreground">Loading {activeTab === "comments" ? "comment" : "discussion"}…</p>
+        ))}
       </PopoverContent>
       <ConfirmModal
         isOpen={confirmDiscard}

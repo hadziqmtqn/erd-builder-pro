@@ -186,6 +186,69 @@ describe.skipIf(!enabled)("COL-004 project roles in an isolated PostgreSQL schem
     expect(await inTeam(() => security.resolveNewFileProjectId(fixture.db, users.editor, project.id))).toBe(project.id);
   });
 
+  it("BUG-056 offers a Project as a file target only to the roles that may add files to it", async () => {
+    const projects = await import("./service.js");
+    const offered = async (userId: string) => (await inTeam(() => projects.listSelectableProjects(userId))).find((item) => item.id === project.id)?.canAddFiles;
+    const created = (userId: string) => inTeam(() => security.resolveNewFileProjectId(fixture.db, userId, project.id)).then(() => true, () => false);
+    expect(await Promise.all(["creator", "manager", "editor", "commenter", "viewer"].map((name) => offered((users as any)[name])))).toEqual([true, true, true, true, false]);
+    for (const userId of [users.creator, users.manager, users.editor, users.commenter, users.viewer]) {
+      // The dialog list and the create request agree.
+      expect(await offered(userId)).toBe(await created(userId));
+    }
+    for (const role of ["viewer", "commenter"] as const) {
+      expect(await inTeam(() => access.setProjectAccess(project.id, users.manager, users.creator, role))).toMatchObject({ ok: true });
+      expect(await offered(users.creator)).toBe(false);
+      expect(await created(users.creator)).toBe(false);
+    }
+  });
+
+  it("COL-007 lets a Manager, and only a Manager, restrict and restore a Staff creator", async () => {
+    const manager = await inTeam(() => access.listProjectAccess(project.id, users.manager));
+    const creatorRow = manager.ok && manager.data.members.find((member) => member.name === "creator");
+    expect(creatorRow).toMatchObject({ role: "owner", isCreator: true, canChange: true });
+    const own = await inTeam(() => access.listProjectAccess(project.id, users.creator));
+    expect(own.ok && own.data.members.find((member) => member.name === "creator")).toMatchObject({ canChange: false });
+    expect(own.ok && own.data.members.find((member) => member.name === "manager")).toMatchObject({ role: "manager", canChange: false });
+    expect(await inTeam(() => access.setProjectAccess(project.id, users.creator, users.creator, "viewer"))).toMatchObject({ ok: false, status: 400 });
+
+    const otherFile = await fixture.db.note.create({ data: { projectId: project.id, userId: users.editor, uid: id(), title: "Editor note", content: "<p>x</p>" } });
+    expect(await inTeam(() => access.setProjectAccess(project.id, users.manager, users.creator, "viewer"))).toMatchObject({ ok: true });
+    expect(await inTeam(() => roles.projectRoleFor(project.id, users.creator))).toBe("viewer");
+    // The restricted creator no longer manages access or edits other members' files in the Project.
+    expect(await inTeam(() => access.listProjectAccess(project.id, users.creator))).toMatchObject({ ok: false, status: 404 });
+    expect(await inTeam(() => notes.updateNote(otherFile.uid, users.creator, { content: "<p>blocked</p>" }))).toBeNull();
+    const audit = await fixture.db.teamAuditEvent.findFirst({ where: { action: "project_access_changed", actorId: users.manager } });
+    expect(JSON.parse(audit.metadata)).toEqual({ userId: users.creator, role: "viewer", previousRole: null });
+
+    expect(await inTeam(() => access.clearProjectAccess(project.id, users.manager, users.creator))).toMatchObject({ ok: true });
+    expect(await inTeam(() => roles.projectRoleFor(project.id, users.creator))).toBe("owner");
+    expect(await inTeam(() => notes.updateNote(otherFile.uid, users.creator, { content: "<p>restored</p>" }))).toMatchObject({ success: true });
+  });
+
+  it("COL-007 limits a restricted Project creator on the files they created too, and lifts it with Editor", async () => {
+    for (const role of ["viewer", "commenter"] as const) {
+      expect(await inTeam(() => access.setProjectAccess(project.id, users.manager, users.creator, role))).toMatchObject({ ok: true });
+      expect(await inTeam(() => roles.fileAccessRole(note, users.creator))).toBe(role);
+      expect(await inTeam(() => notes.updateNote(note.uid, users.creator, { content: "<p>blocked</p>" }))).toBeNull();
+      expect(await inTeam(() => drawings.updateDrawing(drawing.uid, users.creator, { title: "blocked" }))).toBeNull();
+      expect(await inTeam(() => flowcharts.updateFlowchart(flowchart.uid, users.creator, { title: "blocked" }))).toBeNull();
+      expect(await inTeam(() => diagrams.updateDiagram(diagram.uid, users.creator, { name: "blocked" }))).toBeNull();
+      expect(await inTeam(() => saves.saveDiagram(diagram.uid, users.creator, {}))).toBeNull();
+      expect(await inTeam(() => notes.updateNoteShare(note.uid, users.creator, { isPublic: true }))).toBeNull();
+      expect(await inTeam(() => notes.softDeleteNote(note.uid, users.creator))).toBeNull();
+      await expect(inTeam(() => security.resolveNewFileProjectId(fixture.db, users.creator, project.id))).rejects.toThrow("Project not found");
+    }
+    // A Staff member who created a file in someone else's Project keeps it whatever their own role there (COL-004).
+    const commenterFile = await fixture.db.note.create({ data: { projectId: project.id, userId: users.commenter, uid: id(), title: "Mine", content: "<p>c</p>" } });
+    expect(await inTeam(() => access.setProjectAccess(project.id, users.manager, users.commenter, "viewer"))).toMatchObject({ ok: true });
+    expect(await inTeam(() => notes.updateNote(commenterFile.uid, users.commenter, { content: "<p>still mine</p>" }))).toMatchObject({ success: true });
+
+    expect(await inTeam(() => access.setProjectAccess(project.id, users.manager, users.creator, "editor"))).toMatchObject({ ok: true });
+    expect(await inTeam(() => roles.fileAccessRole(note, users.creator))).toBe("owner");
+    expect(await inTeam(() => notes.updateNote(note.uid, users.creator, { content: "<p>editor again</p>" }))).toMatchObject({ success: true });
+    expect(await inTeam(() => notes.softDeleteNote(note.uid, users.creator))).toMatchObject({ success: true });
+  });
+
   it("manages grants end to end: list, change, audit, remove, and cascade with the Project", async () => {
     const list = await inTeam(() => access.listProjectAccess(project.id, users.manager));
     expect(list.ok && Object.fromEntries(list.data.members.map((member) => [member.name, member.role]))).toEqual({
@@ -208,7 +271,6 @@ describe.skipIf(!enabled)("COL-004 project roles in an isolated PostgreSQL schem
     expect(await inTeam(() => access.listProjectAccess(otherProject.id, users.creator))).toMatchObject({ ok: false, status: 404 });
     expect(await inTeam(() => access.setProjectAccess(project.id, users.creator, users.outsider, "editor"))).toMatchObject({ ok: false, status: 404 });
     expect(await inTeam(() => access.setProjectAccess(project.id, users.creator, users.gone, "editor"))).toMatchObject({ ok: false, status: 404 });
-    expect(await inTeam(() => access.setProjectAccess(project.id, users.manager, users.creator, "viewer"))).toMatchObject({ ok: false, status: 400 });
     expect(await inTeam(() => access.setProjectAccess(project.id, users.creator, users.manager, "viewer"))).toMatchObject({ ok: false, status: 400 });
 
     await fixture.db.note.deleteMany({ where: { projectId: project.id } });

@@ -1,24 +1,4 @@
-import { Edge, Node, MarkerType } from '@xyflow/react';
-import { FlowchartNodeData } from '../FlowchartNode';
 import { DEFAULT_FLOWCHART_COLOR } from './flowchartColors';
-
-export const initialNodes: Node<FlowchartNodeData>[] = [
-  { id: '1', type: 'custom', data: { label: 'Start', shape: 'oval', color: DEFAULT_FLOWCHART_COLOR, section: 'Quick Start', groupId: 'grp_quickstart' }, position: { x: 271, y: 50 } },
-  { id: '2', type: 'custom', data: { label: 'Initialize App', shape: 'rectangle', color: DEFAULT_FLOWCHART_COLOR }, position: { x: 275, y: 200 } },
-  { id: '3', type: 'custom', data: { label: 'Database Connected?', shape: 'diamond', color: DEFAULT_FLOWCHART_COLOR }, position: { x: 244, y: 350 } },
-  { id: '4', type: 'custom', data: { label: 'Fetch Data', shape: 'parallelogram', color: DEFAULT_FLOWCHART_COLOR }, position: { x: 65, y: 550 } },
-  { id: '5', type: 'custom', data: { label: 'Show Error', shape: 'rectangle', color: DEFAULT_FLOWCHART_COLOR }, position: { x: 480, y: 550 } },
-  { id: '6', type: 'custom', data: { label: 'End', shape: 'oval', color: DEFAULT_FLOWCHART_COLOR }, position: { x: 280, y: 750 } },
-];
-
-export const initialEdges: Edge[] = [
-  { id: 'e1-2', source: '1', target: '2', sourceHandle: 'bottom', targetHandle: 'top', type: 'smoothstep', animated: false, markerEnd: { type: MarkerType.ArrowClosed, color: '#b1b1b7' }, style: { stroke: '#b1b1b7' } },
-  { id: 'e2-3', source: '2', target: '3', sourceHandle: 'bottom', targetHandle: 'top', type: 'smoothstep', markerEnd: { type: MarkerType.ArrowClosed, color: '#b1b1b7' }, style: { stroke: '#b1b1b7' } },
-  { id: 'e3-4', source: '3', target: '4', sourceHandle: 'left', targetHandle: 'top', type: 'smoothstep', label: 'Yes', labelBgStyle: { fill: 'var(--popover)' }, labelStyle: { fill: 'var(--popover-foreground)' }, markerEnd: { type: MarkerType.ArrowClosed, color: '#b1b1b7' }, style: { stroke: '#b1b1b7' } },
-  { id: 'e3-5', source: '3', target: '5', sourceHandle: 'right', targetHandle: 'top', type: 'smoothstep', label: 'No', labelBgStyle: { fill: 'var(--popover)' }, labelStyle: { fill: 'var(--popover-foreground)' }, markerEnd: { type: MarkerType.ArrowClosed, color: '#b1b1b7' }, style: { stroke: '#b1b1b7' } },
-  { id: 'e4-6', source: '4', target: '6', sourceHandle: 'bottom', targetHandle: 'left', type: 'smoothstep', animated: false, markerEnd: { type: MarkerType.ArrowClosed, color: '#b1b1b7' }, style: { stroke: '#b1b1b7' } },
-  { id: 'e5-6', source: '5', target: '6', sourceHandle: 'bottom', targetHandle: 'right', type: 'smoothstep', animated: false, markerEnd: { type: MarkerType.ArrowClosed, color: '#b1b1b7' }, style: { stroke: '#b1b1b7' } },
-];
 
 export const COLOR_PALETTE = [
   DEFAULT_FLOWCHART_COLOR, '#6366f1', '#8b5cf6', '#ef4444', '#eab308',

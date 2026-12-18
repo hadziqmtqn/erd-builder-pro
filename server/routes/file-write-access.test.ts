@@ -47,7 +47,7 @@ describe.each(updaters)("$name update authorization (COL-004)", ({ model, update
     await inTeam(() => update("member", {}));
     const where = JSON.stringify(model.findFirst.mock.calls[0][0].where);
     expect(where).toContain('{"userId":"member"}');
-    expect(where).toContain('{"project":{"userId":"member"}}');
+    expect(where).toContain('{"project":{"userId":"member","accessGrants":{"none":{"userId":"member"}}}}');
     expect(where).toContain('"role":"manager"');
     expect(where).toContain('"accessGrants":{"some":{"userId":"member","role":"editor"}}');
     expect(where).toContain('"project":{"teamId":"team-1"}');
@@ -74,6 +74,24 @@ describe.each(updaters)("$name update authorization (COL-004)", ({ model, update
     expect(model.updateMany).not.toHaveBeenCalled();
 
     expect(await inTeam(() => update("creator", { projectId: 9 }))).not.toBeNull();
+  });
+});
+
+describe.each(updaters.slice(0, 2))("$name move to another Project (BUG-096)", ({ model }) => {
+  const move = (projectId: number | null) => model === mocks.drawing
+    ? updateDrawing("file-1", "creator", { projectId }) : updateFlowchart("file-1", "creator", { projectId });
+
+  it("keeps the version, so an editor who has the file open can still save", async () => {
+    expect(await inTeam(() => move(9))).not.toBeNull();
+    expect(model.updateMany.mock.calls[0][0].data).toMatchObject({ projectId: 9 });
+    expect(model.updateMany.mock.calls[0][0].data).not.toHaveProperty("version");
+  });
+
+  it("still bumps the version for a content save that also sends the Project", async () => {
+    await inTeam(() => model === mocks.drawing
+      ? updateDrawing("file-1", "creator", { title: "New", drawingData: "{}", projectId: 7, expectedVersion: 3 })
+      : updateFlowchart("file-1", "creator", { title: "New", fcData: "{}", projectId: 7, expectedVersion: 3 }));
+    expect(model.updateMany.mock.calls[0][0].data).toMatchObject({ version: 4 });
   });
 });
 

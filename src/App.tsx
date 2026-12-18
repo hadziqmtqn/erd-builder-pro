@@ -1,4 +1,5 @@
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { AccountMatchDialog } from './components/AccountMatchDialog';
 import { lazy, Suspense, useRef, useEffect, useState, type ReactNode } from 'react';
 
 // Components
@@ -24,11 +25,16 @@ import { NotFoundRoute } from './routes/NotFoundRoute';
 import { DashboardRoute } from './routes/DashboardRoute';
 import { OAuthConsent } from './components/OAuthConsent';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
-import { CloudFeatureRoute, CloudTableRoute } from './components/CloudFeatureRoute';
+import { CloudFeatureRoute } from './components/CloudFeatureRoute';
+import { LegacyTableRedirect, ProjectFilesRoute } from './routes/ProjectFilesRoute';
+import { loadDbmlCore } from './lib/dbml-core';
 
 const NoteEditorRoute = lazy(() => import('./routes/NoteEditorRoute').then(module => ({ default: module.NoteEditorRoute })));
+// The ERD canvas draws saved tables without the 15 MB DBML parser, so the route does not wait for it: ERDView
+// loads it once the canvas is drawn (BUG-053), and DBML features and saves load it themselves (BUG-032).
 const DiagramEditorRoute = lazy(() => import('./routes/DiagramEditorRoute').then(module => ({ default: module.DiagramEditorRoute })));
-const DbClientEditorRoute = lazy(() => import('./routes/DbClientEditorRoute').then(module => ({ default: module.DbClientEditorRoute })));
+// The DB Client editor parses DBML synchronously, so its chunk waits for the lazily loaded parser (BUG-032).
+const DbClientEditorRoute = lazy(() => Promise.all([import('./routes/DbClientEditorRoute'), loadDbmlCore()]).then(([module]) => ({ default: module.DbClientEditorRoute })));
 const DrawingEditorRoute = lazy(() => import('./routes/DrawingEditorRoute').then(module => ({ default: module.DrawingEditorRoute })));
 const FlowchartEditorRoute = lazy(() => import('./routes/FlowchartEditorRoute').then(module => ({ default: module.FlowchartEditorRoute })));
 const TeamManagementRoute = lazy(() => import('./routes/TeamManagementRoute').then(module => ({ default: module.TeamManagementRoute })));
@@ -36,6 +42,7 @@ const TeamInventoryRoute = lazy(() => import('./routes/TeamInventoryRoute').then
 const LibraryRoute = lazy(() => import('./routes/LibraryRoute').then(module => ({ default: module.LibraryRoute })));
 const UserManagementRoute = lazy(() => import('./routes/UserManagementRoute').then(module => ({ default: module.UserManagementRoute })));
 const AdminRoute = lazy(() => import('./routes/AdminRoute').then(module => ({ default: module.AdminRoute })));
+const McpApprovalRoute = lazy(() => import('./routes/McpApprovalRoute').then(module => ({ default: module.McpApprovalRoute })));
 
 function lazyRoute(element: ReactNode) {
   return <Suspense fallback={<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">Opening file…</div>}>{element}</Suspense>;
@@ -154,7 +161,8 @@ function AppContent() {
       <Routes>
         <Route element={<AppLayout />}>
           {/* Table views */}
-          <Route path="table/:feature" element={<CloudTableRoute />} />
+          <Route path="projects/:projectKey" element={<ProjectFilesRoute />} />
+          <Route path="table/:feature" element={<LegacyTableRedirect />} />
 
           {/* Document editors */}
           <Route path="notes/:id" element={<CloudFeatureRoute capability="notes">{lazyRoute(<NoteEditorRoute />)}</CloudFeatureRoute>} />
@@ -169,6 +177,7 @@ function AppContent() {
           <Route path="teams/:id" element={lazyRoute(<TeamManagementRoute />)} />
           <Route path="team-workspaces" element={lazyRoute(<TeamInventoryRoute />)} />
           <Route path="users" element={lazyRoute(<UserManagementRoute />)} />
+          <Route path="mcp/approvals/:id" element={lazyRoute(<McpApprovalRoute />)} />
 
           {/* Default: Dashboard */}
           <Route index element={<DashboardRoute />} />
@@ -179,6 +188,7 @@ function AppContent() {
       </Routes>
       <SettingsModal />
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
+      <AccountMatchDialog user={isGuest ? null : user} />
     </WorkspaceProvider>
   );
 }

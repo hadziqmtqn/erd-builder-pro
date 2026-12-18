@@ -28,11 +28,27 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The app reports the version in the bumped files, so a tag without the bump makes the updater offer it forever.
+      - name: Check that the tag matches package.json
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match version ${VERSION} in package.json. Bump the version before tagging."
+            exit 1
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
+
+      # npm ci compiles better-sqlite3 13 from source; npm 10's node-gyp 11 does not
+      # recognise Visual Studio 2026 on windows-latest. npm 11 bundles node-gyp 12.
+      - name: Install npm 11
+        run: npm install --global npm@11.20.0
 
       - name: Install npm dependencies
         run: npm ci
@@ -61,7 +77,8 @@ jobs:
       - name: Build Tauri app (Linux/Windows)
         if: matrix.platform != 'macos'
         shell: bash
-        run: npx tauri build
+        # Linux ships AppImage and deb only; Tauri 2.12 rejects "-rc.N" versions for rpm.
+        run: npx tauri build ${{ matrix.platform == 'linux' && '--bundles appimage,deb' || '' }}
         env:
           NODE_OPTIONS: '--max-old-space-size=4096'
           CARGO_NET_RETRY: '5'
@@ -99,6 +116,11 @@ jobs:
           NODE_OPTIONS: '--max-old-space-size=4096'
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Verify app signature (ARM64)
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: bash src-tauri/scripts/verify-macos-signature.sh "src-tauri/target/release/bundle/macos/ERD Builder Pro.app"
 
       - name: Create .app.tar.gz (ARM64)
         if: matrix.platform == 'macos'
@@ -163,6 +185,11 @@ jobs:
           npm_config_arch: x64
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Verify app signature (x86_64)
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: bash src-tauri/scripts/verify-macos-signature.sh "src-tauri/target/x86_64-apple-darwin/release/bundle/macos/ERD Builder Pro.app"
 
       - name: Create .app.tar.gz (x86_64)
         if: matrix.platform == 'macos'
@@ -314,7 +341,9 @@ jobs:
 
           ### Desktop app signing
 
-          Windows installers are not Authenticode-signed. The macOS app is not signed with an Apple Developer ID or notarized. We distribute these desktop builds through GitHub Releases, not the Microsoft Store or Apple App Store. SmartScreen or Gatekeeper may show a warning or prevent launch.
+          Windows installers are not Authenticode-signed. The macOS app is ad-hoc signed, but not signed with an Apple Developer ID or notarized. We distribute these desktop builds through GitHub Releases, not the Microsoft Store or Apple App Store. SmartScreen or Gatekeeper may show a warning or prevent launch.
+
+          On macOS, the first launch shows "Apple could not verify…". Close the dialog, open System Settings → Privacy & Security, and click **Open Anyway** next to ERD Builder Pro.
           NOTICE
 
           echo "Generated release notes:"

@@ -29,9 +29,10 @@ const prisma = new PrismaClient({ adapter });
 async function main() {
   console.log(`Seeding ${dbType} database...`);
 
-  // SQLite Desktop uses its local bootstrap account. PostgreSQL Self-host
-  // creates the first admin through the one-time setup screen instead.
-  if (isSqliteUrl(rawUrl)) {
+  // SQLite Desktop uses its local bootstrap account. Self-host (PostgreSQL, or
+  // SQLite in the Docker image) creates the first admin through the one-time
+  // setup screen instead.
+  if (isSqliteUrl(rawUrl) && process.env.ERD_INSTALL_MODE !== 'docker') {
     const adminEmail = 'admin@local.dev';
     const adminPassword = 'admin123';
     const admin = await prisma.user.upsert({
@@ -54,6 +55,7 @@ async function main() {
     { name: 'OpenAI', code: 'openai', baseUrl: 'https://api.openai.com/v1' },
     { name: 'Google Gemini', code: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta' },
     { name: 'OpenAI Compatible', code: 'openai_compatible', baseUrl: 'https://ai.paas.id' },
+    { name: 'Anthropic (Claude)', code: 'anthropic', baseUrl: 'https://api.anthropic.com/v1' },
   ];
 
   for (const p of providerDefs) {
@@ -68,7 +70,7 @@ async function main() {
       },
     });
   }
-  console.log('  ✓ AI Providers: OpenAI, Gemini, OpenAI Compatible');
+  console.log('  ✓ AI Providers: OpenAI, Gemini, OpenAI Compatible, Anthropic');
 
   // ── AI Models (idempotent — only seed if provider has no models) ──
   // Uses findFirst instead of deleteMany+createMany to avoid wiping
@@ -76,6 +78,7 @@ async function main() {
   const openai = await prisma.aiProvider.findUnique({ where: { code: 'openai' } });
   const gemini = await prisma.aiProvider.findUnique({ where: { code: 'gemini' } });
   const openaiCompat = await prisma.aiProvider.findUnique({ where: { code: 'openai_compatible' } });
+  const anthropic = await prisma.aiProvider.findUnique({ where: { code: 'anthropic' } });
 
   if (openai) {
     const existing = await prisma.aiModel.findFirst({ where: { providerId: openai.id } });
@@ -119,6 +122,21 @@ async function main() {
       console.log('  ✓ OpenAI Compatible models: DeepSeek V4 Flash');
     } else {
       console.log('  - OpenAI Compatible models already exist, skipping');
+    }
+  }
+
+  if (anthropic) {
+    const existing = await prisma.aiModel.findFirst({ where: { providerId: anthropic.id } });
+    if (!existing) {
+      await prisma.aiModel.createMany({
+        data: [
+          { providerId: anthropic.id, modelIdentifier: 'claude-haiku-5-5', displayName: 'Claude Haiku 5.5', contextWindow: 200000, isActive: true },
+          { providerId: anthropic.id, modelIdentifier: 'claude-sonnet-5-5', displayName: 'Claude Sonnet 5.5', contextWindow: 200000, isActive: true },
+        ],
+      });
+      console.log('  ✓ Anthropic models: Claude Haiku 5.5, Claude Sonnet 5.5');
+    } else {
+      console.log('  - Anthropic models already exist, skipping');
     }
   }
 

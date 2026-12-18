@@ -19,7 +19,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useEntityNodeContext } from '@/contexts/EntityNodeContext';
-import { useAIAction } from '@/contexts/AIActionContext';
+import { useEditERDTable } from '@/contexts/ERDPanelContext';
 import { CommentMarker, OPEN_COMMENT_EVENT, useERDComments } from './ERDComments';
 
 import {
@@ -46,7 +46,11 @@ interface ColumnRowProps {
   onDoubleClick?: (event: React.MouseEvent) => void;
 }
 
-const handleBaseClass = '!w-2 !h-2 !border-none cursor-crosshair opacity-0 transition-opacity duration-150 group-hover:!opacity-100 group-focus-within:!opacity-100';
+// ERD-007.3: connection points show faintly on the whole table under the cursor (or selected) so they can be found,
+// and fully on the hovered row; they are big enough to grab.
+const handleBaseClass = '!w-3 !h-3 !border-2 !border-background cursor-crosshair opacity-0 transition-opacity duration-150 group-hover/table:!opacity-50 in-[.selected]:!opacity-50 group-hover:!opacity-100 group-focus-within:!opacity-100';
+
+const HANDLE_HINT = 'Drag to a column of another table to link them';
 
 const EntityColumnRow = memo(({ col, borderColor, typeColor, hideHandles, onDoubleClick }: ColumnRowProps) => {
   const isFk = col._is_fk;
@@ -74,18 +78,18 @@ const EntityColumnRow = memo(({ col, borderColor, typeColor, hideHandles, onDoub
     >
       {hideHandles ? <>
         {col._is_ref && <>
-          <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} style={leftStyle} />
-          <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} style={rightStyle} />
+          <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
+          <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
         </>}
         {col._is_fk && <>
-          <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} style={leftStyle} />
-          <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} style={rightStyle} />
+          <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
+          <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
         </>}
       </> : <>
-        <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} style={leftStyle} />
-        <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} style={leftStyle} />
-        <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} style={rightStyle} />
-        <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} style={rightStyle} />
+        <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
+        <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
+        <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
+        <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
       </>}
 
       <div className="flex items-center gap-2">
@@ -125,7 +129,7 @@ const EntityColumnRow = memo(({ col, borderColor, typeColor, hideHandles, onDoub
 const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
   const comments = useERDComments();
   const { isReadOnly: isViewOnly, duplicateEntity, sourceType, setSelectedNodeId } = useEntityNodeContext();
-  const { setRightPanelMode } = useAIAction();
+  const editTable = useEditERDTable();
   const isNotesCompanion = Boolean((data as any)._notesCompanion);
   const isProductionDb = !isNotesCompanion && (sourceType === 'production_db' || !!(data as any).isReadOnly);
   const isReadOnly = isViewOnly || !!data.isDiffMode || isProductionDb;
@@ -152,8 +156,12 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
       return;
     }
     setSelectedNodeId(id);
-    setRightPanelMode('properties');
-  }, [isReadOnly, isNotesCompanion, id, setSelectedNodeId, setRightPanelMode]);
+    editTable?.(id);
+  }, [isReadOnly, isNotesCompanion, id, setSelectedNodeId, editTable]);
+
+  // ERD-007.3: a single click on a table opens its editor (owner's call A, 11 December 2026). The Notes companion
+  // pane keeps double-click, so its hint stays.
+  const editHint = isReadOnly ? undefined : isNotesCompanion ? "Double-click to edit table" : "Click to edit table";
 
   const handleDeleteClick = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -212,7 +220,7 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
   }, [data.color, diffState]);
 
   const containerClasses = useMemo(() => cn(
-    "bg-card text-foreground rounded-lg border-2 min-w-[220px] erd-node-container",
+    "group/table bg-card text-foreground rounded-lg border-2 min-w-[220px] erd-node-container",
     selected && "ring-2 ring-primary/50",
     diffState === 'new' && "shadow-[0_0_20px_rgba(16,185,129,0.35)] border-emerald-500/50",
     diffState === 'deleted' && "opacity-40 shadow-[0_0_15px_rgba(239,68,68,0.25)] border-red-500/50",
@@ -238,12 +246,12 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
           className="px-3 py-2 flex items-center justify-between border-b-2 cursor-pointer group/header"
           style={{ backgroundColor: headerBg, borderColor: borderColor }}
           onDoubleClick={isReadOnly ? undefined : handleEdit}
-          title={isReadOnly ? undefined : "Double-click to edit table"}
+          title={editHint}
         >
           <div className="flex items-center gap-2">
             <Database className="w-4 h-4 transition-transform group-hover/header:rotate-12" style={{ color: borderColor }} />
             <span className={cn(
-              "font-bold text-sm tracking-wide uppercase",
+              "font-bold text-sm",
               diffState === 'deleted' && "line-through text-red-400"
             )}>
               {data.name}
@@ -312,7 +320,7 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
         <div
           className={cn("flex flex-col", !isReadOnly && "cursor-pointer")}
           onDoubleClick={isReadOnly ? undefined : handleEdit}
-          title={isReadOnly ? undefined : "Double-click to edit table"}
+          title={editHint}
         >
           {sortedColumns.map((col: any) => (
             <EntityColumnRow

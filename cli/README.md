@@ -6,7 +6,7 @@
 npx erdbpro
 ```
 
-No config. No setup. No Docker required. Just Node.js 18+.
+No config. No setup. No Docker required. Just Node.js 22+.
 
 ---
 
@@ -28,11 +28,11 @@ Data stored in `~/.erdbpro/` (SQLite). Zero config, always ready.
 
 ## Interactive Menu
 
-After starting, you'll see an interactive menu you can navigate with arrow keys:
+After starting, you'll see an interactive menu you can navigate with arrow keys (`X.Y.Z` is the installed version):
 
 ```
 ========================================
-  ERD Builder Pro (v2.5.2)
+  ERD Builder Pro (vX.Y.Z)
   🚀 Server: http://localhost:3101
 ========================================
 
@@ -169,7 +169,7 @@ All features identical to the desktop app:
 
 ## Requirements
 
-- **Node.js 18+** (22 LTS recommended)
+- **Node.js 22+** (22 LTS or newer)
 - macOS, Linux, or Windows
 
 ---

@@ -5,6 +5,7 @@ import { DOMParser as ProseMirrorDOMParser } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import { useAIAction } from '@/contexts/AIActionContext';
 import { apiFetch } from '@/lib/api';
+import { blankClickFocusPoint, isBlankAreaClick } from '@/lib/notes/blank-click-focus';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import ImageResize from 'tiptap-extension-resize-image';
@@ -52,6 +53,7 @@ import { FileMentionMenu, FileMentionMenuRef, FileMentionOption } from './editor
 import { useNavigate } from 'react-router-dom';
 import { localPersistence } from '@/lib/localPersistence';
 import { applyToErdContent } from '@/components/ai/actions/erdActions';
+import { loadDbmlCore } from '@/lib/dbml-core';
 import { previewFlowchartContent } from '@/components/ai/actions/flowchartActions';
 import { edgeToRelationship } from '@/lib/diagram-payload';
 import { NestedTaskList } from '../lib/tiptap/nested-task-list';
@@ -522,6 +524,11 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     },
   });
 
+  // useEditor keeps the `editable` it was created with, and the role can change while the note is open (BUG-061).
+  useEffect(() => {
+    if (editor && !editor.isDestroyed && editor.isEditable === isReadOnly) editor.setEditable(!isReadOnly, false);
+  }, [editor, isReadOnly]);
+
   const insertGeneratedCompanion = React.useCallback((type: 'erd' | 'flowchart', file: any) => {
     if (!editor) return;
     const at = conversionPosition === undefined
@@ -539,6 +546,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
 
   const persistGeneratedErd = React.useCallback(async (file: any, schema: string) => {
     try {
+      await loadDbmlCore();
       const result = applyToErdContent([], [], 'erd-generate-sql', schema);
       if (!result) throw new Error('Invalid DBML or SQL schema');
       const entities = result.nodes.map(node => ({ ...node.data, x: node.position.x, y: node.position.y }));
@@ -806,6 +814,22 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     }
   };
 
+  // BUG-110: the editor is only as tall as its text, so a click on the empty page around or below it put the cursor
+  // nowhere. Such a click now focuses the editor at the nearest point, or at the end of the note below the text.
+  const focusFromBlankArea = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!editor || isReadOnly || event.button !== 0 || event.defaultPrevented) return;
+    const container = event.currentTarget;
+    // A click on the container's own scrollbar keeps scrolling.
+    if (event.clientX >= container.getBoundingClientRect().left + container.clientLeft + container.clientWidth) return;
+    const dom = editor.view.dom;
+    if (!isBlankAreaClick(event.target, dom)) return;
+    event.preventDefault();
+    const point = blankClickFocusPoint(dom.getBoundingClientRect(), event.clientX, event.clientY);
+    if (typeof point === 'string') { editor.commands.focus(point); return; }
+    const hit = editor.view.posAtCoords(point);
+    editor.commands.focus(hit ? hit.pos : 'end');
+  };
+
   const scrollToHeading = (pos: number) => {
     if (editor) {
       editor.commands.focus(pos);
@@ -834,6 +858,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
       <DocumentOutline headings={headings} scrollToHeading={scrollToHeading} />
       <div
         ref={(element) => { scrollContainerRef.current = element; setScrollElement(element); }}
+        onMouseDown={focusFromBlankArea}
         className={`flex-1 overflow-y-auto overflow-x-visible custom-scrollbar bg-background relative ${compactLayout ? 'px-2 sm:px-3' : 'px-4 sm:px-6 md:px-12'}`}
       >
         {commentsOn && editor && commentFile && onRequestComment && (

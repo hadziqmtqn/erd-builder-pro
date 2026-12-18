@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => {
     scope: { mode: "team", teamId: "team-1" } as { mode: string; teamId: string | null },
     role: "owner" as string | null,
     tx,
+    publish: vi.fn(),
+    notify: vi.fn(),
     prisma: {
       project: { findFirst: vi.fn() },
       teamMember: { findMany: vi.fn(), findFirst: vi.fn() },
@@ -20,6 +22,8 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("../../lib/prisma.js", () => ({ prisma: mocks.prisma }));
 vi.mock("../../lib/team-scope.js", () => ({ currentTeamScope: () => mocks.scope }));
+vi.mock("../../lib/file-live-sync.js", () => ({ publishProjectAccessChange: mocks.publish }));
+vi.mock("../../lib/project-notifications.js", () => ({ notifyProjectAccess: mocks.notify }));
 vi.mock("../../lib/project-access.js", async (importActual) => ({
   ...(await importActual<typeof import("../../lib/project-access.js")>()),
   projectRoleFor: async () => mocks.role,
@@ -34,6 +38,8 @@ beforeEach(() => {
   mocks.prisma.project.findFirst.mockResolvedValue({ id: 7, userId: "creator" });
   mocks.prisma.$transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback(mocks.tx));
   mocks.tx.projectAccessGrant.findUnique.mockResolvedValue(null);
+  mocks.tx.teamAuditEvent.create.mockResolvedValue({ id: "audit-1" });
+  mocks.notify.mockResolvedValue([]);
 });
 
 describe("Project access management (COL-004)", () => {
@@ -52,11 +58,11 @@ describe("Project access management (COL-004)", () => {
       ok: true,
       data: {
         members: [
-          { userId: "creator", name: "Creator", email: "c@example.test", teamRole: "staff", role: "owner", canChange: false },
-          { userId: "boss", name: "Boss", email: "b@example.test", teamRole: "manager", role: "manager", canChange: false },
-          { userId: "ed", name: "Ed", email: "e@example.test", teamRole: "staff", role: "editor", canChange: true },
-          { userId: "vi", name: "Vi", email: "v@example.test", teamRole: "staff", role: "viewer", canChange: true },
-          { userId: "new", name: "New", email: "n@example.test", teamRole: "staff", role: "commenter", canChange: true },
+          { userId: "creator", name: "Creator", email: "c@example.test", teamRole: "staff", role: "owner", isCreator: true, canChange: false },
+          { userId: "boss", name: "Boss", email: "b@example.test", teamRole: "manager", role: "manager", isCreator: false, canChange: false },
+          { userId: "ed", name: "Ed", email: "e@example.test", teamRole: "staff", role: "editor", isCreator: false, canChange: true },
+          { userId: "vi", name: "Vi", email: "v@example.test", teamRole: "staff", role: "viewer", isCreator: false, canChange: true },
+          { userId: "new", name: "New", email: "n@example.test", teamRole: "staff", role: "commenter", isCreator: false, canChange: true },
         ],
       },
     });
@@ -123,6 +129,44 @@ describe("Project access management (COL-004)", () => {
     expect(await clearProjectAccess(7, "creator", "ed")).toEqual({ ok: true, data: { userId: "ed" } });
     expect(mocks.tx.projectAccessGrant.delete).not.toHaveBeenCalled();
     expect(mocks.tx.teamAuditEvent.create).not.toHaveBeenCalled();
+  });
+
+  it("notifies only a real change, with the audit event and both roles (NOT-001.8)", async () => {
+    mocks.prisma.teamMember.findFirst.mockResolvedValue({ role: "staff" });
+    const change = { projectId: 7, teamId: "team-1", actorId: "creator", targetId: "ed", ownerId: "creator", auditId: "audit-1" };
+
+    await setProjectAccess(7, "creator", "ed", "editor");
+    expect(mocks.notify).toHaveBeenLastCalledWith({ ...change, role: "editor", previousRole: null });
+
+    mocks.tx.projectAccessGrant.findUnique.mockResolvedValue({ role: "editor" });
+    await setProjectAccess(7, "creator", "ed", "editor");
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+
+    await clearProjectAccess(7, "creator", "ed");
+    expect(mocks.notify).toHaveBeenLastCalledWith({ ...change, role: null, previousRole: "editor" });
+    mocks.tx.projectAccessGrant.findUnique.mockResolvedValue(null);
+    await clearProjectAccess(7, "creator", "ed");
+    expect(mocks.notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the member's open files only when their stored role changed (BUG-061)", async () => {
+    mocks.prisma.teamMember.findFirst.mockResolvedValue({ role: "staff" });
+    mocks.tx.projectAccessGrant.findUnique.mockResolvedValue({ role: "editor" });
+    await setProjectAccess(7, "creator", "ed", "editor");
+    expect(mocks.publish).not.toHaveBeenCalled();
+    await setProjectAccess(7, "creator", "ed", "viewer");
+    expect(mocks.publish).toHaveBeenCalledWith(7, "ed");
+
+    mocks.publish.mockClear();
+    await clearProjectAccess(7, "creator", "ed");
+    expect(mocks.publish).toHaveBeenCalledWith(7, "ed");
+
+    mocks.publish.mockClear();
+    mocks.tx.projectAccessGrant.findUnique.mockResolvedValue(null);
+    await clearProjectAccess(7, "creator", "ed");
+    mocks.prisma.teamMember.findFirst.mockResolvedValue({ role: "manager" });
+    await setProjectAccess(7, "creator", "boss", "viewer");
+    expect(mocks.publish).not.toHaveBeenCalled();
   });
 
   it("accepts only the three grantable roles", () => {

@@ -27,9 +27,28 @@
   <a href="https://hub.docker.com/r/bekenweb/erd-builder-pro">Docker image</a>
 </p>
 
-<div align="center">
-  <img width="1100" alt="ERD Builder Pro workspace" src="public/img/erd-intro.gif" />
-</div>
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img alt="ERD canvas with tables and relationships" src="public/img/intro/erd-canvas.png" />
+      <p><strong>ERD canvas</strong><br />Model tables and relationships on the canvas or in DBML.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img alt="An ERD and a note open side by side" src="public/img/intro/split-view.png" />
+      <p><strong>Split view</strong><br />Keep a diagram and its notes open side by side.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img alt="A flow sketched on the drawing canvas" src="public/img/intro/drawing.png" />
+      <p><strong>Drawings</strong><br />Sketch flows and ideas next to your schema.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img alt="DB Client showing the rows of a connected database table" src="public/img/intro/db-client.png" />
+      <p><strong>DB Client (Desktop and CLI)</strong><br />Browse tables, data, and queries of a connected database.</p>
+    </td>
+  </tr>
+</table>
 
 ERD Builder Pro combines an ERD canvas and DBML editor with flowcharts, notes, and drawings. Desktop and CLI builds also include DB Client for working with existing PostgreSQL, MySQL, and SQLite databases.
 
@@ -73,6 +92,10 @@ docker run -d \
   bekenweb/erd-builder-pro:latest
 ```
 
+On first start, open the app and create the administrator account, then sign in with that email and password. SQLite and PostgreSQL work the same way here. Until the account exists, anyone who can reach the port can create it, so create it before you share the address. A container upgraded from an earlier image shows this screen once if its database has only the built-in local account; the administrator you create keeps that account's documents.
+
+To use an AI provider on a private network address, such as a local model server, set `AI_ALLOW_PRIVATE_BASE_URL=true`.
+
 Keep the `erd-data` volume and `.env` backed up. Removing the volume deletes the SQLite database. PostgreSQL and Supabase deployments need additional environment settings; see [`.env.example`](./.env.example).
 
 ## MCP support (experimental)
@@ -99,7 +122,13 @@ npm run lint
 
 ## License
 
-This repository uses the [PolyForm Noncommercial License 1.0.0](./LICENSE). It does not grant commercial-use rights, including internal use by for-profit organizations. Contact the licensor for separate permission before commercial use.
+This repository uses the [Elastic License 2.0](./LICENSE.md) (ELv2). The licensor is PT Bekenweb Karya Digital.
+
+- You may use, deploy, and modify ERD Builder Pro for yourself or inside your organization, including for-profit organizations.
+- You may not provide it to third parties as a hosted or managed service, circumvent or remove the license key functionality, or remove licensing notices.
+- Teams on Self-host require a Self-host Commercial license key; the license key, not this file, sets Team and member capacity.
+
+Releases published before this change remain under the PolyForm Noncommercial License 1.0.0.
 
 ## Sponsors
 

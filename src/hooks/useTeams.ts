@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ACTIVE_TEAM_KEY, apiFetch, getApiBaseUrl } from "../lib/api";
+import { ACTIVE_TEAM_KEY, apiFetch } from "../lib/api";
+import { openLiveSocket } from "../lib/live-socket";
 
 export type TeamLicense = {
   valid: boolean;
@@ -34,9 +35,24 @@ export type TeamSummary = {
   }>;
 };
 
+/** A Cloud Team the member still belongs to while its SaaS subscription is inactive (BUG-124). */
+export type LockedTeam = {
+  id: string;
+  name: string;
+  canManage: boolean;
+  manageUrl?: string;
+};
+
+/** The locked Team that explains why the selected workspace closed, or null when it was removed for another reason. */
+export function lockedTeamNotice(selected: string | null, teams: TeamSummary[], lockedTeams: LockedTeam[]): LockedTeam | null {
+  if (!selected || teams.some((team) => String(team.id) === selected)) return null;
+  return lockedTeams.find((team) => String(team.id) === selected) ?? null;
+}
+
+// The key holds "" once the user picks Personal and is missing before any choice, so a reload keeps Personal (BUG-063).
 function readActiveTeamId(): string | null {
   try {
-    return localStorage.getItem(ACTIVE_TEAM_KEY);
+    return localStorage.getItem(ACTIVE_TEAM_KEY) || null;
   } catch {
     return null;
   }
@@ -44,8 +60,17 @@ function readActiveTeamId(): string | null {
 
 function writeActiveTeamId(teamId: string | null): void {
   try {
-    if (teamId) localStorage.setItem(ACTIVE_TEAM_KEY, teamId);
-    else localStorage.removeItem(ACTIVE_TEAM_KEY);
+    if (teamId === null) localStorage.removeItem(ACTIVE_TEAM_KEY);
+    else localStorage.setItem(ACTIVE_TEAM_KEY, teamId);
+  } catch {
+    // localStorage is optional; the current session still works in memory.
+  }
+}
+
+/** Opens the Team named by /api/me only while this browser has no workspace choice yet. */
+export function seedActiveTeamId(teamId: string | null | undefined): void {
+  try {
+    if (teamId && localStorage.getItem(ACTIVE_TEAM_KEY) === null) localStorage.setItem(ACTIVE_TEAM_KEY, teamId);
   } catch {
     // localStorage is optional; the current session still works in memory.
   }
@@ -55,10 +80,14 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
   const onUnavailableRef = useRef(onActiveTeamUnavailable);
   onUnavailableRef.current = onActiveTeamUnavailable;
   const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [lockedTeams, setLockedTeams] = useState<LockedTeam[]>([]);
+  const [lockedNotice, setLockedNotice] = useState<LockedTeam | null>(null);
   const [activeTeamId, setActiveTeamId] = useState<string | null>(readActiveTeamId);
   const [isLoading, setIsLoading] = useState(!isGuest);
   const [isAvailable, setIsAvailable] = useState(false);
   const [licenseRequired, setLicenseRequired] = useState(false);
+  // The last request never got a Team answer (offline, 5xx): no Team is known, but that is not "no access" (BUG-089).
+  const [loadFailed, setLoadFailed] = useState(false);
   const fetchVersion = useRef(0);
 
   const fetchTeams = useCallback(async (showLoading = false) => {
@@ -67,6 +96,7 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
       setIsLoading(false);
       setIsAvailable(false);
       setLicenseRequired(false);
+      setLoadFailed(false);
       return [];
     }
 
@@ -80,10 +110,14 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
           : {};
         const selected = readActiveTeamId();
         setTeams([]);
+        setLockedTeams([]);
         setActiveTeamId(null);
-        writeActiveTeamId(null);
-        if (selected) onUnavailableRef.current?.();
+        if (selected) {
+          writeActiveTeamId(null);
+          onUnavailableRef.current?.();
+        }
         setIsAvailable(false);
+        setLoadFailed(false);
         setLicenseRequired(["INSTANCE_LICENSE_REQUIRED", "LICENSE_EXPIRED_OR_INVALID"].includes(body.code || ""));
         return [];
       }
@@ -91,14 +125,19 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
 
       const body = await response.json();
       const nextTeams = Array.isArray(body.data) ? body.data : [];
+      const nextLockedTeams: LockedTeam[] = Array.isArray(body.locked) ? body.locked : [];
       if (version !== fetchVersion.current) return nextTeams;
       setTeams(nextTeams);
+      setLockedTeams(nextLockedTeams);
       setIsAvailable(true);
       setLicenseRequired(false);
+      setLoadFailed(false);
       const selected = readActiveTeamId();
       if (selected && nextTeams.some((team: TeamSummary) => String(team.id) === selected)) {
         setActiveTeamId(selected);
       } else if (selected) {
+        const notice = lockedTeamNotice(selected, nextTeams, nextLockedTeams);
+        if (notice) setLockedNotice(notice);
         setActiveTeamId(null);
         writeActiveTeamId(null);
         onUnavailableRef.current?.();
@@ -108,8 +147,10 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
       if (version !== fetchVersion.current) return [];
       console.error("Failed to fetch teams:", error);
       setTeams([]);
+      setLockedTeams([]);
       setIsAvailable(false);
       setLicenseRequired(false);
+      setLoadFailed(true);
       return [];
     } finally {
       if (showLoading && version === fetchVersion.current) setIsLoading(false);
@@ -134,6 +175,14 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
     };
   }, [fetchTeams, isGuest]);
 
+  // A failed request is retried as soon as the connection returns, not only on the next focus (BUG-089).
+  useEffect(() => {
+    if (isGuest || !loadFailed) return;
+    const retry = () => { void fetchTeams(); };
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [fetchTeams, isGuest, loadFailed]);
+
   useEffect(() => {
     const clearQuarantinedTeam = (event: Event) => {
       const detail = (event as CustomEvent<{ teamId?: string; status?: string }>).detail;
@@ -156,86 +205,22 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
 
   useEffect(() => {
     if (isGuest || !isSso || !activeTeamId) return;
-
-    let disposed = false;
-    let socket: WebSocket | null = null;
-    let reconnectTimer = 0;
-    let retries = 0;
-    let refreshOnReconnect = false;
-    const connect = () => {
-      if (disposed || document.hidden || !navigator.onLine) return;
-      const apiUrl = new URL(getApiBaseUrl() || window.location.origin, window.location.origin);
-      apiUrl.protocol = apiUrl.protocol === "https:" ? "wss:" : "ws:";
-      apiUrl.pathname = "/api/cloud/live-sync";
-      apiUrl.search = new URLSearchParams({ team_id: activeTeamId }).toString();
-      const current = new WebSocket(apiUrl.toString());
-      socket = current;
-      current.onopen = () => {
-        if (refreshOnReconnect) {
-          refreshOnReconnect = false;
-          void fetchTeams();
-          window.dispatchEvent(new CustomEvent("cloud-live-sync-reconnected", { detail: { teamId: activeTeamId } }));
-        }
-        retries = 0;
-      };
-      current.onmessage = (message) => {
-        let event: { teamId?: unknown; eventType?: unknown; revision?: unknown };
-        try { event = JSON.parse(message.data); }
-        catch { return; }
+    return openLiveSocket("/api/cloud/live-sync", { team_id: activeTeamId }, {
+      onReconnect: () => {
+        void fetchTeams();
+        window.dispatchEvent(new CustomEvent("cloud-live-sync-reconnected", { detail: { teamId: activeTeamId } }));
+      },
+      onEvent: (event) => {
         if (event.teamId !== activeTeamId || event.eventType !== "cloud.workspace.sync" || typeof event.revision !== "string" || !event.revision) return;
         void fetchTeams();
         window.dispatchEvent(new CustomEvent("cloud-workspace-sync", { detail: event }));
-      };
-      current.onclose = () => {
-        if (socket === current) socket = null;
-        if (!disposed) {
-          refreshOnReconnect = true;
-        }
-        if (!disposed && !document.hidden && navigator.onLine) {
-          reconnectTimer = window.setTimeout(() => {
-            reconnectTimer = 0;
-            connect();
-          }, Math.min(30_000, 1_000 * 2 ** Math.min(retries++, 5)));
-        }
-      };
-      current.onerror = () => current.close();
-    };
-    const reconnectWhenVisible = () => {
-      if (!document.hidden && navigator.onLine && !socket && !reconnectTimer) connect();
-    };
-    const handleOffline = () => {
-      refreshOnReconnect = true;
-      window.clearTimeout(reconnectTimer);
-      reconnectTimer = 0;
-      socket?.close(1000, "Network offline");
-    };
-    const handleOnline = () => {
-      refreshOnReconnect = true;
-      window.clearTimeout(reconnectTimer);
-      reconnectTimer = 0;
-      if (socket) {
-        socket.close(1000, "Network restored");
-        return;
-      }
-      reconnectWhenVisible();
-    };
-    document.addEventListener("visibilitychange", reconnectWhenVisible);
-    window.addEventListener("offline", handleOffline);
-    window.addEventListener("online", handleOnline);
-    connect();
-    return () => {
-      disposed = true;
-      window.clearTimeout(reconnectTimer);
-      document.removeEventListener("visibilitychange", reconnectWhenVisible);
-      window.removeEventListener("offline", handleOffline);
-      window.removeEventListener("online", handleOnline);
-      socket?.close();
-    };
+      },
+    });
   }, [activeTeamId, fetchTeams, isGuest, isSso]);
 
   const selectTeam = useCallback((teamId: string | null) => {
     setActiveTeamId(teamId);
-    writeActiveTeamId(teamId);
+    writeActiveTeamId(teamId ?? "");
   }, []);
 
   const createTeam = useCallback(async (input: { name: string }) => {
@@ -259,11 +244,15 @@ export function useTeams(isGuest = false, isSso = false, onActiveTeamUnavailable
 
   return {
     teams,
+    lockedTeams,
+    lockedNotice,
+    showLockedNotice: setLockedNotice,
     activeTeamId,
     activeTeam: teams.find((team) => team.id === activeTeamId) || null,
     isLoading,
     isAvailable,
     licenseRequired,
+    loadFailed,
     fetchTeams,
     selectTeam,
     createTeam,

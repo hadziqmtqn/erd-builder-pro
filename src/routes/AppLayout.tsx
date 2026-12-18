@@ -2,26 +2,25 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ProjectTabsContext } from '@/contexts/ProjectTabsContext';
 import { FileWorkspace } from '@/components/FileWorkspace';
-import { paneUrl } from '@/lib/file-panes';
+import { createdPaneFile, createInFilePane, paneUrl } from '@/lib/file-panes';
 import type { FileSession } from '@/components/NativeFileSession';
 import { WorkspaceContext, type WorkspaceContextValue } from '@/providers/WorkspaceContext';
 import { AIActionScope, type AIActionContextValue } from '@/contexts/AIActionContext';
-import { ERDCanvasProvider, SettledERDCanvasProvider } from '@/contexts/ERDCanvasContext';
+import { SettledERDCanvasProvider } from '@/contexts/ERDCanvasContext';
 import { FileSessionContext } from '@/contexts/FileSessionContext';
 import { cn } from '@/lib/utils';
 import { flushWorkspaceChanges } from '@/lib/workspace-save';
 import { noteAnchorText } from '@/lib/noteAnchorMerge';
 import { toast } from 'sonner';
-import type { Node, Edge } from '@xyflow/react';
-import type { Entity } from '@/types';
-import { Sparkles, Database, PanelRightClose, Pencil, Eye, RefreshCw } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 
 // Components
 import { AppSidebar } from '@/components/app-sidebar';
 import { MainHeader } from '@/components/MainHeader';
 import { useAutoCollapseSidebar } from '@/hooks/useAutoCollapseSidebar';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
+import { McpApprovalPrompt } from '@/components/mcp/McpApprovalPrompt';
+import { TrialSurveyPanel } from '@/components/TrialSurveyPanel';
+import { NotificationBell } from '@/components/NotificationBell';
 import { MoveToTrashAlert } from '@/components/modals/MoveToTrashAlert';
 import { DeleteEntityAlert } from '@/components/modals/DeleteEntityAlert';
 import { RenameDocumentDialog } from '@/components/modals/RenameDocumentDialog';
@@ -29,23 +28,22 @@ import { DuplicateDocumentDialog } from '@/components/modals/DuplicateDocumentDi
 import { ExportAllDialog } from '@/components/modals/ExportAllDialog';
 import { ImportSQLModal } from '@/components/modals/ImportSQLModal';
 import { RelationshipPropertiesModal } from '@/components/modals/RelationshipPropertiesModal';
+import { shouldOpenRelationshipModal } from '@/lib/erd-relationship-modal';
 import { ImportNoteModal } from '@/components/modals/ImportNoteModal';
 import { ExportNoteModal } from '@/components/modals/ExportNoteModal';
 import { NoteExporter } from '@/lib/exporters/note-exporter';
 import { getMarkdownFromHtml } from '@/lib/markdownUtils';
 import { buildEntityContextText } from '@/hooks/aiEntityContext';
-import { initialNodes as flowchartInitialNodes, initialEdges as flowchartInitialEdges } from '@/components/flowchart/flowchartConstants';
 import { OfflineOverlay } from '@/components/layout/OfflineOverlay';
 
 // UI
 import {
   SidebarInset,
   SidebarProvider,
-  useSidebar,
 } from '@/components/ui/sidebar';
 
 import { useWorkspace } from '@/providers/WorkspaceProvider';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, isInstalledApp } from '@/lib/api';
 import { useTeams, type TeamSummary } from '@/hooks/useTeams';
 
 /** Replace parser-generated column UUID inside handle string with canvas column UUID.
@@ -67,86 +65,31 @@ function remapHandle(handle: string | null | undefined, colIdMap: Map<string, st
 import { AIActionProvider, useAIAction } from '@/contexts/AIActionContext';
 import { RightChatSidebar } from '@/components/ai/RightChatSidebar';
 import { AIChatPanel } from '@/components/ai/AIChatPanel';
-import { DBMLEditorPanel } from '@/components/diagram/DBMLEditorPanel';
-import { ERDTableListPanel } from '@/components/diagram/ERDTableListPanel';
-import PropertiesPanel from '@/components/PropertiesPanel';
 import { VersionHistoryPanel, type HistoryEntityType } from '@/components/history/VersionHistoryPanel';
 import { RepositoryPanel } from '@/components/repository/RepositoryPanel';
 import { DiscussionsPanel, type CollaborationContext, type CollaborationFeatureType } from '@/components/diagram/DiscussionsPanel';
-import { dbmlToERD, erdToDBML } from '@/lib/dbml-converter';
-import { closeRepositoryPreview, ERD_REPOSITORY_APPLIED_EVENT } from '@/lib/repository-preview';
-import { mergeDBMLCanvas } from '@/lib/dbml-canvas-merge';
+import { closeRepositoryPreview } from '@/lib/repository-preview';
 import { isRightPanelAvailable } from '@/lib/right-panel-availability';
-import { AIChatToggle } from '@/components/ai/AIChatToggle';
-import { isFileCreator, readOnlyNotice } from '@/lib/fileOwnership';
+import { isFileCreator } from '@/lib/fileOwnership';
 import { useSettledERDCanvas } from '@/contexts/ERDCanvasContext';
 import { getAppPageTitle } from '@/lib/app-page-title';
+import { FILE_TYPES, cloudFeatureLock, openCloudPricing, setCloudPricingPortal } from '@/lib/file-types';
+import { DBConnectPanel } from '@/components/db-connect/DBConnectPanel';
 
 // ── Inner component that uses AIAction context ──
 
-function isValidDBMLSource(content: string): boolean {
-  if (!content.trim()) return false;
-  try {
-    dbmlToERD(content);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function entitySchemaKey(entity: Entity): string {
-  return JSON.stringify({
-    name: entity.name,
-    columns: entity.columns.map(column => ({
-      name: column.name,
-      type: column.type,
-      is_pk: column.is_pk,
-      is_nullable: column.is_nullable,
-      default_value: column.default_value || null,
-      is_unique: Boolean(column.is_unique),
-      comment: column.comment || '',
-      max_length: column.max_length ?? null,
-      numeric_precision: column.numeric_precision ?? null,
-      numeric_scale: column.numeric_scale ?? null,
-    })),
-    comment: entity.comment || '',
-    constraints: (entity.constraints || []).map(constraint => ({
-      kind: constraint.kind,
-      name: constraint.name || '',
-      columns: (constraint.column_ids || []).map(id => entity.columns.find(column => column.id === id)?.name || id).sort(),
-      expression: constraint.expression || '',
-    })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-    indexes: (entity.indexes || []).map(index => ({
-      name: index.name,
-      is_unique: Boolean(index.is_unique),
-      algorithm: index.algorithm || '',
-      columns: (index.column_ids || []).map(id => entity.columns.find(column => column.id === id)?.name || id).sort(),
-    })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-  });
-}
-
-function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocusedSession }: { root: WorkspaceContextValue; session: FileSession | null; mainAI: AIActionContextValue; paired: boolean; onPairChange: (paired: boolean) => void; onFocusedSession: (session: FileSession | null) => void }) {
+function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: WorkspaceContextValue; session: FileSession | null; mainAI: AIActionContextValue; onFocusedSession: (session: FileSession | null) => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [tabsTarget, setTabsTarget] = useState<HTMLDivElement | null>(null);
   const paneAIRef = useRef<((key: string) => AIActionContextValue | undefined) | null>(null);
   const getPaneAI = useCallback((key: string) => paneAIRef.current?.(key), []);
-  const [propertiesEntityId, setPropertiesEntityId] = useState<string | null>(null);
   const [searchParams] = useSearchParams();
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isExportAllOpen, setIsExportAllOpen] = useState(false);
   const [discussionTarget, setDiscussionTarget] = useState<HTMLSpanElement | null>(null);
   const [activeDbClient, setActiveDbClient] = useState<any>(null);
-  const [dbmlContent, setDbmlContent] = useState('');
-  const dbmlContentRef = useRef('');
-  const dbmlDraftDirtyRef = useRef(false);
-  const dbmlSourceKeyRef = useRef<string | null>(null);
   const { rightPanelMode, setRightPanelMode, pendingPrompt, clearPrompt, pendingAction, clearPendingAction } = useAIAction();
-
-  const setLocalDbmlContent = useCallback((content: string) => {
-    dbmlContentRef.current = content;
-    setDbmlContent(content);
-  }, []);
 
   // ─── Derive AI entity context from current route ─────
   const entityContext = useMemo(() => {
@@ -201,7 +144,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
     handleHeaderDelete, handleHeaderRename, handleHeaderSettingsSaved,
     handleHeaderExportSQL, handleHeaderExportImage,
     handleOpenImportModal, isImportModalOpen, setIsImportModalOpen,
-    handleExportMarkdown, handleCopyMarkdown, handleImportMarkdown, executeImportMarkdown,
+    handleExportMarkdown, handleCopyMarkdown, handleImportMarkdown, executeImportMarkdown, executeExportMarkdown,
     handleDuplicate,
     syncError, isSyncing, isLocalSaving, isRefreshing, hasPendingSyncs, syncDrafts,
     activeFileUid, currentActiveId, initialShareSettings,
@@ -216,13 +159,12 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
     fetchTrash,
     triggerTableRefresh,
     setTableLoadingState,
-    setIsSettingsOpen,
+    setIsSettingsOpen, setSettingsTab,
     selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId,
     selectedEntity, deleteEntity, deleteEdge,
     updateDiagram, updateNote, updateDrawing, updateFlowchart,
     moveDiagramToProject, moveNoteToProject, moveDrawingToProject, moveFlowchartToProject,
     deleteDiagram, deleteNote, deleteDrawing, deleteFlowchart,
-    handleEntityUpdate,
     handleSidebarDiagramCreate, handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate,
     isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
     isDeleteAlertOpen, setIsDeleteAlertOpen,
@@ -235,7 +177,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
     duplicateName, setDuplicateName,
     itemToDelete, 
     createDialogOpen, setCreateDialogOpen,
-    createDialogView, 
+    createDialogView, setCreateDialogView,
     editDialogNote, setEditDialogNote,
     tableDeleteDoc, setTableDeleteDoc,
     executeDuplicate, confirmPermanentDelete,
@@ -254,6 +196,8 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
   const [isGlobalSearchLoading, setIsGlobalSearchLoading] = useState(false);
   const [selectableProjects, setSelectableProjects] = useState<any[]>([]);
   const isSuperAdmin = Boolean(user?.isSuperAdmin || user?.is_super_admin);
+  const ssoPortalUrl = user?.isSso ? (user.ssoPortalUrl ?? user.sso_portal_url) : null;
+  useEffect(() => { setCloudPricingPortal(ssoPortalUrl); }, [ssoPortalUrl]);
   const clearUnavailableTeamScope = useCallback(() => {
     setGlobalSearchQuery('');
     setGlobalSearchResults([]);
@@ -264,6 +208,11 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
     void refreshTeamScope();
   }, [flushPendingSaves, refreshTeamScope, setRightPanelMode]);
   const teamState = useTeams(isGuest, Boolean(user?.isSso), clearUnavailableTeamScope);
+  const [isDbConnectOpen, setIsDbConnectOpen] = useState(false);
+  const isCloudFeatureLocked = cloudFeatureLock(user, teamState.activeTeam, teamState.activeTeamId, teamState.isAvailable);
+  const createFileTypes = FILE_TYPES
+    .filter((type) => type.value !== 'db-client' || isInstalledApp())
+    .map((type) => ({ ...type, locked: type.value !== 'db-client' && isCloudFeatureLocked(type.capability) }));
   useEffect(() => {
     if (isGuest) {
       setSelectableProjects([]);
@@ -383,97 +332,14 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
 
   const activeDiagramIsProductionDb = isActiveDiagramContext
     && (activeDiagram?.source_type ?? activeDiagram?.sourceType) === 'production_db';
-  const canDeleteActiveDocument = isFileCreator(activeDocument, user?.id, isGuest);
   // The creator, a Team Manager and a Project Editor change the content, rename and import; sharing and history restore stay with the creator, like delete (DATA-004, COL-004).
+  // A Project creator a Manager limited reads their own files as Viewer or Commenter, so those actions go too (COL-007).
   const canEditActiveDocument = !isReadOnlyFile(activeDocument);
+  const canDeleteActiveDocument = isFileCreator(activeDocument, user?.id, isGuest) && canEditActiveDocument;
   const canManageActiveDocument = canDeleteActiveDocument;
   const activeFileRole = getFileAccessRole(activeDocument);
   const documentToDelete = tableDeleteDoc ?? activeDocument;
   const deletingDbClient = (documentToDelete?.source_type ?? documentToDelete?.sourceType) === 'production_db';
-  const propertiesEntity = useMemo(() => {
-    const node = nodes.find(node => node.id === selectedNodeId)
-      ?? nodes.find(node => node.id === propertiesEntityId);
-    if (!node) return null;
-    return node.data.id === node.id ? node.data : { ...node.data, id: node.id };
-  }, [nodes, propertiesEntityId, selectedNodeId]);
-
-  // Use the URL UUID rather than activeDiagramId. The workspace can briefly
-  // switch that ID from a numeric value to a UUID while loading; using it as
-  // the key caused a later effect to read an empty key and erase DBML that had
-  // just been generated.
-  const dbmlStorageKey = entityContext?.entityType === 'diagram'
-    ? `erd-builder-dbml:${entityContext.entityUid}`
-    : null;
-
-  const activeDiagramDbmlSource = activeDiagram?.dbml_source ?? activeDiagram?.dbmlSource ?? '';
-
-  // Read the persisted DBML source from the diagram first. Fall back to the
-  // legacy browser cache once so older users keep standalone DBML constructs.
-  useEffect(() => {
-    const keyChanged = dbmlSourceKeyRef.current !== dbmlStorageKey;
-    if (keyChanged) {
-      dbmlSourceKeyRef.current = dbmlStorageKey;
-      dbmlDraftDirtyRef.current = false;
-    }
-
-    if (!dbmlStorageKey) {
-      setLocalDbmlContent('');
-      return;
-    }
-
-    if (activeDiagramDbmlSource) {
-      if (keyChanged || !dbmlDraftDirtyRef.current || !dbmlContentRef.current.trim()) {
-        setLocalDbmlContent(activeDiagramDbmlSource);
-      }
-      return;
-    }
-
-    if (!keyChanged && dbmlDraftDirtyRef.current) return;
-
-    try {
-      const legacyDbml = localStorage.getItem(dbmlStorageKey) || '';
-      setLocalDbmlContent(legacyDbml);
-    } catch {
-      setLocalDbmlContent('');
-    }
-  }, [dbmlStorageKey, activeDiagramDbmlSource, setLocalDbmlContent]);
-
-  const handleDBMLContentChange = useCallback((content: string, persistNow = false) => {
-    setLocalDbmlContent(content);
-    dbmlDraftDirtyRef.current = !persistNow;
-    if (!persistNow || !isValidDBMLSource(content)) return;
-    void saveDiagram(nodes, edges, viewportRef.current, { dbmlSource: content }).then(() => {
-      if (!isGuest) triggerDebouncedSync();
-    });
-  }, [saveDiagram, nodes, edges, viewportRef, isGuest, triggerDebouncedSync, setLocalDbmlContent]);
-
-
-  const openDBMLPanel = useCallback(() => {
-    if ((activeDiagram?.source_type ?? activeDiagram?.sourceType) === 'production_db') return;
-    if (!isActiveDiagramContext) return;
-    setRightPanelMode('dbml');
-    if (dbmlContent.trim()) return;
-    if (nodes.length === 0) return;
-    try {
-      const dbml = erdToDBML(nodes, edges);
-      if (dbml.trim()) setLocalDbmlContent(dbml);
-    } catch {
-      // Conversion is retried once the canvas is ready.
-    }
-  }, [activeDiagram, isActiveDiagramContext, setRightPanelMode, dbmlContent, nodes, edges, setLocalDbmlContent]);
-
-  // ── Generate DBML from canvas on the first panel open. Keep the source text
-  // while switching panels: it contains DBML-only constructs (Enum, Note and
-  // TableGroup) which the canvas does not model completely.
-  useEffect(() => {
-    if (rightPanelMode === 'dbml' && isActiveDiagramContext && nodes.length > 0 && !dbmlContent.trim()) {
-      try {
-        const dbml = erdToDBML(nodes, edges);
-        if (dbml.trim()) setLocalDbmlContent(dbml);
-      } catch { /* ignore conversion errors */ }
-    }
-  }, [rightPanelMode, isActiveDiagramContext, nodes, edges, dbmlContent, setLocalDbmlContent]);
-
   // ─── Build entity context text from workspace data ───
   const entityContextText = useMemo(() => {
     const ctx = entityContext;
@@ -505,11 +371,10 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
         let flowchartEdges: any[] = [];
         try {
           const parsed = JSON.parse(activeFlowchart.data || '{}');
-          flowchartNodes = (parsed.nodes && parsed.nodes.length > 0) ? parsed.nodes : flowchartInitialNodes;
-          flowchartEdges = (parsed.edges && parsed.edges.length > 0) ? parsed.edges : flowchartInitialEdges;
+          flowchartNodes = Array.isArray(parsed.nodes) ? parsed.nodes : [];
+          flowchartEdges = Array.isArray(parsed.edges) ? parsed.edges : [];
         } catch {
-          flowchartNodes = flowchartInitialNodes;
-          flowchartEdges = flowchartInitialEdges;
+          // An unreadable flowchart is described to the AI as empty, not as a sample.
         }
         return buildEntityContextText('flowchart', {
           title: activeFlowchart.title,
@@ -537,7 +402,6 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
     const resolvedTab = searchParams.get('tab') || 'erd';
     return resolvedTab === 'erd';
   }, [entityContext, isPublicView, canEditActiveDocument, isActiveDbClient, searchParams, teamState.activeTeam, user?.isSso]);
-  const showDBMLPanel = isActiveDiagramContext && canEditActiveDocument && (activeDiagram?.source_type ?? activeDiagram?.sourceType) !== 'production_db';
 
   // Derive project_id from the active entity. Discussions and Comments use the
   // same Project boundary for Cloud and licensed Self-host Teams.
@@ -585,6 +449,9 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
     if (sameFile) {
       if (context.featureType === 'diagram' && context.anchorType !== 'general' && context.anchorId) {
         handleDiscussionAnchorSelected(context.anchorType as 'table' | 'relationship', context.anchorId);
+      }
+      if (context.featureType === 'flowchart' && context.anchorType === 'shape' && context.anchorId) {
+        window.dispatchEvent(new CustomEvent('flowchart-comment-anchor-selected', { detail: { fileId: discussionFileContext.fileId, id: context.anchorId } }));
       }
       return;
     }
@@ -656,11 +523,28 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
 
   const rightPanelOpen = isRightPanelAvailable(rightPanelMode, {
     aiChat: showAIChat,
-    dbml: showDBMLPanel,
-    diagramProperties: isActiveDiagramContext && !activeDiagramIsProductionDb,
     history: Boolean(historyEntityType && entityContext),
     repository: isActiveDiagramContext && !activeDiagramIsProductionDb,
   });
+
+  // The AI Assistant toggle sits in the header and Cmd/Ctrl+J opens or closes its drawer (ERD-004).
+  const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent);
+  const aiShortcut = useMemo(() => ({ label: isMac ? '⌘J' : 'Ctrl+J', ariaKeyShortcuts: isMac ? 'Meta+J' : 'Control+J' }), [isMac]);
+  const [aiAnswering, setAIAnswering] = useState(false);
+  const toggleAIChat = useCallback(() => setRightPanelMode(rightPanelMode === 'chat' ? 'closed' : 'chat'), [rightPanelMode, setRightPanelMode]);
+  // A file that is still loading counts as editable, so the toggle waits for it; otherwise a read-only file flashes it on load.
+  const showAIToggle = showAIChat && (Boolean(activeDocument) || isActiveDbClient || rightPanelMode === 'chat');
+  useEffect(() => {
+    if (!showAIToggle) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const modifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (!modifier || event.shiftKey || event.altKey || event.isComposing || event.defaultPrevented || event.key.toLowerCase() !== 'j') return;
+      event.preventDefault();
+      toggleAIChat();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAIToggle, toggleAIChat, isMac]);
 
   const handleSidebarViewChange = useCallback((...args: Parameters<typeof handleViewChange>) => {
     if (rightPanelMode === 'repository') {
@@ -670,61 +554,6 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
     return handleViewChange(...args);
   }, [handleViewChange, rightPanelMode, setRightPanelMode]);
 
-  useEffect(() => {
-    const syncRepositoryDbml = (event: Event) => {
-      const source = (event as CustomEvent<{ dbmlSource?: string }>).detail?.dbmlSource;
-      if (source) setLocalDbmlContent(source);
-    };
-    window.addEventListener(ERD_REPOSITORY_APPLIED_EVENT, syncRepositoryDbml);
-    return () => window.removeEventListener(ERD_REPOSITORY_APPLIED_EVENT, syncRepositoryDbml);
-  }, [setLocalDbmlContent]);
-
-  // ── DBML → ERD callback ──
-  const handleDBMLApply = useCallback((newNodes: Node<Entity>[], newEdges: Edge[], source: string) => {
-    const { nodes: mergedNodes, edges: mergedEdges } = mergeDBMLCanvas(newNodes, newEdges, nodes, edges);
-
-    // Compare by table structure + column properties (parser generates new UUIDs)
-    const nodesSame = mergedNodes.length === nodes.length &&
-      mergedNodes.every((n, i) => {
-        const cur = nodes.find(node => node.id === n.id);
-        if (!cur || n.data.name !== cur.data.name) return false;
-        return entitySchemaKey(n.data) === entitySchemaKey(cur.data);
-      });
-    const edgeKey = (edge: Edge) => JSON.stringify({
-      source: edge.source, target: edge.target,
-      sourceHandle: edge.sourceHandle, targetHandle: edge.targetHandle,
-      label: edge.label, data: edge.data,
-    });
-    const sortedNew = mergedEdges.map(edgeKey).sort();
-    const sortedCur = edges.map(edgeKey).sort();
-    const edgesSame = JSON.stringify(sortedNew) === JSON.stringify(sortedCur);
-
-    if (nodesSame && edgesSame) {
-      void saveDiagram(nodes, edges, viewportRef.current, { dbmlSource: source }).then(() => triggerDebouncedSync());
-      dbmlDraftDirtyRef.current = false;
-      return;
-    }
-    takeSnapshot?.(nodes, edges);
-    setNodes(mergedNodes);
-    setEdges(mergedEdges);
-    dbmlDraftDirtyRef.current = false;
-    saveDiagram?.(mergedNodes, mergedEdges, viewportRef?.current, { dbmlSource: source })
-      ?.then(() => triggerDebouncedSync?.());
-  }, [nodes, edges, setNodes, setEdges, takeSnapshot, saveDiagram, viewportRef, triggerDebouncedSync]);
-
-  // ── Collapse left sidebar when right panel opens ──
-  const { setOpen: setLeftSidebarOpen, open: leftSidebarOpen } = useSidebar();
-  const prevLeftOpenRef = useRef(leftSidebarOpen);
-  useEffect(() => {
-    if (rightPanelOpen) {
-      prevLeftOpenRef.current = leftSidebarOpen;
-      setLeftSidebarOpen(false);
-    } else if (prevLeftOpenRef.current) {
-      // Restore sidebar only if it was open before panel opened
-      setLeftSidebarOpen(true);
-    }
-  }, [rightPanelOpen]);
-
   // ── Auto-close right panel when leaving file pages ──
   useEffect(() => {
     if (!entityContext || (rightPanelMode === 'chat' && !showAIChat)) {
@@ -732,38 +561,14 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
     }
   }, [entityContext, rightPanelMode, showAIChat, setRightPanelMode]);
 
-  // Table properties belong to the currently opened ERD file only.
-  const previousEntityContextKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    const contextKey = entityContext ? `${entityContext.entityType}:${entityContext.entityUid}` : null;
-    const contextChanged = previousEntityContextKeyRef.current !== null
-      && previousEntityContextKeyRef.current !== contextKey;
-    previousEntityContextKeyRef.current = contextKey;
-
-    if (contextChanged) setPropertiesEntityId(null);
-    if (rightPanelMode === 'properties' && (!isActiveDiagramContext || contextChanged || activeDiagramIsProductionDb || !canEditActiveDocument)) {
-      setRightPanelMode('closed');
-    }
-  }, [entityContext, isActiveDiagramContext, rightPanelMode, activeDiagramIsProductionDb, canEditActiveDocument, setRightPanelMode]);
-
-  useEffect(() => {
-    if (rightPanelMode === 'properties' && selectedNodeId) setPropertiesEntityId(selectedNodeId);
-  }, [rightPanelMode, selectedNodeId]);
-
-  // DBML is part of ERD Builder only. If the user navigates from an ERD to
-  // Notes/Flowchart while the DBML tab is active, keep the panel usable by
-  // falling back to chat instead of showing a DBML tab for the wrong feature.
-  useEffect(() => {
-    if (rightPanelMode === 'dbml' && !showDBMLPanel) {
-      setRightPanelMode(showAIChat ? 'chat' : 'closed');
-    }
-  }, [rightPanelMode, showDBMLPanel, showAIChat, setRightPanelMode]);
-
   useEffect(() => {
     if (rightPanelMode === 'repository' && (!isActiveDiagramContext || activeDiagramIsProductionDb)) {
       setRightPanelMode('closed');
     }
   }, [rightPanelMode, isActiveDiagramContext, activeDiagramIsProductionDb, setRightPanelMode]);
+
+  // Desktop and CLI have one user, so they hide the bell (NOT-001 decision).
+  const showNotificationBell = Boolean(user && !isGuest && !isPublicView && !isInstalledApp());
 
   return (
     <>
@@ -771,7 +576,6 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
 
       {!isPublicView && (
         <AppSidebar
-          activeFeatureView={isDbClientRoute ? 'db-client' : isFeatureRoute ? sidebarView : null}
           globalSearchResults={globalSearchResults}
           isGlobalSearchLoading={isGlobalSearchLoading}
           onGlobalSearchResultSelect={openGlobalSearchResult}
@@ -781,7 +585,6 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
           onProjectUpdate={handleSidebarProjectUpdate}
           onProjectDelete={handleSidebarProjectDelete}
           onLogout={handleLogout}
-          onWorkspaceFilter={handleWorkspaceFilter}
           selectedWorkspaceUid={selectedWorkspaceUid}
           globalSearchQuery={globalSearchQuery}
           onGlobalSearchChange={setGlobalSearchQuery}
@@ -790,6 +593,9 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
           isProjectsLoading={isProjectsLoading}
           onOpenFeedback={() => setIsFeedbackOpen(true)}
           teams={teamState.teams}
+          lockedTeams={teamState.lockedTeams}
+          lockedTeamNotice={teamState.lockedNotice}
+          onLockedTeamNoticeChange={teamState.showLockedNotice}
           teamsAvailable={teamState.isAvailable}
           licenseRequired={teamState.licenseRequired}
           activeTeamId={teamState.activeTeamId}
@@ -798,18 +604,20 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
           onTeamManage={handleTeamManage}
           onTeamCreate={handleTeamCreate}
           onTeamCreated={handleTeamCreated}
+          onOpenLicenseSettings={() => { setSettingsTab('license'); setIsSettingsOpen(true); }}
           ssoPortalUrl={user?.isSso ? (user.ssoPortalUrl ?? user.sso_portal_url) : null}
+          notificationBell={showNotificationBell
+            ? <NotificationBell placement="sidebar" activeTeamId={teamState.activeTeamId} onSelectWorkspace={handleTeamSelect} />
+            : undefined}
         />
       )}
 
       <ProjectTabsContext.Provider value={tabsTarget}><SidebarInset className={cn(
         isPublicView ? "w-full" : "",
-        rightPanelOpen && "mr-90 transition-[margin] duration-200"
       )}>
         <FileSessionContext.Provider value={session?.scope ?? null}><MainHeader
           tabsRef={setTabsTarget}
           documentPath={session ? paneUrl(session.file).split('?')[0] : undefined}
-          sidebarDisabled={paired}
           featureLabel={featureLabel}
           activeProjectName={entityContext?.entityType === 'dbClient' ? activeDbClient?.project?.name : activeProjectName}
           activeFileName={entityContext?.entityType === 'dbClient' ? breadcrumbLabel || '' : activeFileName}
@@ -844,24 +652,12 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
           noteContent={activeNote?.content}
           historyAvailable={Boolean(historyEntityType)}
           discussionPanel={session ? <span ref={setDiscussionTarget} className="contents" /> : discussionPanel}
+          notificationBell={showNotificationBell
+            ? <NotificationBell placement="header" activeTeamId={teamState.activeTeamId} onSelectWorkspace={handleTeamSelect} />
+            : undefined}
+          aiAssistant={showAIToggle ? { open: rightPanelMode === 'chat', answering: aiAnswering, onToggle: toggleAIChat, shortcut: aiShortcut } : undefined}
         /></FileSessionContext.Provider>
 
-        {/* activeDocument keeps the last opened file on Team, Users and other non-file pages; the notice belongs to a file view only. */}
-        {!isPublicView && entityContext && !canEditActiveDocument && (
-          <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm" role="status">
-            <Eye className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="min-w-0 flex-1 text-muted-foreground">
-              {readOnlyNotice(activeFileRole, activeDocument?.user?.name || activeDocument?.user?.email || 'another member')}
-            </span>
-            <Button type="button" variant="outline" size="sm" disabled={isRefreshing} onClick={refreshActiveDocument}>
-              <RefreshCw className={`size-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-              Refresh
-            </Button>
-            {!isGuest && (
-              <Button type="button" variant="outline" size="sm" onClick={handleDuplicate}>Duplicate to edit</Button>
-            )}
-          </div>
-        )}
         <div className="relative flex flex-1 flex-col gap-4 p-4 pt-4 min-h-0 overflow-hidden" style={{ isolation: 'isolate' } as React.CSSProperties}>
           {isTeamScopeRefreshing ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-xl border bg-muted/10" role="status" aria-live="polite">
@@ -869,7 +665,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
               <p className="mt-4 text-sm font-medium text-muted-foreground">Loading workspace…</p>
             </div>
           ) : (
-            <FileWorkspace root={root} mainAI={mainAI} teamState={teamState} discussionTarget={discussionTarget} onFocusedSession={onFocusedSession} onPairChange={onPairChange} paneAIRef={paneAIRef}><Outlet key={teamScopeVersion} context={teamState} /></FileWorkspace>
+            <FileWorkspace root={root} mainAI={mainAI} teamState={teamState} discussionTarget={discussionTarget} onFocusedSession={onFocusedSession} paneAIRef={paneAIRef}><Outlet key={teamScopeVersion} context={teamState} /></FileWorkspace>
           )}
         </div>
 
@@ -885,7 +681,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
           onExport={(format, options, pageSize) => {
             if (activeNote) {
               if (format === 'markdown') {
-                // executeExportMarkdown
+                executeExportMarkdown();
               } else if (format === 'pdf') {
                 NoteExporter.exportToPDF(activeNote, options, pageSize, activeProjectName || undefined);
               } else if (format === 'print') {
@@ -900,7 +696,12 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
         <FeedbackDialog
           open={isFeedbackOpen}
           onOpenChange={setIsFeedbackOpen}
+          isCloud={Boolean(user?.isSso)}
         />
+
+        {user?.isSso && teamState.activeTeamId && !isPublicView && <TrialSurveyPanel teamId={teamState.activeTeamId} />}
+
+        {!isPublicView && <McpApprovalPrompt />}
 
         <MoveToTrashAlert
           isOpen={isPermanentDeleteConfirmOpen}
@@ -921,7 +722,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
             newName={newName}
             setNewName={setNewName}
             projects={selectableProjects}
-            requireProject={Boolean(teamState.activeTeamId)}
+            requireProject
             selectedProjectId={renameProjectId}
             setSelectedProjectId={setRenameProjectId}
             updateDiagram={updateDiagram}
@@ -946,7 +747,8 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
             newName={newName}
             setNewName={setNewName}
             projects={selectableProjects}
-            requireProject={Boolean(teamState.activeTeamId)}
+            requireProject
+            defaultProjectName="General"
             selectedProjectId={renameProjectId}
             setSelectedProjectId={setRenameProjectId}
             onProjectCreate={async (name) => {
@@ -959,14 +761,32 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
               }
               return project;
             }}
+            fileTypes={createFileTypes}
+            onViewChange={setCreateDialogView}
+            onViewPlans={() => openCloudPricing(ssoPortalUrl)}
+            onOpenDbConnections={() => setIsDbConnectOpen(true)}
             onCreate={(title, projectId) => {
               const viewCb = createDialogView;
-              if (viewCb === 'notes') handleSidebarNoteCreate(title, projectId);
-              else if (viewCb === 'erd') handleSidebarDiagramCreate(title, projectId);
-              else if (viewCb === 'drawings') handleSidebarDrawingCreate(title, projectId);
-              else if (viewCb === 'flowchart') handleSidebarFlowchartCreate(title, projectId);
+              return createInFilePane(projectId, async options => {
+                if (viewCb === 'notes') return handleSidebarNoteCreate(title, projectId, options);
+                if (viewCb === 'erd') return handleSidebarDiagramCreate(title, projectId, options);
+                if (viewCb === 'drawings') return handleSidebarDrawingCreate(title, projectId, options);
+                if (viewCb === 'flowchart') return handleSidebarFlowchartCreate(title, projectId, options);
+                return null;
+              }, record => viewCb === 'notes' || viewCb === 'erd' || viewCb === 'drawings' || viewCb === 'flowchart'
+                ? createdPaneFile(viewCb, record, projectId ?? '') : null);
             }}
             onRenameSuccess={undefined}
+          />
+        )}
+
+        {isInstalledApp() && (
+          <DBConnectPanel
+            open={isDbConnectOpen}
+            onOpenChange={setIsDbConnectOpen}
+            projects={projects}
+            defaultProjectId={projects.find((project: any) => project.uid === selectedWorkspaceUid)?.id?.toString() ?? null}
+            onImportComplete={(uid) => navigate(`/db-client/${uid}`)}
           />
         )}
 
@@ -991,7 +811,12 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
 
         {!isPublicView && (
           <RelationshipPropertiesModal
-            isOpen={!!selectedEdgeId}
+            isOpen={shouldOpenRelationshipModal({
+              selectedEdgeId,
+              entityType: entityContext?.entityType,
+              canEditActiveDocument,
+              activeDiagramIsProductionDb,
+            })}
             onOpenChange={(open) => { if (!open) setSelectedEdgeId(null); }}
             selectedEdge={edges.find(e => e.id === selectedEdgeId) || null}
             nodes={nodes}
@@ -999,6 +824,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
             handleEdgeFlip={handleEdgeFlip2}
             deleteEdge={deleteEdge}
             moveOnly={activeDiagramIsProductionDb}
+            readOnly={!canEditActiveDocument}
           />
         )}
 
@@ -1049,8 +875,8 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
         )}
 
         {/* Right panel with tabs — sticky right sidebar */}
-        {rightPanelOpen && (
-          <RightChatSidebar>
+        {(rightPanelOpen || showAIChat) && (
+          <RightChatSidebar open={rightPanelOpen}>
             {rightPanelMode === 'repository' && entityContext?.entityType === 'diagram' ? (
               <RepositoryPanel
                 key={entityContext.entityUid}
@@ -1069,135 +895,38 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
                 onRestored={refreshActiveDocument}
                 canRestore={canManageActiveDocument}
               />
-            ) : <div className="h-full flex flex-col">
-              {/* ── Tab bar ── */}
-              <div className="shrink-0 flex items-center border-b border-border bg-muted/20">
-                <div className="flex-1 flex">
-                  {isActiveDiagramContext && !isPublicView && canEditActiveDocument && !activeDiagramIsProductionDb && (
-                    <button
-                      onClick={() => setRightPanelMode('properties')}
-                      className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium border-b-2 -mb-px transition-colors ${
-                        rightPanelMode === 'properties'
-                          ? 'border-primary text-primary bg-background/50'
-                          : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30'
-                      }`}
-                    >
-                      <Pencil className="size-3.5" />
-                      Properties
-                    </button>
-                  )}
-                  {showDBMLPanel && (
-                    <button
-                      onClick={openDBMLPanel}
-                      className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium border-b-2 -mb-px transition-colors ${
-                        rightPanelMode === 'dbml'
-                          ? 'border-primary text-primary bg-background/50'
-                          : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30'
-                      }`}
-                    >
-                      <Database className="size-3.5" />
-                      DBML
-                    </button>
-                  )}
-                  {showAIChat && (
-                    <button
-                      onClick={() => setRightPanelMode('chat')}
-                      className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium border-b-2 -mb-px transition-colors ${
-                        rightPanelMode === 'chat'
-                          ? 'border-primary text-primary bg-background/50'
-                          : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30'
-                      }`}
-                    >
-                      <Sparkles className="size-3.5" />
-                      AI Chat
-                    </button>
-                  )}
-                </div>
-                <Button variant="ghost" size="icon" className="size-8 mr-1" onClick={() => setRightPanelMode('closed')} title="Close panel">
-                  <PanelRightClose className="size-3.5" />
-                </Button>
+            ) : null}
+            {/* Mounted while the drawer is closed or shows another panel, so the open conversation and a reply in progress survive (BUG-050). */}
+            {showAIChat && (
+              <div hidden={rightPanelMode !== 'chat'} className="contents">
+                <AIChatPanel
+                  onAnsweringChange={setAIAnswering}
+                  onClose={() => setRightPanelMode('closed')}
+                  entityType={entityContext!.entityType}
+                  entityUid={entityContext!.entityUid}
+                  entityTitle={entityContext!.entityType === 'dbClient' ? activeDbClient?.name || breadcrumbLabel :
+                               entityContext!.entityType === 'note' ? activeNote?.title :
+                               entityContext!.entityType === 'diagram' ? activeDiagram?.name :
+                               entityContext!.entityType === 'flowchart' ? activeFlowchart?.title : null}
+                  entityContextText={entityContextText}
+                  viewType={isActiveDbClient ? 'db-client' : undefined}
+                  projectId={activeProjectId}
+                  pendingPrompt={pendingPrompt}
+                  onPromptUsed={clearPrompt}
+                  pendingAction={pendingAction}
+                  onClearPendingAction={clearPendingAction}
+                  notes={notes}
+                  diagrams={diagrams}
+                  flowcharts={flowcharts}
+                  drawings={drawings}
+                  activeNoteContent={entityContext?.entityType === 'note' ? activeNote?.content : undefined}
+                  getPaneAI={getPaneAI}
+                />
               </div>
-
-              {/* ── Tab content ── */}
-              <div className="flex-1 min-h-0">
-                {showAIChat && (
-                  <div className={cn('h-full', rightPanelMode !== 'chat' && 'hidden')}>
-                    <AIChatPanel
-                      onClose={() => setRightPanelMode('closed')}
-                      entityType={entityContext!.entityType}
-                      entityUid={entityContext!.entityUid}
-                      entityTitle={entityContext!.entityType === 'dbClient' ? activeDbClient?.name || breadcrumbLabel :
-                                   entityContext!.entityType === 'note' ? activeNote?.title :
-                                   entityContext!.entityType === 'diagram' ? activeDiagram?.name :
-                                   entityContext!.entityType === 'flowchart' ? activeFlowchart?.title : null}
-                      entityContextText={entityContextText}
-                      viewType={isActiveDbClient ? 'db-client' : undefined}
-                      projectId={activeProjectId}
-                      pendingPrompt={pendingPrompt}
-                      onPromptUsed={clearPrompt}
-                      pendingAction={pendingAction}
-                      onClearPendingAction={clearPendingAction}
-                      notes={notes}
-                      diagrams={diagrams}
-                      flowcharts={flowcharts}
-                      drawings={drawings}
-                      activeNoteContent={entityContext?.entityType === 'note' ? activeNote?.content : undefined}
-                      getPaneAI={getPaneAI}
-                    />
-                  </div>
-                )}
-                {rightPanelMode === 'dbml' && showDBMLPanel && (
-                  <DBMLEditorPanel
-                    value={dbmlContent}
-                    onChange={handleDBMLContentChange}
-                    onApply={handleDBMLApply}
-                    nodes={nodes}
-                    edges={edges}
-                    onSelectTable={(name) => {
-                      const node = nodes.find(n => n.data.name.toLowerCase() === name.toLowerCase());
-                      if (node) setSelectedNodeId(node.id);
-                    }}
-                  />
-                )}
-                {rightPanelMode === 'properties' && !activeDiagramIsProductionDb && (
-                  propertiesEntity ? (
-                    <PropertiesPanel
-                      key={propertiesEntity.id}
-                      selectedEntity={propertiesEntity}
-                      onUpdateEntity={handleEntityUpdate}
-                      onBackToTables={() => {
-                        setSelectedNodeId(null);
-                        setPropertiesEntityId(null);
-                      }}
-                      onDeleteEntity={(id) => {
-                        deleteEntity(id);
-                        setSelectedNodeId(null);
-                        setRightPanelMode('closed');
-                      }}
-                    />
-                  ) : (
-                    <ERDTableListPanel
-                      nodes={nodes}
-                      onEdit={(id) => {
-                        setPropertiesEntityId(id);
-                        setSelectedNodeId(id);
-                      }}
-                    />
-                  )
-                )}
-              </div>
-            </div>}
+            )}
           </RightChatSidebar>
         )}
 
-        {/* Floating toggle button — visible when right panel is closed */}
-        {showAIChat && !rightPanelOpen && (
-          <AIChatToggle
-            isOpen={false}
-            raised={entityContext?.entityType === 'dbClient'}
-            onClick={() => setRightPanelMode('chat')}
-          />
-        )}
       </SidebarInset></ProjectTabsContext.Provider>
     </>
   );
@@ -1205,7 +934,7 @@ function AppLayoutInner({ root, session, mainAI, paired, onPairChange, onFocused
 
 // ── Root layout: providers wrap inner content ──
 
-function FileSessionShell({ paired, onPairChange }: { paired: boolean; onPairChange: (paired: boolean) => void }) {
+function FileSessionShell() {
   const root = useWorkspace();
   const defaultAI = useAIAction();
   const defaultCanvas = useSettledERDCanvas();
@@ -1218,25 +947,29 @@ function FileSessionShell({ paired, onPairChange }: { paired: boolean; onPairCha
     flushPendingSaves: root.flushPendingSaves, handleLogout: root.handleLogout,
   } : root, [session, root]);
   const ai = useMemo(() => session ? { ...session.ai, rightPanelMode: defaultAI.rightPanelMode, setRightPanelMode: defaultAI.setRightPanelMode } : defaultAI, [session, defaultAI]);
+  // Only the settled canvas is replaced here, for the layout's own panels. The live canvas is left to the
+  // WorkspaceProvider: replacing it with the settled one froze a dragged table in the single-file view
+  // until the drop, because the ERD route then received nodes that do not change while dragging.
   return <WorkspaceContext.Provider value={workspace}><AIActionScope value={ai}>
-    <ERDCanvasProvider value={session?.canvas ?? defaultCanvas}><SettledERDCanvasProvider value={session?.canvas ?? defaultCanvas}>
-      <AppLayoutInner root={root} session={session} mainAI={defaultAI} paired={paired} onPairChange={onPairChange} onFocusedSession={setSession} />
-    </SettledERDCanvasProvider></ERDCanvasProvider>
+    <SettledERDCanvasProvider value={session?.canvas ?? defaultCanvas}>
+      <AppLayoutInner root={root} session={session} mainAI={defaultAI} onFocusedSession={setSession} />
+    </SettledERDCanvasProvider>
   </AIActionScope></WorkspaceContext.Provider>;
 }
 
 export function AppLayout() {
   const sidebar = useAutoCollapseSidebar();
-  const [paired, setPaired] = useState(false);
   return (
+    // The sidebar keeps its state when a second file opens beside the first: people fold it themselves
+    // (ERD-007.4, owner's call D, 11 December 2026). It used to collapse to the icon rail and lock.
     <SidebarProvider
-      open={paired ? false : sidebar.open}
+      open={sidebar.open}
       onOpenChange={sidebar.onOpenChange}
       className="h-svh overflow-hidden"
-      style={{ "--sidebar-width": "320px" } as React.CSSProperties}
+      style={{ "--sidebar-width": "17rem" } as React.CSSProperties}
     >
       <AIActionProvider>
-        <FileSessionShell paired={paired} onPairChange={setPaired} />
+        <FileSessionShell />
       </AIActionProvider>
     </SidebarProvider>
   );

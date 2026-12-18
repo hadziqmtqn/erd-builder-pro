@@ -3,6 +3,9 @@ import { apiFetch } from '@/lib/api';
 // Client for the per-file comment endpoints (COL-003). Comments live on their file; the Discussions panel never lists them.
 
 export type CommentFeature = 'note' | 'diagram' | 'drawing' | 'flowchart';
+
+/** COL-005: per-element comments on Drawings are paused until they get the same comment window as ERD and Flowchart. */
+export const DRAWING_COMMENTS_ENABLED = false;
 export type CommentFileRef = { projectId: string; teamId: string; featureType: CommentFeature; fileId: string };
 export type CommentAnchorRef = { type: string; id: string };
 export type CommentMessage = { id: string; authorId: string; authorName: string; body: string; createdAt: string };
@@ -124,8 +127,10 @@ function notifyCommentChange(file: CommentFileRef) {
   window.dispatchEvent(new CustomEvent('collaboration-updated', { detail: { teamId: file.teamId, projectId: file.projectId } }));
 }
 
+/** Marks a thread read; a successful read refreshes the header badge and markers like a read in the panel (BUG-086). */
 export async function markCommentRead(file: CommentFileRef, threadId: string): Promise<void> {
-  await apiFetch(`${base(file)}/${encodeURIComponent(threadId)}/read?${fileQuery(file)}`, { method: 'POST' }).catch(() => undefined);
+  const response = await apiFetch(`${base(file)}/${encodeURIComponent(threadId)}/read?${fileQuery(file)}`, { method: 'POST' }).catch(() => undefined);
+  if (response?.ok) notifyCommentChange(file);
 }
 
 /** The newest `count` messages of an oldest-first list. */
@@ -146,4 +151,20 @@ export function storedHasAnchor(data: unknown, anchor: CommentAnchorRef): boolea
   }
   const items = (parsed as { nodes?: unknown; edges?: unknown } | null)?.[anchor.type === 'relationship' ? 'edges' : 'nodes'];
   return Array.isArray(items) && items.some((item) => item?.id === anchor.id);
+}
+
+/**
+ * BUG-078: pushes an ERD canvas before a new comment thread only while a local edit is still unsaved or unsynced. The
+ * canvas comes from the server and every edit keeps a save or sync pending until it is pushed, so with nothing pending
+ * the server already holds the anchor. The open diagram's list entry carries no data, so checking it with
+ * storedHasAnchor saved the unchanged diagram on every new thread.
+ */
+export async function prepareCanvasAnchor(anchor: CommentAnchorRef, canvas: {
+  items: ReadonlyArray<{ id: string }>;
+  editable: boolean;
+  pending: boolean;
+  push: () => Promise<void>;
+}): Promise<void> {
+  if (!canvas.editable || !canvas.pending || !canvas.items.some((item) => item.id === anchor.id)) return;
+  await canvas.push();
 }

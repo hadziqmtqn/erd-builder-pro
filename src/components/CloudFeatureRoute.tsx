@@ -1,22 +1,12 @@
 import type { ReactNode } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
 import type { TeamsState } from '@/hooks/useTeams';
-import { TableRoute } from '@/routes/TableRoute';
 
 type Capability = 'erd_builder' | 'notes' | 'drawings' | 'flowcharts' | 'desktop_only';
-
-const TABLE_CAPABILITIES: Record<string, Capability> = {
-  erd: 'erd_builder',
-  notes: 'notes',
-  drawings: 'drawings',
-  flowchart: 'flowcharts',
-  flowcharts: 'flowcharts',
-  'db-client': 'desktop_only',
-};
 
 const LABELS: Record<Capability, string> = {
   erd_builder: 'ERD Builder',
@@ -65,20 +55,22 @@ function CloudFeatureUnavailable({ capability, teamName, ssoPortalUrl }: { capab
 
 export function CloudFeatureRoute({ capability, children }: { capability: Capability; children: ReactNode }) {
   const { user } = useAuth();
-  const { activeTeamId, activeTeam, isLoading } = useOutletContext<TeamsState>();
+  const { activeTeamId, activeTeam, isLoading, loadFailed, fetchTeams } = useOutletContext<TeamsState>();
 
   if (!user?.isSso || !activeTeamId) return <>{children}</>;
   if (isLoading) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Checking Team plan…</div>;
+  // A plan that could not be loaded is not a missing plan: offer a retry instead of the paywall (BUG-089).
+  if (!activeTeam && loadFailed) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground" role="status">
+        <p>Could not load the Team plan. Check your connection.</p>
+        <Button variant="outline" size="sm" onClick={() => void fetchTeams(true)}>Try again</Button>
+      </div>
+    );
+  }
 
   const allowed = capability !== 'desktop_only' && activeTeam?.capabilities?.[capability] === true;
   if (allowed) return <>{children}</>;
 
   return <CloudFeatureUnavailable capability={capability} teamName={activeTeam?.name} ssoPortalUrl={user?.ssoPortalUrl ?? user?.sso_portal_url} />;
-}
-
-export function CloudTableRoute() {
-  const { feature } = useParams<{ feature: string }>();
-  const capability = feature ? TABLE_CAPABILITIES[feature] : undefined;
-
-  return capability ? <CloudFeatureRoute capability={capability}><TableRoute /></CloudFeatureRoute> : <TableRoute />;
 }
