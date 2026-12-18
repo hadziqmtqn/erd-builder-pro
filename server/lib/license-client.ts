@@ -29,7 +29,7 @@ const OFFICIAL_LICENSE_ISSUERS = ["https://erdbuilderpro.com", "https://www.erdb
 // Staging SaaS key and issuer, trusted only with ERDBPRO_LICENSE_ENVIRONMENT=staging (SH-006).
 const STAGING_LICENSE_PUBLIC_KEY_ID = "staging-1";
 const STAGING_LICENSE_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAH1SUpOxBwWSrgqoR0DPR1F94Z4rIJLb6qxWJMrj4dNI=
+MCowBQYDK2VwAyEASKKS9QqEXJAdzBq0ldITlFMzBX2j4TNFXryQsx2GvoA=
 -----END PUBLIC KEY-----`;
 const STAGING_LICENSE_ISSUERS = ["https://staging-saas.erdbuilderpro.com"];
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
