@@ -98,6 +98,46 @@ CREATE TABLE "projects" (
 );
 
 -- CreateTable
+CREATE TABLE "project_access_grants" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "project_id" INTEGER NOT NULL,
+    "user_id" TEXT NOT NULL,
+    "role" TEXT NOT NULL,
+    "granted_by" TEXT,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "project_access_grants_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects" ("id") ON DELETE CASCADE ON UPDATE NO ACTION
+);
+
+-- CreateTable
+CREATE TABLE "storage_objects" (
+    "key" TEXT NOT NULL PRIMARY KEY,
+    "scope_type" TEXT NOT NULL,
+    "scope_id" TEXT NOT NULL,
+    "uploaded_by" TEXT,
+    "feature" TEXT NOT NULL,
+    "document_uid" TEXT,
+    "mime_type" TEXT NOT NULL,
+    "bytes" INTEGER NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'pending',
+    "unreferenced_since" DATETIME,
+    "deleted_at" DATETIME,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- CreateTable
+CREATE TABLE "storage_usage" (
+    "scope_type" TEXT NOT NULL,
+    "scope_id" TEXT NOT NULL,
+    "document_bytes" BIGINT NOT NULL DEFAULT 0,
+    "revision_bytes" BIGINT NOT NULL DEFAULT 0,
+    "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY ("scope_type", "scope_id")
+);
+
+-- CreateTable
 CREATE TABLE "diagrams" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "uid" TEXT,
@@ -453,6 +493,126 @@ CREATE TABLE "user_ai_rules" (
 );
 
 -- CreateTable
+CREATE TABLE "cloud_ai_runtime_configs" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "revision" INTEGER NOT NULL,
+    "ciphertext" TEXT NOT NULL,
+    "iv" TEXT NOT NULL,
+    "auth_tag" TEXT NOT NULL,
+    "enabled" BOOLEAN NOT NULL DEFAULT true,
+    "expires_at" TEXT,
+    "received_at" TEXT NOT NULL,
+    "updated_at" TEXT NOT NULL,
+    "last_error_code" TEXT
+);
+
+-- CreateTable
+CREATE TABLE "cloud_ai_usage_periods" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "team_id" TEXT NOT NULL,
+    "period_start" TEXT NOT NULL,
+    "period_end" TEXT,
+    "limit_credits" INTEGER NOT NULL,
+    "consumed_credits" INTEGER NOT NULL DEFAULT 0,
+    "reserved_credits" INTEGER NOT NULL DEFAULT 0,
+    "entitlement_revision" TEXT NOT NULL,
+    "created_at" TEXT NOT NULL,
+    "updated_at" TEXT NOT NULL
+);
+
+-- CreateTable
+CREATE TABLE "cloud_ai_usage_requests" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "request_id" TEXT NOT NULL,
+    "team_id" TEXT NOT NULL,
+    "period_id" TEXT NOT NULL,
+    "user_id" TEXT NOT NULL,
+    "credits" INTEGER NOT NULL DEFAULT 1,
+    "state" TEXT NOT NULL,
+    "provider_code" TEXT,
+    "model_identifier" TEXT,
+    "error_code" TEXT,
+    "created_at" TEXT NOT NULL,
+    "updated_at" TEXT NOT NULL
+);
+
+-- CreateTable
+CREATE TABLE "discussion_threads" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "project_id" INTEGER,
+    "team_id" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'open',
+    "created_by" TEXT NOT NULL,
+    "resolved_by" TEXT,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- CreateTable
+CREATE TABLE "discussion_contexts" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "thread_id" TEXT NOT NULL,
+    "feature_type" TEXT NOT NULL,
+    "file_id" TEXT NOT NULL,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- CreateTable
+CREATE TABLE "discussion_messages" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "thread_id" TEXT NOT NULL,
+    "author_id" TEXT NOT NULL,
+    "author_name" TEXT NOT NULL,
+    "body" TEXT NOT NULL,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- CreateTable
+CREATE TABLE "discussion_reads" (
+    "thread_id" TEXT NOT NULL,
+    "user_id" TEXT NOT NULL,
+    "last_read_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY ("thread_id", "user_id")
+);
+
+-- CreateTable
+CREATE TABLE "comment_threads" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "project_id" INTEGER NOT NULL,
+    "team_id" TEXT NOT NULL,
+    "feature_type" TEXT NOT NULL,
+    "file_id" TEXT NOT NULL,
+    "anchor_type" TEXT NOT NULL,
+    "anchor_id" TEXT NOT NULL,
+    "anchor_label" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'open',
+    "created_by" TEXT NOT NULL,
+    "resolved_by" TEXT,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- CreateTable
+CREATE TABLE "comment_messages" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "thread_id" TEXT NOT NULL,
+    "author_id" TEXT NOT NULL,
+    "author_name" TEXT NOT NULL,
+    "body" TEXT NOT NULL,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- CreateTable
+CREATE TABLE "comment_reads" (
+    "thread_id" TEXT NOT NULL,
+    "user_id" TEXT NOT NULL,
+    "last_read_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY ("thread_id", "user_id")
+);
+
+-- CreateTable
 CREATE TABLE "user_preferences" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "user_id" TEXT NOT NULL,
@@ -464,6 +624,74 @@ CREATE TABLE "user_preferences" (
     "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "user_preferences_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE NO ACTION
+);
+
+-- CreateTable
+CREATE TABLE "user_trial_surveys" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "user_id" TEXT NOT NULL,
+    "team_id" TEXT NOT NULL,
+    "survey_key" TEXT NOT NULL,
+    "hidden_until" DATETIME,
+    "submitted_at" DATETIME,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "user_trial_surveys_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT "user_trial_surveys_team_id_fkey" FOREIGN KEY ("team_id") REFERENCES "teams" ("id") ON DELETE CASCADE ON UPDATE NO ACTION
+);
+
+-- CreateTable
+CREATE TABLE "notifications" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "recipient_user_id" TEXT NOT NULL,
+    "actor_user_id" TEXT,
+    "scope_type" TEXT NOT NULL,
+    "team_id" TEXT,
+    "project_id" INTEGER,
+    "feature_type" TEXT,
+    "file_id" TEXT,
+    "type" TEXT NOT NULL,
+    "entity_type" TEXT NOT NULL,
+    "entity_id" TEXT NOT NULL,
+    "group_key" TEXT,
+    "link" TEXT,
+    "source_event_id" TEXT,
+    "payload" TEXT NOT NULL DEFAULT '{}',
+    "read_at" DATETIME,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "notifications_recipient_user_id_fkey" FOREIGN KEY ("recipient_user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT "notifications_actor_user_id_fkey" FOREIGN KEY ("actor_user_id") REFERENCES "users" ("id") ON DELETE SET NULL ON UPDATE NO ACTION
+);
+
+-- CreateTable
+CREATE TABLE "mcp_proposals" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "user_id" TEXT NOT NULL,
+    "session_id" TEXT NOT NULL,
+    "client_name" TEXT,
+    "client_label" TEXT,
+    "team_id" TEXT,
+    "summary" TEXT NOT NULL,
+    "payload" TEXT NOT NULL,
+    "preview" TEXT NOT NULL,
+    "scope" TEXT NOT NULL DEFAULT '{}',
+    "status" TEXT NOT NULL,
+    "approved_by" TEXT,
+    "result" TEXT,
+    "created_at" TEXT NOT NULL,
+    "expires_at" TEXT NOT NULL,
+    "decided_at" TEXT
+);
+
+-- CreateTable
+CREATE TABLE "mcp_client_grants" (
+    "user_id" TEXT NOT NULL,
+    "client_name" TEXT NOT NULL,
+    "client_label" TEXT,
+    "category" TEXT NOT NULL,
+    "created_at" TEXT NOT NULL,
+
+    PRIMARY KEY ("user_id", "client_name", "category")
 );
 
 -- CreateTable
@@ -545,6 +773,21 @@ CREATE INDEX "idx_projects_team_deleted" ON "projects"("team_id", "is_deleted");
 
 -- CreateIndex
 CREATE INDEX "idx_projects_updated_at" ON "projects"("updated_at");
+
+-- CreateIndex
+CREATE INDEX "idx_project_access_grants_user" ON "project_access_grants"("user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_access_grants_project_user_key" ON "project_access_grants"("project_id", "user_id");
+
+-- CreateIndex
+CREATE INDEX "idx_storage_objects_scope" ON "storage_objects"("scope_type", "scope_id", "status");
+
+-- CreateIndex
+CREATE INDEX "idx_storage_objects_sweep" ON "storage_objects"("status", "unreferenced_since");
+
+-- CreateIndex
+CREATE INDEX "idx_storage_objects_document" ON "storage_objects"("document_uid");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "diagrams_uid_key" ON "diagrams"("uid");
@@ -664,10 +907,62 @@ CREATE UNIQUE INDEX "ai_chat_messages_session_id_client_message_id_key" ON "ai_c
 CREATE UNIQUE INDEX "user_ai_rules_user_id_view_type_key" ON "user_ai_rules"("user_id", "view_type");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "cloud_ai_usage_period_team_start" ON "cloud_ai_usage_periods"("team_id", "period_start");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "cloud_ai_usage_requests_request_id_key" ON "cloud_ai_usage_requests"("request_id");
+
+-- CreateIndex
+CREATE INDEX "cloud_ai_usage_requests_team_created" ON "cloud_ai_usage_requests"("team_id", "created_at");
+
+-- CreateIndex
+CREATE INDEX "discussion_threads_project_updated" ON "discussion_threads"("team_id", "project_id", "updated_at" DESC);
+
+-- CreateIndex
+CREATE INDEX "discussion_contexts_thread" ON "discussion_contexts"("thread_id");
+
+-- CreateIndex
+CREATE INDEX "discussion_contexts_file" ON "discussion_contexts"("feature_type", "file_id");
+
+-- CreateIndex
+CREATE INDEX "discussion_messages_thread_created" ON "discussion_messages"("thread_id", "created_at");
+
+-- CreateIndex
+CREATE INDEX "discussion_reads_user_thread" ON "discussion_reads"("user_id", "thread_id");
+
+-- CreateIndex
+CREATE INDEX "comment_threads_file_updated" ON "comment_threads"("team_id", "project_id", "feature_type", "file_id", "updated_at" DESC);
+
+-- CreateIndex
+CREATE INDEX "comment_messages_thread_created" ON "comment_messages"("thread_id", "created_at");
+
+-- CreateIndex
+CREATE INDEX "comment_reads_user_thread" ON "comment_reads"("user_id", "thread_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "user_preferences_user_id_key" ON "user_preferences"("user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "user_trial_surveys_user_team_survey_key" ON "user_trial_surveys"("user_id", "team_id", "survey_key");
+
+-- CreateIndex
+CREATE INDEX "notifications_recipient_unread" ON "notifications"("recipient_user_id", "read_at", "created_at" DESC);
+
+-- CreateIndex
+CREATE INDEX "notifications_recipient_created" ON "notifications"("recipient_user_id", "created_at" DESC);
+
+-- CreateIndex
+CREATE INDEX "notifications_scope_created" ON "notifications"("team_id", "project_id", "created_at" DESC);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "notifications_recipient_source_event_key" ON "notifications"("recipient_user_id", "source_event_id");
+
+-- CreateIndex
+CREATE INDEX "idx_mcp_proposals_user_status" ON "mcp_proposals"("user_id", "status");
 
 -- CreateIndex
 CREATE INDEX "idx_db_accounts_user" ON "db_accounts"("user_id");
 
 -- CreateIndex
 CREATE INDEX "idx_db_catalogs_account" ON "db_catalogs"("account_id");
+

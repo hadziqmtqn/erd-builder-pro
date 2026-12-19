@@ -43,6 +43,9 @@ function db() {
   return prisma;
 }
 
+// The Prisma schemas own both tables (BUG-130): db push in Docker and schema.sql on Desktop/CLI create them. This
+// idempotent copy only covers a database that skipped the push (npm run dev, legacy Supabase); keep it identical to
+// the McpProposal and McpClientGrant models.
 export function ensureProposalTables() {
   tablesReady ??= (async () => {
     await db().$executeRawUnsafe(`

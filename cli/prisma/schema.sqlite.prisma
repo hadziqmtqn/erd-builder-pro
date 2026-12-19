@@ -52,6 +52,9 @@ model User {
   aiSystemPrompts AiSystemPrompt[]
   userAiRules     UserAiRule[]
   preferences     UserPreference?
+  trialSurveys    UserTrialSurvey[]
+  notifications   Notification[] @relation("NotificationRecipient")
+  actedNotifications Notification[] @relation("NotificationActor")
   sessions        Session[]
   teamMemberships TeamMember[]
   createdTeams    Team[] @relation("TeamCreator")
@@ -91,6 +94,7 @@ model Team {
   creator             User?        @relation("TeamCreator", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   invitations         TeamInvitation[]
   auditEvents         TeamAuditEvent[]
+  trialSurveys        UserTrialSurvey[]
 
   @@map("teams")
 }
@@ -817,6 +821,90 @@ model UserPreference {
   user                User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@map("user_preferences")
+}
+
+// CLD-013.3 Trial survey panel per user, Team and survey: "later" hides it until the next 00:00 WIB; it stops once submitted.
+// Display state only, never access. The answers themselves are stored in SaaS.
+model UserTrialSurvey {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  teamId      String    @map("team_id")
+  surveyKey   String    @map("survey_key")
+  hiddenUntil DateTime? @map("hidden_until")
+  submittedAt DateTime? @map("submitted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  team        Team      @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([userId, teamId, surveyKey], map: "user_trial_surveys_user_team_survey_key")
+  @@map("user_trial_surveys")
+}
+
+/// NOT-001 global notification center: one row per recipient, immutable except read_at. Desktop and CLI hide the
+/// bell; the table exists so the SQLite and PostgreSQL schemas stay the same.
+model Notification {
+  id              String    @id @default(uuid())
+  recipientUserId String    @map("recipient_user_id")
+  actorUserId     String?   @map("actor_user_id")
+  scopeType       String    @map("scope_type")
+  teamId          String?   @map("team_id")
+  projectId       Int?      @map("project_id")
+  featureType     String?   @map("feature_type")
+  fileId          String?   @map("file_id")
+  type            String
+  entityType      String    @map("entity_type")
+  entityId        String    @map("entity_id")
+  groupKey        String?   @map("group_key")
+  link            String?
+  sourceEventId   String?   @map("source_event_id")
+  payload         String    @default("{}")
+  readAt          DateTime? @map("read_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  recipient       User      @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  actor           User?     @relation("NotificationActor", fields: [actorUserId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([recipientUserId, sourceEventId], map: "notifications_recipient_source_event_key")
+  @@index([recipientUserId, readAt, createdAt(sort: Desc)], map: "notifications_recipient_unread")
+  @@index([recipientUserId, createdAt(sort: Desc)], map: "notifications_recipient_created")
+  @@index([teamId, projectId, createdAt(sort: Desc)], map: "notifications_scope_created")
+  @@map("notifications")
+}
+
+// ERD-009: an MCP write waits here until the user decides in the app (server/mcp/proposals.ts uses raw SQL).
+// Timestamps are ISO-8601 text and JSON is stored as text, so the same queries run on PostgreSQL and SQLite (BUG-130).
+model McpProposal {
+  id          String  @id
+  userId      String  @map("user_id")
+  sessionId   String  @map("session_id")
+  clientName  String? @map("client_name")
+  clientLabel String? @map("client_label")
+  teamId      String? @map("team_id")
+  summary     String
+  payload     String
+  preview     String
+  scope       String  @default("{}")
+  status      String
+  approvedBy  String? @map("approved_by")
+  result      String?
+  createdAt   String  @map("created_at")
+  expiresAt   String  @map("expires_at")
+  decidedAt   String? @map("decided_at")
+
+  @@index([userId, status], map: "idx_mcp_proposals_user_status")
+  @@map("mcp_proposals")
+}
+
+// ERD-009 "Always allow": a standing approval the user gave one MCP client for one write category.
+model McpClientGrant {
+  userId      String  @map("user_id")
+  clientName  String  @map("client_name")
+  clientLabel String? @map("client_label")
+  category    String
+  createdAt   String  @map("created_at")
+
+  @@id([userId, clientName, category])
+  @@map("mcp_client_grants")
 }
 
 // ── Local Database Connection (desktop-only) ──

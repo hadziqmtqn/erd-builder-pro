@@ -627,6 +627,74 @@ CREATE TABLE "user_preferences" (
 );
 
 -- CreateTable
+CREATE TABLE "user_trial_surveys" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "user_id" TEXT NOT NULL,
+    "team_id" TEXT NOT NULL,
+    "survey_key" TEXT NOT NULL,
+    "hidden_until" DATETIME,
+    "submitted_at" DATETIME,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "user_trial_surveys_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT "user_trial_surveys_team_id_fkey" FOREIGN KEY ("team_id") REFERENCES "teams" ("id") ON DELETE CASCADE ON UPDATE NO ACTION
+);
+
+-- CreateTable
+CREATE TABLE "notifications" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "recipient_user_id" TEXT NOT NULL,
+    "actor_user_id" TEXT,
+    "scope_type" TEXT NOT NULL,
+    "team_id" TEXT,
+    "project_id" INTEGER,
+    "feature_type" TEXT,
+    "file_id" TEXT,
+    "type" TEXT NOT NULL,
+    "entity_type" TEXT NOT NULL,
+    "entity_id" TEXT NOT NULL,
+    "group_key" TEXT,
+    "link" TEXT,
+    "source_event_id" TEXT,
+    "payload" TEXT NOT NULL DEFAULT '{}',
+    "read_at" DATETIME,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "notifications_recipient_user_id_fkey" FOREIGN KEY ("recipient_user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT "notifications_actor_user_id_fkey" FOREIGN KEY ("actor_user_id") REFERENCES "users" ("id") ON DELETE SET NULL ON UPDATE NO ACTION
+);
+
+-- CreateTable
+CREATE TABLE "mcp_proposals" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "user_id" TEXT NOT NULL,
+    "session_id" TEXT NOT NULL,
+    "client_name" TEXT,
+    "client_label" TEXT,
+    "team_id" TEXT,
+    "summary" TEXT NOT NULL,
+    "payload" TEXT NOT NULL,
+    "preview" TEXT NOT NULL,
+    "scope" TEXT NOT NULL DEFAULT '{}',
+    "status" TEXT NOT NULL,
+    "approved_by" TEXT,
+    "result" TEXT,
+    "created_at" TEXT NOT NULL,
+    "expires_at" TEXT NOT NULL,
+    "decided_at" TEXT
+);
+
+-- CreateTable
+CREATE TABLE "mcp_client_grants" (
+    "user_id" TEXT NOT NULL,
+    "client_name" TEXT NOT NULL,
+    "client_label" TEXT,
+    "category" TEXT NOT NULL,
+    "created_at" TEXT NOT NULL,
+
+    PRIMARY KEY ("user_id", "client_name", "category")
+);
+
+-- CreateTable
 CREATE TABLE "db_accounts" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "user_id" TEXT NOT NULL,
@@ -875,9 +943,26 @@ CREATE INDEX "comment_reads_user_thread" ON "comment_reads"("user_id", "thread_i
 CREATE UNIQUE INDEX "user_preferences_user_id_key" ON "user_preferences"("user_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "user_trial_surveys_user_team_survey_key" ON "user_trial_surveys"("user_id", "team_id", "survey_key");
+
+-- CreateIndex
+CREATE INDEX "notifications_recipient_unread" ON "notifications"("recipient_user_id", "read_at", "created_at" DESC);
+
+-- CreateIndex
+CREATE INDEX "notifications_recipient_created" ON "notifications"("recipient_user_id", "created_at" DESC);
+
+-- CreateIndex
+CREATE INDEX "notifications_scope_created" ON "notifications"("team_id", "project_id", "created_at" DESC);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "notifications_recipient_source_event_key" ON "notifications"("recipient_user_id", "source_event_id");
+
+-- CreateIndex
+CREATE INDEX "idx_mcp_proposals_user_status" ON "mcp_proposals"("user_id", "status");
+
+-- CreateIndex
 CREATE INDEX "idx_db_accounts_user" ON "db_accounts"("user_id");
 
 -- CreateIndex
 CREATE INDEX "idx_db_catalogs_account" ON "db_catalogs"("account_id");
 
-CREATE UNIQUE INDEX "team_members_one_active_user_key" ON "team_members"("user_id") WHERE "status" = 'active';
