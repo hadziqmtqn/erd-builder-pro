@@ -76,7 +76,8 @@ function SelectContent({
         align={align}
         alignOffset={alignOffset}
         alignItemWithTrigger={alignItemWithTrigger}
-        className="isolate z-50"
+        // Above popovers (z-200), whose portal a nested Select joins, and below tooltips and alert dialogs (z-300).
+        className="isolate z-250"
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
