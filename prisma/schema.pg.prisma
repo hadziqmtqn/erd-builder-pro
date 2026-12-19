@@ -846,3 +846,39 @@ model Notification {
   @@index([teamId, projectId, createdAt(sort: Desc)], map: "notifications_scope_created")
   @@map("notifications")
 }
+
+// ERD-009: an MCP write waits here until the user decides in the app (server/mcp/proposals.ts uses raw SQL).
+// Timestamps are ISO-8601 text and JSON is stored as text, so the same queries run on PostgreSQL and SQLite (BUG-130).
+model McpProposal {
+  id          String  @id
+  userId      String  @map("user_id")
+  sessionId   String  @map("session_id")
+  clientName  String? @map("client_name")
+  clientLabel String? @map("client_label")
+  teamId      String? @map("team_id")
+  summary     String
+  payload     String
+  preview     String
+  scope       String  @default("{}")
+  status      String
+  approvedBy  String? @map("approved_by")
+  result      String?
+  createdAt   String  @map("created_at")
+  expiresAt   String  @map("expires_at")
+  decidedAt   String? @map("decided_at")
+
+  @@index([userId, status], map: "idx_mcp_proposals_user_status")
+  @@map("mcp_proposals")
+}
+
+// ERD-009 "Always allow": a standing approval the user gave one MCP client for one write category.
+model McpClientGrant {
+  userId      String  @map("user_id")
+  clientName  String  @map("client_name")
+  clientLabel String? @map("client_label")
+  category    String
+  createdAt   String  @map("created_at")
+
+  @@id([userId, clientName, category])
+  @@map("mcp_client_grants")
+}
