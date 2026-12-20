@@ -506,6 +506,10 @@ code:not(pre code) {
 }
 
 .tiptap-block-drag-handle {
+  /* Centre the dots in the box: block-drag-handle.ts aligns the box's centre with the block's first line. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 24px;
   height: 24px;
   padding: 0;
