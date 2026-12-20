@@ -1,11 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { addMonths, subMonths } from "date-fns"
-import { Clock2Icon, Trash2, ChevronLeft, ChevronRight } from "lucide-react"
+import { Clock2Icon, Trash2 } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
+import { cn } from "@/lib/utils"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import {
@@ -13,14 +13,26 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { ScrollArea } from "@/components/ui/scroll-area"
+
+// The month and year pickers are react-day-picker's native selects, as in the shadcn Date of Birth example: the browser
+// draws their lists above every layer, so they can never open behind the popover that holds the calendar (BUG-131).
+const thisYear = new Date().getFullYear()
+const startMonth = new Date(thisYear - 50, 0)
+const endMonth = new Date(thisYear + 49, 11)
+
+const dropdownCaptionClassNames = {
+  months: "relative flex flex-col gap-4",
+  month_caption: "flex h-8 w-full items-center justify-center px-8",
+  caption_label: "flex items-center gap-1 rounded-md px-2 text-sm font-semibold [&>svg]:size-3.5 [&>svg]:text-muted-foreground",
+  dropdowns: "flex h-8 items-center justify-center gap-1 text-sm",
+  dropdown_root: "relative rounded-md hover:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring/50",
+  dropdown: "absolute inset-0 cursor-pointer bg-popover opacity-0",
+  // Same height as the caption row, and the buttons sit in the nav's flow instead of the calendar's absolute corners,
+  // so the arrows line up with the month and year.
+  nav: "absolute inset-x-0 top-0 flex h-8 items-center justify-between",
+  button_previous: cn(buttonVariants({ variant: "ghost" }), "size-8 p-0 aria-disabled:opacity-50"),
+  button_next: cn(buttonVariants({ variant: "ghost" }), "size-8 p-0 aria-disabled:opacity-50"),
+}
 
 interface CalendarPickerProps {
   date?: string;
@@ -56,94 +68,20 @@ export function CalendarPicker({
     }
   }
 
-  const handleMonthChange = (month: string) => {
-    const newMonth = new Date(currentMonth)
-    newMonth.setMonth(parseInt(month))
-    setCurrentMonth(newMonth)
-  }
-
-  const handleYearChange = (year: string) => {
-    const newMonth = new Date(currentMonth)
-    newMonth.setFullYear(parseInt(year))
-    setCurrentMonth(newMonth)
-  }
-
-  const months = [
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December"
-  ]
-
-  const years = Array.from({ length: 100 }, (_, i) => new Date().getFullYear() - 50 + i)
-
-  const goToPreviousMonth = () => setCurrentMonth(subMonths(currentMonth, 1))
-  const goToNextMonth = () => setCurrentMonth(addMonths(currentMonth, 1))
-
   return (
     <Card size="sm" className="mx-auto w-fit">
       <CardContent className="p-0">
-        <div className="flex items-center justify-between p-3 pb-0">
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="h-7 w-7" 
-            onClick={goToPreviousMonth}
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          
-          <div className="flex items-center gap-1">
-            <Select
-              value={months[currentMonth.getMonth()]}
-              onValueChange={(val) => handleMonthChange(months.indexOf(val).toString())}
-            >
-              <SelectTrigger className="h-8 w-fit min-w-[100px] border-none bg-transparent hover:bg-accent font-semibold text-sm px-2 gap-1 shadow-none focus:ring-0">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {months.map((month) => (
-                  <SelectItem key={month} value={month}>
-                    {month}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={currentMonth.getFullYear().toString()}
-              onValueChange={handleYearChange}
-            >
-              <SelectTrigger className="h-8 w-fit border-none bg-transparent hover:bg-accent font-semibold text-sm px-2 gap-1 shadow-none focus:ring-0">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <ScrollArea className="h-72">
-                  {years.map((year) => (
-                    <SelectItem key={year} value={year.toString()}>
-                      {year}
-                    </SelectItem>
-                  ))}
-                </ScrollArea>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="h-7 w-7" 
-            onClick={goToNextMonth}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-
         <Calendar
           mode="single"
           selected={selectedDate}
           onSelect={handleSelect}
           month={currentMonth}
           onMonthChange={setCurrentMonth}
+          captionLayout="dropdown"
+          startMonth={startMonth}
+          endMonth={endMonth}
           className="p-3"
+          classNames={dropdownCaptionClassNames}
         />
       </CardContent>
       {!allDay && (
