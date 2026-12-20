@@ -52,7 +52,7 @@ interface RenameDocumentDialogProps {
   setSelectedProjectId: (id: string) => void;
   /** For create mode — called with (title, projectId); the dialog stays open when it resolves to nothing. */
   onCreate?: (title: string, projectId: string | null) => unknown;
-  /** For create mode — creates a project and returns it for selection. */
+  /** For create mode — returns the addable project with this name, creating it only when there is none (BUG-134). */
   onProjectCreate?: (name: string) => Promise<{ id: number | string } | null>;
   /** For edit mode */
   updateDiagram?: (id: string | number, name: string, options?: { silent?: boolean }) => void;
@@ -145,6 +145,9 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
         toast.error('Failed to create project');
         return;
       }
+      // onProjectCreate returns the existing Project when the name is taken (BUG-134); say so instead of a silent pick.
+      const existing = projectOptions.find((item) => String(item.id) === String(project.id));
+      if (existing) toast.info(`"${existing.name}" already exists, so it is selected.`);
       setSelectedProjectId(String(project.id));
       setIsAddingProject(false);
       setNewProjectName('');
