@@ -8,7 +8,7 @@ vi.mock('react', async original => ({
   useState: (value: unknown) => [value, vi.fn()],
   useEffect: vi.fn(),
 }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 
 import { RenameDocumentDialog } from './RenameDocumentDialog';

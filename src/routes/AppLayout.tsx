@@ -44,6 +44,7 @@ import {
 
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { apiFetch, isInstalledApp } from '@/lib/api';
+import { findOrCreateProject, loadSelectableProjects } from '@/lib/project-lookup';
 import { useTeams, type TeamSummary } from '@/hooks/useTeams';
 
 /** Replace parser-generated column UUID inside handle string with canvas column UUID.
@@ -214,15 +215,9 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     .filter((type) => type.value !== 'db-client' || isInstalledApp())
     .map((type) => ({ ...type, locked: type.value !== 'db-client' && isCloudFeatureLocked(type.capability) }));
   useEffect(() => {
-    if (isGuest) {
-      setSelectableProjects([]);
-      return;
-    }
+    // Guest Mode reads its local Projects; an empty list here made every new file create another "General" (BUG-134).
     let cancelled = false;
-    apiFetch('/api/projects/selectable')
-      .then(response => response.ok ? response.json() : { data: [] })
-      .then(body => { if (!cancelled) setSelectableProjects(Array.isArray(body.data) ? body.data : []); })
-      .catch(() => { if (!cancelled) setSelectableProjects([]); });
+    void loadSelectableProjects(isGuest).then(list => { if (!cancelled) setSelectableProjects(list ?? []); });
     return () => { cancelled = true; };
   }, [createDialogOpen, isGuest, isRenameDialogOpen, teamState.activeTeamId]);
   const teamSwitchInProgressRef = useRef(false);
@@ -752,7 +747,11 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
             selectedProjectId={renameProjectId}
             setSelectedProjectId={setRenameProjectId}
             onProjectCreate={async (name) => {
-              const project = await handleSidebarProjectCreate(name);
+              const { project } = await findOrCreateProject(name, {
+                load: () => loadSelectableProjects(isGuest),
+                fallback: selectableProjects,
+                create: handleSidebarProjectCreate,
+              });
               if (project) {
                 setSelectableProjects((current) => [
                   project,
