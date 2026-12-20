@@ -19,10 +19,10 @@ import { SmartTableRow, SmartTableCell, SmartTableHeader, SmartTableEngine } fro
 import TiptapLink from '@tiptap/extension-link';
 import TiptapImage from '@tiptap/extension-image';
 import Underline from '@tiptap/extension-underline';
-import DragHandle from '@tiptap/extension-drag-handle';
 import Mention from '@tiptap/extension-mention';
 
 import { compressImage, IMAGE_INPUT_ACCEPT } from '../lib/image-compression';
+import { createBlockDragHandle } from '../lib/tiptap/block-drag-handle';
 import { SlashMenu } from './SlashMenu';
 import { AnimatePresence } from 'framer-motion';
 import { marked } from 'marked';
@@ -409,28 +409,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     Underline,
     CalendarNode,
     CustomKeyboardShortcuts,
-    DragHandle.configure({
-      render: () => {
-        const element = document.createElement('div');
-        element.className = 'tiptap-block-drag-handle';
-        element.setAttribute('aria-label', 'Drag block');
-        element.setAttribute('title', 'Drag to move block');
-        element.textContent = '⋮⋮';
-        return element;
-      },
-      nested: true,
-      dragImageProperties: [
-        'color',
-        'background-color',
-        'font-family',
-        'font-size',
-        'font-weight',
-        'line-height',
-        'padding',
-        'border',
-        'border-radius',
-      ],
-    }),
+    createBlockDragHandle(),
   ], []);
 
   const editor = useEditor({
