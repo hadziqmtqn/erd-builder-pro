@@ -3,9 +3,8 @@
 import * as React from "react"
 import { Clock2Icon, Trash2 } from "lucide-react"
 
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
-import { cn } from "@/lib/utils"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import {
@@ -19,20 +18,6 @@ import {
 const thisYear = new Date().getFullYear()
 const startMonth = new Date(thisYear - 50, 0)
 const endMonth = new Date(thisYear + 49, 11)
-
-const dropdownCaptionClassNames = {
-  months: "relative flex flex-col gap-4",
-  month_caption: "flex h-8 w-full items-center justify-center px-8",
-  caption_label: "flex items-center gap-1 rounded-md px-2 text-sm font-semibold [&>svg]:size-3.5 [&>svg]:text-muted-foreground",
-  dropdowns: "flex h-8 items-center justify-center gap-1 text-sm",
-  dropdown_root: "relative rounded-md hover:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring/50",
-  dropdown: "absolute inset-0 cursor-pointer bg-popover opacity-0",
-  // Same height as the caption row, and the buttons sit in the nav's flow instead of the calendar's absolute corners,
-  // so the arrows line up with the month and year.
-  nav: "absolute inset-x-0 top-0 flex h-8 items-center justify-between",
-  button_previous: cn(buttonVariants({ variant: "ghost" }), "size-8 p-0 aria-disabled:opacity-50"),
-  button_next: cn(buttonVariants({ variant: "ghost" }), "size-8 p-0 aria-disabled:opacity-50"),
-}
 
 interface CalendarPickerProps {
   date?: string;
@@ -80,8 +65,6 @@ export function CalendarPicker({
           captionLayout="dropdown"
           startMonth={startMonth}
           endMonth={endMonth}
-          className="p-3"
-          classNames={dropdownCaptionClassNames}
         />
       </CardContent>
       {!allDay && (

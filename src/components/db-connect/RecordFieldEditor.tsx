@@ -188,13 +188,6 @@ export function RecordFieldEditor({
                   }));
                   setDatePickerOpenColumn(null);
                 }}
-                classNames={{
-                  month_caption: 'flex justify-center px-2 pt-2',
-                  caption_label: 'pointer-events-none relative z-[1] inline-flex whitespace-nowrap text-sm font-medium leading-none',
-                  dropdowns: 'flex items-center gap-2',
-                  dropdown_root: 'relative flex h-8 min-w-24 flex-row items-center justify-center gap-2 rounded-md border bg-background px-3 text-sm font-medium shadow-sm [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
-                  dropdown: 'absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0',
-                }}
               />
             </PopoverContent>
           </Popover>
