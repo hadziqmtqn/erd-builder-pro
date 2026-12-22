@@ -19,9 +19,12 @@ const AUDIENCES = new Set(["erd-self-host", "erd-self-host-instance-license"]);
 // stay in the SaaS signing environment and must never be shipped to clients.
 // Rotation (SH-006): release a runtime that trusts the new key, switch the SaaS to it,
 // then remove the old key in a later release.
-const OFFICIAL_LICENSE_PUBLIC_KEYS: ReadonlyMap<string, string> = new Map([
+export const OFFICIAL_LICENSE_PUBLIC_KEYS: ReadonlyMap<string, string> = new Map([
   ["production-1", `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEABi1Uek1UFOesLWNtuyL8T7+nZzbWIoBhNeRaQ/6w4Wk=
+-----END PUBLIC KEY-----`],
+  ["production-2", `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAuvRdC2ZxJz/TNSK+treijhYVlRbOsYqSc6o80waVs6Y=
 -----END PUBLIC KEY-----`],
 ]);
 // Official license service and issuers, used when ERDBPRO_LICENSE_API_URL or
