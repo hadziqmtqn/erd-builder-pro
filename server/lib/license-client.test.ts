@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +14,7 @@ import {
   getStoredLicense,
   hasEntitlementCapability,
   LicenseClientError,
+  OFFICIAL_LICENSE_PUBLIC_KEYS,
   storeInstanceLicense,
   verifyStoredInstanceLicense,
   verifySignedEntitlement,
@@ -362,6 +363,14 @@ describe("self-host license entitlement verification", () => {
     } catch (error) {
       expect(error).toMatchObject({ code: "LICENSE_SIGNATURE_INVALID" });
     }
+  });
+
+  it("bundles a distinct Ed25519 key for each official key ID during the rotation", () => {
+    const keys = [...OFFICIAL_LICENSE_PUBLIC_KEYS.values()].map((pem) => createPublicKey(pem));
+
+    expect([...OFFICIAL_LICENSE_PUBLIC_KEYS.keys()]).toEqual(["production-1", "production-2"]);
+    expect(keys.map((key) => key.asymmetricKeyType)).toEqual(["ed25519", "ed25519"]);
+    expect(keys[0].equals(keys[1])).toBe(false);
   });
 
   it.each(["production-9", "staging-1", "constructor", undefined])("rejects an official entitlement with the untrusted key ID %s", (kid) => {
