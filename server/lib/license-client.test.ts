@@ -364,6 +364,16 @@ describe("self-host license entitlement verification", () => {
     }
   });
 
+  it.each(["production-9", "staging-1", "constructor", undefined])("rejects an official entitlement with the untrusted key ID %s", (kid) => {
+    const { privateKey } = generateKeyPairSync("ed25519");
+    const signingInput = `${encode({ alg: "EdDSA", typ: "JWT", kid })}.${encode({ iss: "https://erdbuilderpro.com", env: "production" })}`;
+    const signature = sign(null, Buffer.from(signingInput), privateKey).toString("base64url");
+    process.env.NODE_ENV = "production";
+
+    expect(() => verifySignedEntitlement(`${signingInput}.${signature}`, "018f3f7e-1c33-43f2-a4e4-19b55e61d3fa"))
+      .toThrowError(expect.objectContaining({ code: "LICENSE_SIGNATURE_INVALID" }));
+  });
+
   it("trusts only the bundled staging key when the install opts into staging", () => {
     const installationId = "018f3f7e-1c33-43f2-a4e4-19b55e61d3fa";
     const keyPair = generateKeyPairSync("ed25519");
