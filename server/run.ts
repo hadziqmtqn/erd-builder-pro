@@ -18,6 +18,7 @@ import { setDbReady, setDbError } from "./lib/db-state.js";
 import { attachCloudLiveSync } from "./lib/cloud-live-sync.js";
 import { missingStaticAsset } from "./lib/missing-static-asset.js";
 import { precompressedAsset } from "./lib/precompressed-asset.js";
+import { exitWithApp } from "./lib/exit-with-app.js";
 
 const PORT = parseInt(process.env.PORT || "3000", 10);
 const isProd = process.env.NODE_ENV === "production";
@@ -255,6 +256,8 @@ if (isProd) {
     });
   }
 }
+
+if (process.env.ERDBPRO_EXIT_WITH_APP === "1") exitWithApp();
 
 const HOST = process.env.HOST || (isDesktopMode() ? "127.0.0.1" : "0.0.0.0");
 const server = app.listen(PORT, HOST, () => {

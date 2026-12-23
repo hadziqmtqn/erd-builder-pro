@@ -1,3 +1,5 @@
+mod leftover_server;
+
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -663,6 +665,11 @@ fn start_backend_server(app: &tauri::App) -> Result<(), Box<dyn std::error::Erro
         return Err(msg.into());
     }
 
+    // Before the steps that rebuild native modules and migrate the database, which an old server may still use.
+    if let Some(result) = leftover_server::free_port(3099, &win_path(&server_script)) {
+        startup_log(&log_dir, &result);
+    }
+
     // ── Step 1: Find Node.js ─────────────────────────────────────────
     startup_log(&log_dir, "Step 1: Locating Node.js…");
 
@@ -1288,6 +1295,10 @@ fn start_backend_server(app: &tauri::App) -> Result<(), Box<dyn std::error::Erro
         .env("DATABASE_URL", format!("file:{}", win_path(&db_path)))
         .env("ERD_INSTALL_MODE", "desktop")
         .env("ERDBPRO_MCP_COMMAND", win_path(&mcp_launcher))
+        // The server exits when this pipe closes, so it never outlives the app. The Windows updater and
+        // a crash end the app without the exit event that stops the server (BUG-141).
+        .env("ERDBPRO_EXIT_WITH_APP", "1")
+        .stdin(Stdio::piped())
         .current_dir(&app_data_dir)
         .stdout(server_stdout)
         .stderr(server_stderr);
