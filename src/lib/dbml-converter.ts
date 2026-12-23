@@ -1,11 +1,11 @@
-import { dbmlCore } from '@/lib/dbml-core';
+import { dbmlCore } from './dbml-core.js';
 import type { Node, Edge } from '@xyflow/react';
 import type { Entity } from '@/types';
-import { COLUMN_TYPES } from '@/lib/utils';
-import { normalizeColumnDefault, parseTypeModifiers, supportsColumnLength, supportsNumericPrecision } from '@/lib/column-metadata';
-import { parseSQLToERD } from '@/lib/sqlParser';
-import { autoLayoutERD } from './autoLayoutERD';
-import { alignErdHandles } from './erd-geometry';
+import { COLUMN_TYPES } from './utils.js';
+import { normalizeColumnDefault, parseTypeModifiers, supportsColumnLength, supportsNumericPrecision } from './column-metadata.js';
+import { parseSQLToERD } from './sqlParser.js';
+import { autoLayoutERD } from './autoLayoutERD.js';
+import { alignErdHandles } from './erd-geometry.js';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
@@ -15,7 +15,7 @@ import {
   parseDBMLTableName,
   readDBMLEnumNames,
   recommendedDBMLEnumName,
-} from '@/lib/dbml-utils';
+} from './dbml-utils.js';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(t => t.toUpperCase()));
 

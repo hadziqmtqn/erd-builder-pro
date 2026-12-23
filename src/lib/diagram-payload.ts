@@ -1,5 +1,5 @@
 import { Relationship } from '../types';
-import { RELATIONSHIP_TYPES } from './utils';
+import { RELATIONSHIP_TYPES } from './utils.js';
 
 export function getForeignKeyConstraintName(tableName: string, columnName: string) {
   return `fk_${tableName}_${columnName}`.toLowerCase();

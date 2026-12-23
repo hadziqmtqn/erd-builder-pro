@@ -1,6 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { FlowchartNodeData } from '@/components/FlowchartNode';
-import { autoLayoutFlowchart } from './autoLayoutFlowchart';
+import { autoLayoutFlowchart } from './autoLayoutFlowchart.js';
 
 export type FlowchartCanvas = { nodes: Node<FlowchartNodeData>[]; edges: Edge[] };
 export type FlowchartChange = { kind: 'Shape' | 'Connector'; status: 'Added' | 'Removed' | 'Changed'; label: string; detail: string };
