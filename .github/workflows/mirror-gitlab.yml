@@ -1,0 +1,61 @@
+name: Mirror to GitLab
+
+# Copies every branch and tag to the private GitLab project in vars.GITLAB_MIRROR (group/project).
+# A push only starts this workflow when the pushed branch contains this file; the daily run,
+# which uses the default branch, covers older branches and Dependabot pushes.
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  schedule:
+    - cron: "17 18 * * *" # 01:17 WIB
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-gitlab
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    # Forks do not have this variable, and Dependabot pushes cannot read Actions secrets.
+    if: vars.GITLAB_MIRROR != '' && github.actor != 'dependabot[bot]'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - name: Mirror branches and tags
+        shell: bash
+        env:
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          SOURCE_TOKEN: ${{ github.token }}
+          BACKUP_URL: git@gitlab.com:${{ vars.GITLAB_MIRROR }}.git
+          BACKUP_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
+          GITLAB_HOST_KEY: gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
+        run: |
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$BACKUP_SSH_KEY" > "$work/key"
+          printf '%s\n' "$GITLAB_HOST_KEY" > "$work/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $work/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$work/known_hosts"
+
+          git init --bare --quiet "$work/repo.git"
+          cd "$work/repo.git"
+
+          basic="$(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\n')"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          default_branch="$(git ls-remote --symref "$SOURCE_URL" HEAD | sed -n 's#^ref: refs/heads/\(.*\)[[:space:]]HEAD$#\1#p')"
+          test -n "$default_branch"
+          git fetch --quiet "$SOURCE_URL" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+
+          # Never force the default branch: if its history was rewritten, keep the backup and fail.
+          status=0
+          git push "$BACKUP_URL" "refs/heads/$default_branch:refs/heads/$default_branch" || status=1
+
+          # No --prune or --mirror: branches and tags deleted here stay in the backup.
+          git push "$BACKUP_URL" '+refs/heads/*:refs/heads/*' "^refs/heads/$default_branch" '+refs/tags/*:refs/tags/*'
+          exit "$status"
