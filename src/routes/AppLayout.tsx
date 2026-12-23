@@ -703,6 +703,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
           onOpenChange={setIsPermanentDeleteConfirmOpen}
           mode="permanent-delete"
           itemType={itemToDelete?.type || ''}
+          activeDocument={itemToDelete}
           onConfirm={confirmPermanentDelete}
           onAfterDelete={undefined}
         />

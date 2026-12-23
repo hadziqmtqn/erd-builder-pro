@@ -106,7 +106,8 @@ export function useTrashHandlers(params: UseTrashHandlersParams) {
 
   const handleTrashProjectPermanentDelete = useCallback((file: any) => {
     const id = typeof file === 'object' ? file.id : file;
-    setItemToDelete({ id, type: 'project' });
+    const name = typeof file === 'object' ? file.name : undefined;
+    setItemToDelete({ id, name, type: 'project' });
     setIsPermanentDeleteConfirmOpen(true);
   }, [setItemToDelete, setIsPermanentDeleteConfirmOpen]);
 

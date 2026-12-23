@@ -9,6 +9,7 @@ import { currentTeamScope, fileScopeWhere, projectScopeWhere } from "../../lib/t
 import { canAddFilesRole, projectRolesFor } from "../../lib/project-access.js";
 import { deleteEntityRevisions } from "../../lib/entity-history.js";
 import { hasActiveCloudCapability } from "../../lib/cloud-capability.js";
+import { projectRefusal } from "./refusal.js";
 import * as notesService from "../notes/service.js";
 import * as diagramsService from "../diagrams/service.js";
 import * as flowchartsService from "../flowcharts/service.js";
@@ -171,32 +172,11 @@ export async function updateProject(projectId: number, userId: string, name: str
 
 // ── Soft Delete + Cascade ──
 
-async function findCreatorProjectForDestructiveAction(projectId: number, userId: string) {
-  const project = await prisma?.project.findFirst({
-    where: { id: projectId, ...projectScopeWhere(userId) },
-    select: { id: true, userId: true, teamId: true },
-  });
-  if (!project || project.userId !== userId) return null;
-
-  const foreignOwnerWhere = {
-    projectId,
-    OR: [{ userId: { not: userId } }, { userId: null }],
-  };
-  const [diagram, note, drawing, flowchart] = await Promise.all([
-    prisma?.diagram.findFirst({ where: foreignOwnerWhere, select: { id: true } }),
-    prisma?.note.findFirst({ where: foreignOwnerWhere, select: { id: true } }),
-    prisma?.drawing.findFirst({ where: foreignOwnerWhere, select: { id: true } }),
-    prisma?.flowchart.findFirst({ where: foreignOwnerWhere, select: { id: true } }),
-  ]);
-  if (diagram || note || drawing || flowchart) return null;
-  return project;
-}
-
 export async function softDeleteProject(projectId: number, userId: string) {
   const now = new Date();
 
-  const project = await findCreatorProjectForDestructiveAction(projectId, userId);
-  if (!project) return { success: false };
+  const reason = await projectRefusal(projectId, userId);
+  if (reason) return { success: false, reason };
   await prisma?.project.updateMany({
     where: { id: projectId },
     data: { isDeleted: true, deletedAt: now },
@@ -220,8 +200,8 @@ export async function softDeleteProject(projectId: number, userId: string) {
 // ── Restore + Cascade ──
 
 export async function restoreProject(projectId: number, userId: string) {
-  const project = await findCreatorProjectForDestructiveAction(projectId, userId);
-  if (!project) return { success: false };
+  const reason = await projectRefusal(projectId, userId);
+  if (reason) return { success: false, reason };
   await prisma?.project.updateMany({
     where: { id: projectId },
     data: { isDeleted: false, deletedAt: null },
@@ -245,8 +225,8 @@ export async function restoreProject(projectId: number, userId: string) {
 // ── Permanent Delete + Cascade + R2 cleanup ──
 
 export async function permanentDeleteProject(projectId: number, userId: string) {
-  const project = await findCreatorProjectForDestructiveAction(projectId, userId);
-  if (!project) return { success: false };
+  const reason = await projectRefusal(projectId, userId);
+  if (reason) return { success: false, reason };
   if (isDesktopMode()) {
     await (prisma as any)?.dbClient.deleteMany({ where: { projectId, userId } });
   }

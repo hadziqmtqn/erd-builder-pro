@@ -7,8 +7,9 @@ const mocks = vi.hoisted(() => ({
     create: vi.fn().mockImplementation(({ data }) => Promise.resolve({ id: 1, ...data })),
     findFirst: vi.fn(),
     updateMany: vi.fn(),
+    deleteMany: vi.fn(),
   },
-  file: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn(), updateMany: vi.fn() },
+  file: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
   teamMember: { findFirst: vi.fn() },
   projectAccessGrant: { findMany: vi.fn() },
 }));
@@ -29,7 +30,7 @@ vi.mock("../../lib/storage.js", () => ({ getStorageClientForUser: vi.fn() }));
 vi.mock("../teams/service.js", () => ({ canManageTeam: vi.fn().mockResolvedValue(false) }));
 
 import { runWithTeamScope } from "../../lib/team-scope.js";
-import { createProject, listProjects, listSelectableProjects, softDeleteProject } from "./service.js";
+import { createProject, listProjects, listSelectableProjects, permanentDeleteProject, restoreProject, softDeleteProject } from "./service.js";
 
 describe("Team project scope", () => {
   it("lists by active team and creates a shared Team project", async () => {
@@ -94,17 +95,24 @@ describe("Team project scope", () => {
     expect(personal).toEqual([{ id: 9, userId: "member-1", canAddFiles: true }]);
   });
 
-  it("rejects non-creators and cascade deletion across another creator's file", async () => {
-    mocks.project.findFirst.mockResolvedValue({ id: 1, userId: "creator-1", teamId: "team-1" });
+  it.each([
+    ["softDeleteProject", softDeleteProject],
+    ["restoreProject", restoreProject],
+    ["permanentDeleteProject", permanentDeleteProject],
+  ])("%s rejects non-creators and a cascade across another creator's file", async (_name, action) => {
+    mocks.project.findFirst.mockResolvedValue({ userId: "creator-1" });
 
     await runWithTeamScope({ mode: "team", teamId: "team-1" }, async () => {
-      expect(await softDeleteProject(1, "member-1")).toEqual({ success: false });
+      expect(await action(1, "member-1")).toEqual({ success: false, reason: "not_creator" });
 
       mocks.file.findFirst.mockReset();
-      mocks.file.findFirst.mockResolvedValueOnce({ id: 9 }).mockResolvedValue(null);
-      expect(await softDeleteProject(1, "creator-1")).toEqual({ success: false });
+      mocks.file.findFirst.mockResolvedValueOnce({ isDeleted: false }).mockResolvedValue(null);
+      expect(await action(1, "creator-1")).toEqual({ success: false, reason: "member_files" });
     });
 
     expect(mocks.project.updateMany).not.toHaveBeenCalled();
+    expect(mocks.file.updateMany).not.toHaveBeenCalled();
+    expect(mocks.project.deleteMany).not.toHaveBeenCalled();
+    expect(mocks.file.deleteMany).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,19 @@ import { Project } from '../types';
 import { localPersistence } from '../lib/localPersistence';
 import { apiFetch } from '../lib/api';
 
+/** Sends a Project request and says why it was refused, so a refusal never looks like a success (BUG-139). */
+async function requestProject(path: string, method: 'POST' | 'DELETE', fallback: string): Promise<boolean> {
+  try {
+    const res = await apiFetch(path, { method });
+    if (res.ok) return true;
+    const body = await res.json().catch(() => null);
+    toast.error(body?.error || fallback, { duration: 10000 });
+  } catch {
+    toast.error(fallback);
+  }
+  return false;
+}
+
 export function useProjects(isGuest: boolean = false) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<number | string | null>(null);
@@ -190,16 +203,11 @@ export function useProjects(isGuest: boolean = false) {
       return true;
     }
 
-    try {
-      const res = await apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setProjects(prev => prev.filter(p => p.id !== id));
-        if (activeProjectId === id) setActiveProjectId(null);
-        toast.success('Project moved to trash');
-        return true;
-      }
-    } catch (err) {}
-    return false;
+    if (!await requestProject(`/api/projects/${id}`, 'DELETE', 'Could not move the Project to the Trash. Please try again.')) return false;
+    setProjects(prev => prev.filter(p => p.id !== id));
+    if (activeProjectId === id) setActiveProjectId(null);
+    toast.success('Project moved to trash');
+    return true;
   };
 
   const restoreProject = async (id: number | string) => {
@@ -227,7 +235,7 @@ export function useProjects(isGuest: boolean = false) {
       }
       return;
     }
-    await apiFetch(`/api/projects/${id}/restore`, { method: 'POST' });
+    if (!await requestProject(`/api/projects/${id}/restore`, 'POST', 'Could not restore the Project. Please try again.')) return;
     fetchProjects();
   };
 
@@ -238,7 +246,7 @@ export function useProjects(isGuest: boolean = false) {
       toast.success('Project permanently deleted from local');
       return;
     }
-    await apiFetch(`/api/projects/${id}/permanent`, { method: 'DELETE' });
+    if (!await requestProject(`/api/projects/${id}/permanent`, 'DELETE', 'Could not permanently delete the Project. Please try again.')) return;
     setProjects(prev => prev.filter(p => p.id !== id));
   };
 
