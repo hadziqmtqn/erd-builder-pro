@@ -249,6 +249,39 @@ describe.skipIf(!enabled)("COL-004 project roles in an isolated PostgreSQL schem
     expect(await inTeam(() => notes.softDeleteNote(note.uid, users.creator))).toMatchObject({ success: true });
   });
 
+  it("BUG-139 says why other members' files keep a Project, and lets it go once they follow the advice", async () => {
+    const [projects, { projectRefusal }] = await Promise.all([import("./service.js"), import("./refusal.js")]);
+    const refusal = (userId = users.creator, projectId = project.id) => inTeam(() => projectRefusal(projectId, userId));
+    const file = (userId: string, isDeleted: boolean) => ({ projectId: project.id, userId, uid: id(), title: "Theirs", isDeleted });
+    expect(await refusal()).toBeNull();
+    // A Manager, another Team's Project and a Project that does not exist all get the same answer.
+    expect([await refusal(users.manager), await refusal(users.creator, otherProject.id), await refusal(users.creator, -1)]).toEqual(["not_creator", "not_creator", "not_creator"]);
+
+    const trashed = await fixture.db.note.create({ data: file(users.editor, true) });
+    await fixture.db.flowchart.create({ data: file(users.viewer, true) });
+    expect(await refusal()).toBe("member_files_in_trash");
+    const active = await fixture.db.note.create({ data: file(users.editor, false) });
+    expect(await refusal()).toBe("member_files");
+
+    const before = await fixture.db.note.findMany({ where: { projectId: project.id }, orderBy: { id: "asc" } });
+    for (const action of [projects.softDeleteProject, projects.restoreProject, projects.permanentDeleteProject]) {
+      expect(await inTeam(() => action(project.id, users.creator))).toEqual({ success: false, reason: "member_files" });
+    }
+    expect(await fixture.db.note.findMany({ where: { projectId: project.id }, orderBy: { id: "asc" } })).toEqual(before);
+    expect(await fixture.db.project.findUnique({ where: { id: project.id } })).toMatchObject({ isDeleted: false, deletedAt: null });
+
+    // What the messages tell members to do: move an active file, restore and move a trashed one, or delete it permanently.
+    const second = await fixture.db.project.create({ data: { name: "Second", teamId, userId: users.editor } });
+    expect(await inTeam(() => notes.updateNote(active.uid, users.editor, { projectId: second.id }))).toMatchObject({ success: true });
+    expect(await refusal()).toBe("member_files_in_trash");
+    expect(await inTeam(() => notes.restoreNote(trashed.uid, users.editor))).toMatchObject({ success: true });
+    expect(await inTeam(() => notes.updateNote(trashed.uid, users.editor, { projectId: second.id }))).toMatchObject({ success: true });
+    await fixture.db.flowchart.deleteMany({ where: { projectId: project.id, userId: users.viewer } });
+    expect(await refusal()).toBeNull();
+    expect(await inTeam(() => projects.softDeleteProject(project.id, users.creator))).toEqual({ success: true });
+    expect(await fixture.db.note.findMany({ where: { projectId: second.id }, select: { isDeleted: true } })).toEqual([{ isDeleted: false }, { isDeleted: false }]);
+  });
+
   it("manages grants end to end: list, change, audit, remove, and cascade with the Project", async () => {
     const list = await inTeam(() => access.listProjectAccess(project.id, users.manager));
     expect(list.ok && Object.fromEntries(list.data.members.map((member) => [member.name, member.role]))).toEqual({

@@ -144,7 +144,7 @@ export function WorkspaceProvider({
   const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
   const [isPermanentDeleteConfirmOpen, setIsPermanentDeleteConfirmOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [itemToDelete, setItemToDelete] = useState<{ id: number | string; type: string; uid?: string } | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<{ id: number | string; type: string; uid?: string; name?: string } | null>(null);
   const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [renameProjectId, setRenameProjectId] = useState('none');

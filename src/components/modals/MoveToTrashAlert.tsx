@@ -20,7 +20,7 @@ interface MoveToTrashAlertProps {
   onOpenChange: (open: boolean) => void;
   mode?: ConfirmMode;
 
-  // For 'move-to-trash' mode: the document or project being moved
+  // The document or Project being moved; 'permanent-delete' mode only reads a Project's name from it
   activeDocument?: any;
   view?: string; // 'erd' | 'notes' | 'drawings' | 'flowchart' | 'project'
   deleteDiagram?: (id: number | string) => Promise<void> | void;
@@ -85,7 +85,6 @@ export const MoveToTrashAlert: React.FC<MoveToTrashAlertProps> = ({
   const itemLabel = itemType === 'erd' ? 'diagram'
     : itemType === 'notes' ? 'note'
     : itemType === 'drawings' ? 'drawing'
-    : itemType === 'project' ? 'workspace'
     : 'item';
 
   if (mode === 'permanent-delete') {
@@ -100,9 +99,9 @@ export const MoveToTrashAlert: React.FC<MoveToTrashAlertProps> = ({
             <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogBody>
-            <AlertDialogDescription>
+            <AlertDialogDescription className="break-words">
               {isProject ? (
-                <>This action cannot be undone. Deleting this workspace will also permanently delete all
+                <>This action cannot be undone. Deleting the Project <strong>{activeDocument?.name}</strong> will also permanently delete all
                   <strong> notes, diagrams, drawings, and flowcharts</strong> inside it.</>
               ) : (
                 <>This action cannot be undone. This will permanently delete the <strong>{itemLabel}</strong> from our servers.</>
@@ -129,10 +128,10 @@ export const MoveToTrashAlert: React.FC<MoveToTrashAlertProps> = ({
           <AlertDialogMedia className={isDocument ? 'bg-destructive/10' : 'bg-destructive/10'}>
             <Trash2 className="w-5 h-5 text-destructive" />
           </AlertDialogMedia>
-          <AlertDialogTitle>{isDocument ? 'Move to Trash?' : 'Delete Workspace?'}</AlertDialogTitle>
+          <AlertDialogTitle>{isDocument ? 'Move to Trash?' : 'Delete Project?'}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogBody>
-          <AlertDialogDescription>
+          <AlertDialogDescription className="break-words">
             {isDocument ? (
               <>
                 Are you sure you want to move <strong>{activeDocument?.title || activeDocument?.name || 'this item'}</strong> to trash?
@@ -141,7 +140,7 @@ export const MoveToTrashAlert: React.FC<MoveToTrashAlertProps> = ({
               </>
             ) : (
               <>
-                This will move the workspace and all its contents to trash.
+                This will move the Project <strong>{activeDocument?.name}</strong> and all its contents to trash.
                 <br />
                 You can restore it later from the trash bin.
               </>

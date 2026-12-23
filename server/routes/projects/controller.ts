@@ -1,6 +1,7 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { handleError } from "../../lib/utils.js";
 import * as svc from "./service.js";
+import { refusalMessage } from "./refusal.js";
 import { clearProjectAccess, isGrantableRole, listProjectAccess, setProjectAccess, type AccessResult } from "./access.js";
 
 export async function list(req: ExpressRequest, res: ExpressResponse): Promise<void> {
@@ -54,7 +55,7 @@ export async function remove(req: ExpressRequest, res: ExpressResponse): Promise
     const projectId = Number(req.params.id);
     const userId = (req as any).user.id;
     const result = await svc.softDeleteProject(projectId, userId);
-    if (!result.success) { res.status(403).json({ error: "Only the Project creator can delete this Project and its files." }); return; }
+    if (!result.success) { res.status(403).json({ error: refusalMessage("delete", result.reason) }); return; }
     res.json(result);
   } catch (err: any) {
     handleError(res, err, "Failed to delete project");
@@ -66,7 +67,7 @@ export async function restore(req: ExpressRequest, res: ExpressResponse): Promis
     const projectId = Number(req.params.id);
     const userId = (req as any).user.id;
     const result = await svc.restoreProject(projectId, userId);
-    if (!result.success) { res.status(403).json({ error: "Only the Project creator can restore this Project and its files." }); return; }
+    if (!result.success) { res.status(403).json({ error: refusalMessage("restore", result.reason) }); return; }
     res.json(result);
   } catch (err: any) {
     handleError(res, err, "Failed to restore project");
@@ -78,7 +79,7 @@ export async function permanentDelete(req: ExpressRequest, res: ExpressResponse)
     const projectId = Number(req.params.id);
     const userId = (req as any).user.id;
     const result = await svc.permanentDeleteProject(projectId, userId);
-    if (!result.success) { res.status(403).json({ error: "Only the Project creator can permanently delete this Project and its files." }); return; }
+    if (!result.success) { res.status(403).json({ error: refusalMessage("permanently delete", result.reason) }); return; }
     res.json(result);
   } catch (err: any) {
     handleError(res, err, "Failed to permanently delete project");
