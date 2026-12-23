@@ -1,6 +1,6 @@
 import { applyNodeChanges, type Edge, type Node, type NodeChange, type XYPosition } from '@xyflow/react';
 import type { Entity } from '@/types';
-import { formatColumnType } from './column-metadata';
+import { formatColumnType } from './column-metadata.js';
 
 export const TABLE_GAP = 32;
 

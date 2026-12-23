@@ -1,9 +1,9 @@
 import { Entity, Column } from '../types';
 import { Node, Edge } from '@xyflow/react';
-import { COLUMN_TYPES } from './utils';
-import { parseTypeModifiers } from './column-metadata';
-import { autoLayoutERD } from './autoLayoutERD';
-import { alignErdHandles } from './erd-geometry';
+import { COLUMN_TYPES } from './utils.js';
+import { parseTypeModifiers } from './column-metadata.js';
+import { autoLayoutERD } from './autoLayoutERD.js';
+import { alignErdHandles } from './erd-geometry.js';
 
 /**
  * Normalizes SQL data types to match the ERD tool's internal types.

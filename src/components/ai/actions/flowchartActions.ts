@@ -1,9 +1,9 @@
 import { Node, Edge, MarkerType } from '@xyflow/react';
 import { FlowchartNodeData, FlowchartShape } from '../../FlowchartNode';
-import { extractFlowchartJSON } from '../chatUtils';
-import { autoLayoutFlowchart } from '@/lib/autoLayoutFlowchart';
-import { DEFAULT_FLOWCHART_COLOR } from '@/components/flowchart/flowchartColors';
-import { appendFlowchart } from '@/lib/flowchart-preview';
+import { extractFlowchartJSON } from '../chatUtils.js';
+import { autoLayoutFlowchart } from '../../../lib/autoLayoutFlowchart.js';
+import { DEFAULT_FLOWCHART_COLOR } from '../../flowchart/flowchartColors.js';
+import { appendFlowchart } from '../../../lib/flowchart-preview.js';
 
 const MAX_AI_NODES = 60;
 const MAX_AI_TEXT_BYTES = 512_000;

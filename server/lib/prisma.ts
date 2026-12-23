@@ -68,13 +68,14 @@ type PrismaClientConstructor = new (options: {
 
 function runtimePrismaClient(): PrismaClientConstructor {
   const url = resolveDatabaseUrl();
-  const packageName = isSqliteUrl(url)
-    ? "@erdbpro/prisma-sqlite"
+  // Keep each package name literal: Vercel ships only the packages its file tracer can read from the code.
+  const client = isSqliteUrl(url)
+    ? require("@erdbpro/prisma-sqlite")
     : isLocalPostgres()
-      ? "@erdbpro/prisma-pg-local"
-      : "@erdbpro/prisma-pg-supabase";
+      ? require("@erdbpro/prisma-pg-local")
+      : require("@erdbpro/prisma-pg-supabase");
 
-  return require(packageName).PrismaClient as PrismaClientConstructor;
+  return client.PrismaClient as PrismaClientConstructor;
 }
 
 function createPrismaClient(): PrismaClient {

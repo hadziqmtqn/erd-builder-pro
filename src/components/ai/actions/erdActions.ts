@@ -1,12 +1,12 @@
 import { Node, Edge } from '@xyflow/react';
 import { Entity, Column } from '@/types';
-import { parseSQLToERD, parseSqlDdl } from '@/lib/sqlParser';
-import { dbmlToERD } from '@/lib/dbml-converter';
-import { COLUMN_TYPES } from '@/lib/utils';
-import { parseTypeModifiers, supportsColumnLength, supportsNumericPrecision } from '@/lib/column-metadata';
-import { extractDBML } from '../chatUtils';
-import { separateTables, tableSize } from '@/lib/erd-geometry';
-import { relationKey, relationKeyFor } from '@/lib/schema-diff';
+import { parseSQLToERD, parseSqlDdl } from '../../../lib/sqlParser.js';
+import { dbmlToERD } from '../../../lib/dbml-converter.js';
+import { COLUMN_TYPES } from '../../../lib/utils.js';
+import { parseTypeModifiers, supportsColumnLength, supportsNumericPrecision } from '../../../lib/column-metadata.js';
+import { extractDBML } from '../chatUtils.js';
+import { separateTables, tableSize } from '../../../lib/erd-geometry.js';
+import { relationKey, relationKeyFor } from '../../../lib/schema-diff.js';
 
 function cleanIdentifier(id: string): string {
   return id.replace(/["`[\]]/g, '').trim();

@@ -1,6 +1,6 @@
 import type { Node, Edge } from '@xyflow/react';
 import type { Entity } from '@/types';
-import { tableSize } from './erd-geometry';
+import { tableSize } from './erd-geometry.js';
 
 export function autoLayoutERD(nodes: Node<Entity>[], edges: Edge[]): Node<Entity>[] {
   if (!nodes.length) return nodes;
