@@ -104,13 +104,12 @@ Enum unused_kind
       ["  Note // more\n  {\n    'заказы: one { per checkout' // for support\n  }", "  Note: 'One' // more // for support"]));
   });
 
-  it('opens checks, which the app refuses, so only that text is written again', () => {
+  it('opens checks too, so only the check the app does not read is written again', () => {
     const text = 'Table users\n{\n  id int [pk] // never reused\n  Checks // by hand\n  {\n    `id > 0` // no zero\n  }\n}\n';
-    expect(() => dbmlToERD(text)).toThrow();
     const { nodes, edges } = dbmlToERD('Table users {\n  id int [pk]\n  Checks {\n    `id > 0`\n  }\n}\n');
 
     expect(syncDBMLWithCanvas(text, nodes, edges)).toBe(
-      'Table users {\n  id INT [pk, not null] // never reused\n  Checks { // by hand\n    // no zero\n    `id > 0`\n  }\n}\n');
+      'Table users\n{\n  id int [pk] // never reused\n  Checks { // by hand\n    // no zero\n    `id > 0`\n  }\n}\n');
   });
 });
 
@@ -146,6 +145,15 @@ describe('Blocks and notes written in other ways', () => {
     columnOf(canvas, 'orders', '').name = 'amount';
     expect(syncDBMLWithCanvas(between, canvas.nodes, canvas.edges)).toBe(replaced(text,
       ['total int', 'amount INT'], ['Indexes { total [name: "a"] (id, total) [name: "b"] } // reports', lines('amount')]));
+  });
+
+  it('writes checks on one line again as a whole, and only when one of them changes', () => {
+    const text = 'Table orders {\n  id int [pk]\n  Indexes { id [name: "a"] }\n  Checks { `id > 0` [name: \'a\'] `id < 9` } // sane\n}\n';
+    const line = "Checks { `id > 0` [name: 'a'] `id < 9` } // sane";
+
+    expect(edit(text, addColumn('orders'))).toBe(replaced(text, ['[pk]\n', '[pk]\n  extra INT\n']));
+    expect(edit(text, canvas => { tableOf(canvas, 'orders').data.constraints!.find(item => item.name === 'a')!.expression = 'id > 1'; }))
+      .toBe(replaced(text, [line, "Checks { // sane\n    `id < 9`\n    `id > 1` [name: 'a']\n  }"]));
   });
 
   it('puts the comment of a check above it once the canvas has that check too', () => {

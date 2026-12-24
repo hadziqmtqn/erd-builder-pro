@@ -10,7 +10,8 @@ import {
   parseDBMLTableName,
   readDBMLEnumNames,
 } from '@/lib/dbml-utils';
-import { blankDBMLChecks, normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '@/lib/dbml-converter';
+import { blankDBMLChecks } from '@/lib/dbml-checks';
+import { normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '@/lib/dbml-converter';
 import { loadDbmlCore } from '@/lib/dbml-core';
 import { DBML_ERRORS } from '@/lib/erd-plain-labels';
 import { stripDBMLQuotesAndComments } from './dbml-editor-utils';
@@ -20,7 +21,8 @@ const VALID_TYPES = new Set(COLUMN_TYPES.map(type => type.toUpperCase()));
 export function createDBMLLinter() {
   return linter(async view => {
     const doc = view.state.doc;
-    const text = doc.toString();
+    // As `dbmlToERD` reads it. Every line keeps its place, so the positions fit the document.
+    const text = blankDBMLChecks(doc.toString());
     const diagnostics: Diagnostic[] = [];
     const lines = text.split('\n');
     const enumNames = readDBMLEnumNames(lines);
@@ -28,7 +30,7 @@ export function createDBMLLinter() {
     addTypeDiagnostics(lines, doc, enumNames, diagnostics);
     addRelationshipDiagnostics(lines, doc, diagnostics);
     addEnumDiagnostics(text, lines, doc, diagnostics);
-    await addParserDiagnostics(blankDBMLChecks(text), lines, doc, diagnostics);
+    await addParserDiagnostics(text, lines, doc, diagnostics);
 
     return diagnostics;
   }, { delay: 500 });
