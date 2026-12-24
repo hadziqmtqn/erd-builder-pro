@@ -9,15 +9,20 @@ import { alignErdHandles } from './erd-geometry.js';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
+  formatDBMLDefault,
+  hideDefaultBackticks,
   normalizeDBMLTypeName,
   parseDBMLColumn,
   parseDBMLRef,
   parseDBMLTableName,
   readDBMLEnumNames,
   recommendedDBMLEnumName,
+  restoreDefaultBackticks,
 } from './dbml-utils.js';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(t => t.toUpperCase()));
+// Allows no quote before the default, so text inside a note or a string is never taken for one.
+const NUMBER_DEFAULT_RE = /^(\s*\[[^'"`\]]*\bdefault\s*:\s*)(-?\d+(?:\.\d+)?)(?=\s*[,\]])/i;
 
 function parseInlineEnumValues(typeName: string): string[] | null {
   const match = typeName.trim().match(/^enum\s*\(([\s\S]*)\)$/i);
@@ -95,7 +100,7 @@ function normalizeInlineRef(line: string, currentTable: string): string | null {
 }
 
 function normalizeDBMLForParser(text: string): string {
-  const lines = normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text)).split(/\r?\n/);
+  const lines = hideDefaultBackticks(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text))).split(/\r?\n/);
   const normalizedLines: string[] = [];
   const generatedEnums: { name: string; values: string[] }[] = [];
   const generatedRefs: string[] = [];
@@ -139,17 +144,19 @@ function normalizeDBMLForParser(text: string): string {
     if (inTable && trimmed && !trimmed.startsWith('//')) {
       const column = parseColumnLine(line);
       if (column) {
+        // The parser reads `0.00` as 0 and rounds large integers. An expression stays as written.
+        const suffix = column.suffix.replace(NUMBER_DEFAULT_RE, '$1`$2`');
         const enumValues = parseInlineEnumValues(column.typeName);
         if (enumValues) {
           const enumName = normalizeGeneratedEnumName(currentTable, column.columnName);
           generatedEnums.push({ name: enumName, values: enumValues });
-          normalizedLines.push(`${column.prefix}${enumName}${column.suffix}`);
+          normalizedLines.push(`${column.prefix}${enumName}${suffix}`);
           continue;
         }
 
         const normalizedType = normalizeDBMLTypeName(column.typeName);
-        if (normalizedType !== column.typeName) {
-          normalizedLines.push(`${column.prefix}${normalizedType}${column.suffix}`);
+        if (normalizedType !== column.typeName || suffix !== column.suffix) {
+          normalizedLines.push(`${column.prefix}${normalizedType}${suffix}`);
           continue;
         }
       }
@@ -289,7 +296,7 @@ function dbmlValue(value: any): string | null {
       ? value.value
       : value.name ?? value.type ?? JSON.stringify(value);
     if (raw === null) return 'NULL';
-    return value.type === 'string' ? `'${String(raw).replace(/'/g, "\\'")}'` : String(raw);
+    return value.type === 'string' ? `'${String(raw).replace(/'/g, "\\'")}'` : restoreDefaultBackticks(String(raw));
   }
   return String(value);
 }
@@ -526,6 +533,9 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
   try {
     const db = Parser.parse(normalizedDBML, 'dbml');
     normalizedModel = db.normalize();
+    // Defaults are read from the model, so they stay out of the SQL. There, a `#` or `--` in one could be taken for a
+    // comment and drop the columns and tables after it.
+    for (const field of db.schemas.flatMap(schema => schema.tables).flatMap(table => table.fields)) field.dbdefault = null;
     sql = ModelExporter.export(db, 'postgres');
   } catch (e: any) {
     const diags = e?.diags;
@@ -745,7 +755,7 @@ export function erdToDBML(nodes: Node<Entity>[], edges: Edge[]): string {
       if (col.is_nullable === false) settings.push('not null');
       if (col.is_unique) settings.push('unique');
       const defaultValue = normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
-      if (defaultValue) settings.push(`default: ${defaultValue}`);
+      if (defaultValue) settings.push(`default: ${formatDBMLDefault(defaultValue)}`);
       if (col.comment) settings.push(`note: '${col.comment.replace(/'/g, "\\'")}'`);
       const suffix = settings.length ? ` [${settings.join(', ')}]` : '';
       const colName = needsQuote(col.name) ? `"${col.name}"` : col.name;

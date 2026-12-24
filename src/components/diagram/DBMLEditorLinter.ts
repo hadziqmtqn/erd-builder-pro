@@ -3,6 +3,7 @@ import { COLUMN_TYPES } from '@/lib/utils';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
+  hideDefaultBackticks,
   normalizeDBMLTypeName,
   parseDBMLColumn,
   parseDBMLRef,
@@ -162,7 +163,7 @@ async function addParserDiagnostics(
 
   const { Parser } = await loadDbmlCore();
   try {
-    Parser.parse(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text)), 'dbml');
+    Parser.parse(hideDefaultBackticks(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text))), 'dbml');
   } catch (error: any) {
     for (const diagnostic of error?.diags || []) {
       const line = diagnostic.location?.start?.line;
