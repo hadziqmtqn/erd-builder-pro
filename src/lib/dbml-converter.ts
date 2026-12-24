@@ -578,6 +578,16 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
         entity_id: node.id,
         column_ids: index.column_names.map((name: string) => node.data.columns.find(column => column.name.toLowerCase() === name.toLowerCase())?.id).filter(Boolean),
       }));
+    } else {
+      // The table that DBML makes for a `<>` relation is not in the model, so its key is read from the columns.
+      const key = node.data.columns.filter(column => column.is_pk);
+      node.data.constraints = key.length < 2 ? [] : [{
+        id: metadataId('constraint', node.data.name, `primary_key:${key.map(column => column.name).join(',')}`),
+        entity_id: node.id,
+        kind: 'primary_key',
+        name: null,
+        column_ids: key.map(column => column.id),
+      }];
     }
     for (const column of node.data.columns) {
       const metadata = columnMetadata.get(`${node.data.name.toLowerCase()}\u0000${column.name.toLowerCase()}`);

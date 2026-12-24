@@ -45,7 +45,7 @@ import { setSchemaCache } from '@/hooks/useDataViewerHelpers';
 import { styleErdEdges } from '@/lib/erd-edge-style';
 import { ERD_HISTORY_PREVIEW_EVENT, type ErdHistoryPreview } from '@/lib/history-diagram';
 import { ERD_REPOSITORY_APPLIED_EVENT, ERD_REPOSITORY_PREVIEW_EVENT, type RepositoryPreview } from '@/lib/repository-preview';
-import { erdToDBML } from '@/lib/dbml-converter';
+import { syncDBMLWithCanvas } from '@/lib/dbml-canvas-sync';
 import { isDbmlCoreLoaded, loadDbmlCore, preloadDbmlCore } from '@/lib/dbml-core';
 import { constrainDbClientChanges, constrainTableChanges, tableSize } from '@/lib/erd-geometry';
 import { ERDRoutedEdge, ERDRoutingContext } from '@/components/diagram/ERDRoutedEdge';
@@ -705,7 +705,7 @@ const ERDViewComponent = ({
       const repositoryDbml = pendingDiff.source === 'repository'
         ? approvedChangeIds.length === diffResult.changes.length && pendingDiff.dbmlSource
           ? pendingDiff.dbmlSource
-          : erdToDBML(finalNodes, finalEdges)
+          : syncDBMLWithCanvas(activeDiagram?.dbml_source ?? '', finalNodes, finalEdges)
         : undefined;
       const saveOptions = repositoryDbml
         ? { dbmlSource: repositoryDbml }
@@ -717,7 +717,7 @@ const ERDViewComponent = ({
         }
       }).catch(err => console.error('Error saving after merge:', err));
     }
-  }, [pendingDiff, approvedChangeIds, setNodes, setEdges, saveDiagram, triggerDebouncedSync, getViewport, isReadOnly, isProductionDb, onDatabaseSchemaApplied, sourceConnectionId, activeDiagram?.uid]);
+  }, [pendingDiff, approvedChangeIds, setNodes, setEdges, saveDiagram, triggerDebouncedSync, getViewport, isReadOnly, isProductionDb, onDatabaseSchemaApplied, sourceConnectionId, activeDiagram?.uid, activeDiagram?.dbml_source]);
 
   const defaultEdgeOptions = React.useMemo(() => ({
     type: 'smoothstep' as const,

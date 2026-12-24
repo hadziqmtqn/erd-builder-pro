@@ -15,7 +15,6 @@ const ENUM_HEADER_RE = /^\s*Enum\s+(?:"([^"]+)"|(\w+))\s*\{/i;
 const COLUMN_DEF_RE = /^\s*(?:"([^"]+)"|(\w+))\s+(\[[^\]]+\]|"[^"]+"|[A-Za-z_][\w]*(?:\s*\([^)]*\))?|[^\s\[]+)/;
 const STANDALONE_REF_RE = /^\s*Ref(?:\s+(?:"[^"]+"|\w+))?\s*:\s*(?:"([^"]+)"|(\w+))\.(?:"([^"]+)"|([^\s\].]+))\s*[><-]\s*(?:"([^"]+)"|(\w+))\.(?:"([^"]+)"|([^\s\].]+))/i;
 const INLINE_REF_RE = /\[\s*ref\s*:\s*[><-]\s*(?:"([^"]+)"|(\w+))\."?([^".\]]+)"?\s*\]/i;
-const ENUM_BLOCK_RE = /^\s*Enum\s+(?:"([^"]+)"|(\w+))\s*\{[\s\S]*?^\s*\}/gim;
 // What DBML reads after `default:` without backticks. A value already in backticks stays as it is.
 const DEFAULT_LITERAL_RE = /^(?:-?\d+(?:\.\d+)?|true|false|null|'(?:[^'\\]|\\'|\\(?!'))*'|"(?:[^"\\]|\\"|\\(?!"))*"|`[^`]*`)$/i;
 // The closing backtick comes before `,` or `]`, so an expression can end in a backslash.
@@ -103,18 +102,6 @@ export function findEnumNamingErrors(text: string): { line: number; table: strin
   }
 
   return errors;
-}
-
-export function dedupeDBMLEnumBlocks(text: string): string {
-  const seen = new Set<string>();
-  return text
-    .replace(ENUM_BLOCK_RE, (block, quotedName, bareName) => {
-      const name = String(quotedName || bareName || '').toLowerCase();
-      if (seen.has(name)) return '';
-      seen.add(name);
-      return block;
-    })
-    .replace(/\n{3,}/g, '\n\n');
 }
 
 export function buildDBMLTableDefinitions(lines: string[]): TableParseResult {
