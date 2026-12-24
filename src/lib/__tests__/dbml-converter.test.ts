@@ -301,6 +301,21 @@ Ref "posts_user_id_fk": posts.user_id > users.id [delete: cascade, update: casca
     expect(reparsed.edges[0].data).toMatchObject({ constraint_name: 'posts_user_id_fk', on_delete: 'cascade', on_update: 'cascade' });
   });
 
+  it('reports the line of an error after a Checks block as it is in the text', () => {
+    const dbml = `Table users {
+  id BIGINT [pk, not null]
+  Checks {
+    \`id > 0\` [name: 'users_id_positive']
+  }
+}
+
+Table posts {
+  id unknown_type [pk]
+}`;
+
+    expect(() => dbmlToERD(dbml)).toThrow('Line 9: Invalid type "unknown_type" in table "posts" column "id"');
+  });
+
   it('round-trips a canvas relation after changing only on delete', () => {
     const nodes = [
       { id: 'posts', data: { name: 'posts', columns: [{ id: 'posts.user_id', name: 'user_id', type: 'BIGINT', is_pk: false, is_nullable: false }] } },

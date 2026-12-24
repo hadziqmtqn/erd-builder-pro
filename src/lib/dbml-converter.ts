@@ -106,7 +106,6 @@ function normalizeDBMLForParser(text: string): string {
   const generatedRefs: string[] = [];
   let currentTable = '';
   let inTable = false;
-  let checksDepth = 0;
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -114,17 +113,7 @@ function normalizeDBMLForParser(text: string): string {
     if (tableName) {
       currentTable = tableName;
       inTable = true;
-      checksDepth = 0;
       normalizedLines.push(line);
-      continue;
-    }
-
-    if (inTable && /^Checks\s*\{/i.test(trimmed)) {
-      checksDepth = 1;
-      continue;
-    }
-    if (checksDepth > 0) {
-      if (trimmed === '}') checksDepth -= 1;
       continue;
     }
 
@@ -182,6 +171,25 @@ function normalizeDBMLForParser(text: string): string {
   }
 
   return normalizedLines.join('\n').trim();
+}
+
+/**
+ * Empties the `Checks` blocks, which the parser does not know. Their lines stay, so an error after them keeps its
+ * position. A block that `readDBMLChecks` would not read to its end is left for the parser to report.
+ */
+export function blankDBMLChecks(text: string): string {
+  const lines = text.split(/\r?\n/);
+  let inTable = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (parseDBMLTableName(lines[i])) inTable = true;
+    if (trimmed.startsWith('}')) inTable = false;
+    if (!inTable || !/^Checks\s*\{[^}]*$/i.test(trimmed)) continue;
+
+    const end = lines.findIndex((line, index) => index > i && line.trim().startsWith('}'));
+    if (lines[end]?.trim() === '}') lines.fill('', i, end + 1);
+  }
+  return lines.join('\n');
 }
 
 export function removeEmptyDBMLIndexes(text: string): string {
@@ -519,7 +527,7 @@ function findRefTypeErrors(text: string): string[] {
  * Tables become Entity nodes, Refs become relationship edges.
  */
 export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edge[] } {
-  const normalizedDBML = normalizeDBMLForParser(dbmlText);
+  const normalizedDBML = normalizeDBMLForParser(blankDBMLChecks(dbmlText));
 
   // ── Pre-scan: find type errors ──
   const typeErrors = findTypeErrors(normalizedDBML);
