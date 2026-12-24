@@ -1,0 +1,281 @@
+import type { Node } from '@xyflow/react';
+import type { Entity } from '@/types';
+
+/** One line of DBML. A string, a comment or a `[…]` list that runs over several lines is still one line. */
+export interface DBMLLine {
+  raw: string;
+  /** The line without its comments. */
+  code: string;
+  comments: string[];
+  /** What the line of a table or enum describes. Empty for a comment or a blank line. */
+  key: string;
+  /** Keys of the relations written in the line. */
+  relations: string[];
+}
+
+/** A block with its braces, or one line outside them. */
+export interface DBMLUnit {
+  /** The first word in lower case, such as `table`, `enum`, `ref` or `tablegroup`. Empty for a comment or a blank line. */
+  kind: string;
+  /** The table, enum or relation the unit describes. Empty for everything the canvas does not hold. */
+  key: string;
+  lines: DBMLLine[];
+}
+
+/** Names in the user's text → names on the canvas, in lower case. */
+export interface DBMLNames {
+  /** By name and by alias. A deleted table is missing. */
+  tables: Map<string, string>;
+  /** By `<table on the canvas> <column in the text>`; only renamed columns. */
+  columns: Map<string, string>;
+  /** The table's name with its schema, as in `core.users`, by its name on the canvas, which holds no schema. */
+  schemas: Map<string, string>;
+}
+
+export const DBML_COMMENT_RE = /\/\/.*|\/\*[\s\S]*?\*\//g;
+// As the parser reads them: a value can run over several lines, and a backslash escapes only its own quote. A closing
+// quote has a separator behind it. Without that rule, a quote left open would end at the start of the next value.
+const quoted = (quote: string, separators = '') =>
+  `${quote}(?:\\\\${quote}|[^${quote}])*${quote}(?=[\\s,/)}\\]${separators}]|$)|${quote}[^${quote}\\n]*${quote}`;
+const VALUE = `'''(?:\\\\[\\s\\S]|[^\\\\])*?'''|${quoted("'")}|${quoted('`')}`;
+const VALUE_RE = new RegExp(VALUE, 'g');
+// A value, a name or a comment is one token, so a brace, a `//` or a line break inside it is not read as DBML.
+const TOKEN_RE = new RegExp(`${VALUE}|${quoted('"', '.:([{')}|${DBML_COMMENT_RE.source}|[^'"\`/\\n()[\\]{}]+|[\\s\\S]`, 'g');
+const NAME = '(?:"[^"\\n]*"|\\w+)';
+export const DBML_PATH = `${NAME}(?:\\s*\\.\\s*${NAME})*`;
+const TABLE_RE = new RegExp(`^(\\s*table\\s+)(${DBML_PATH})(?:\\s+as\\s+(${NAME}))?`, 'i');
+const ENDPOINT = `(?:${NAME}\\s*\\.\\s*)*(?:${NAME}|\\([^)]*\\))`;
+const RELATION_RE = new RegExp(`\\bref\\b(?:\\s+${DBML_PATH})?\\s*[:{]\\s*(${ENDPOINT})?\\s*(?:<>|[<>-])\\s*(${ENDPOINT})`, 'gi');
+// The brace of a block may be on the next line.
+const OPENS_LATER_RE = /^\s*(?:table|enum|tablegroup|project)\b[^{:]*$/i;
+
+const spelledNamesIn = (code: string) => (code.match(/"[^"\n]*"|\w+/g) ?? []).map(name => name.replace(/"/g, ''));
+const namesIn = (code: string) => spelledNamesIn(code).map(name => name.toLowerCase());
+export const lastNameIn = (path: string) => namesIn(path).at(-1) ?? '';
+export const textOf = (unit: DBMLUnit) => unit.lines.map(line => line.raw).join('\n');
+
+export function readTableHeader(unit: DBMLUnit) {
+  const [, , path = '', alias = ''] = TABLE_RE.exec(unit.lines[0].code) ?? [];
+  return { path, name: lastNameIn(path), alias: lastNameIn(alias) };
+}
+
+/** Changes only the name in a table header, so its alias, settings and comment stay. */
+export const renameTableHeader = (header: string, name: string) =>
+  header.replace(TABLE_RE, (match, start: string, path: string) => start + name + match.slice(start.length + path.length));
+
+/** Splits DBML into blocks and single lines. Joining every `raw` with line breaks gives the same text back. */
+function splitUnits(text: string): DBMLUnit[] {
+  const units: DBMLUnit[] = [];
+  const emptyLine = (): DBMLLine => ({ raw: '', code: '', comments: [], key: '', relations: [] });
+  let line = emptyLine();
+  let isInside = false;
+  let braces = 0;
+  let brackets = 0;
+  const endLine = () => {
+    if (!isInside) units.push({ kind: /^\s*(\w+)/.exec(line.code)?.[1].toLowerCase() ?? '', key: '', lines: [] });
+    const { lines } = units[units.length - 1];
+    lines.push(line);
+    line = emptyLine();
+    isInside = braces > 0 || OPENS_LATER_RE.test(lines.map(item => item.code).join('\n'));
+  };
+
+  for (const [token] of text.matchAll(TOKEN_RE)) {
+    if (token === '\n' && brackets <= 0) {
+      endLine();
+      continue;
+    }
+    line.raw += token;
+    if (/^\/[/*]/.test(token)) {
+      line.comments.push(token);
+      line.code += ' ';
+      continue;
+    }
+    line.code += token;
+    if (token === '{') braces += 1;
+    if (token === '}') braces -= 1;
+    if (token === '[' || token === '(') brackets += 1;
+    if (token === ']' || token === ')') brackets -= 1;
+  }
+  endLine();
+  return units;
+}
+
+/** Two of the same, such as two new columns that have no name of their own yet, still get different keys. */
+function separateKeys(items: { key: string }[]) {
+  const used = new Set<string>();
+  for (const item of items.filter(({ key }) => key)) {
+    while (used.has(item.key)) item.key += ' again';
+    used.add(item.key);
+  }
+}
+
+/** Gives the lines of a table or an enum their keys. */
+function keyLines(unit: DBMLUnit, rename = (name: string) => name) {
+  let section = '';
+  const keyOf = (code: string) => {
+    if (code.startsWith('}')) {
+      const key = `${section}}`;
+      section = '';
+      return key;
+    }
+    const opened = /^(checks|indexes)\s*\{/i.exec(code)?.[1];
+    if (opened) section = `${opened.toLowerCase()} `;
+    if (opened) return `${section}{`;
+    if (section === 'checks ') return section + (code.match(VALUE_RE)?.[0] ?? code);
+    if (section) return section + namesIn(code.split('[')[0]).map(rename).join(',') + (/[[,]\s*pk\b/i.test(code) ? ' pk' : '');
+    return /^note\s*:/i.test(code) ? 'note:' : `name ${rename(namesIn(code)[0] ?? '')}`;
+  };
+
+  for (const line of unit.lines) {
+    if (line.code.trim()) line.key = line === unit.lines[0] ? '{' : keyOf(line.code.trim());
+  }
+  separateKeys(unit.lines);
+}
+
+/** Splits DBML into units with keys. With `names`, the keys use the names on the canvas. */
+export function readDBMLUnits(text: string, names?: DBMLNames): DBMLUnit[] {
+  const units = splitUnits(text);
+  const tableOf = (name: string) => (names ? names.tables.get(name) ?? '' : name);
+  const columnOf = (table: string, column: string) => names?.columns.get(`${table} ${column}`) ?? column;
+
+  // `users.id`, `U.id`, `core.users.id`, `users.(id, code)` or, inside its own table, `id`.
+  const endsOf = (endpoint: string, table: string) => {
+    const [path, list] = endpoint.split('(');
+    const parts = namesIn(path);
+    const columns = list === undefined ? parts.splice(-1) : namesIn(list);
+    const owner = parts.length ? tableOf(parts[parts.length - 1]) : table;
+    return columns.map(column => `${owner}.${columnOf(owner, column)}`);
+  };
+  const relationsIn = (code: string, table = '', column = '') =>
+    [...code.replace(VALUE_RE, "''").matchAll(RELATION_RE)].flatMap(([, left, right]) => {
+      const to = endsOf(right, table);
+      return (left ? endsOf(left, table) : [`${table}.${column}`])
+        .map((from, index) => `ref ${[from, to[index]].sort().join(' ')}`);
+    });
+
+  // An enum gets its name from the column that uses it, so that column identifies it, also after a rename.
+  const enumColumns = new Map<string, string>();
+  for (const unit of units) {
+    if (unit.kind === 'table') {
+      const table = tableOf(readTableHeader(unit).name);
+      unit.key = `table ${table}`;
+      keyLines(unit, column => columnOf(table, column));
+      for (const line of unit.lines.filter(item => item.key)) {
+        const column = line.key.replace(/^name /, '');
+        line.relations = relationsIn(line.code, table, column);
+        enumColumns.set(namesIn(line.code)[1], `${table} ${column}`);
+      }
+    } else if (unit.kind === 'ref') {
+      unit.lines[0].relations = relationsIn(unit.lines.map(line => line.code).join('\n'));
+      unit.key = unit.lines[0].relations[0] ?? 'ref';
+    }
+  }
+  for (const unit of units.filter(item => item.kind === 'enum')) {
+    const column = enumColumns.get(namesIn(unit.lines[0].code)[1]);
+    if (!column) continue;
+    unit.key = `enum ${column}`;
+    keyLines(unit);
+  }
+  separateKeys(units);
+  return units;
+}
+
+const isColumn = (line: DBMLLine) => line.key.startsWith('name ');
+
+const tablesIn = (units: DBMLUnit[]) => units.filter(unit => unit.kind === 'table').map(unit => ({
+  ...readTableHeader(unit),
+  columns: unit.lines.filter(isColumn).map(line => line.key.slice('name '.length)),
+  unit,
+}));
+
+interface TableNames { name: string; columns: string[] }
+
+/** Pairs a table that is missing on the canvas with the new one it was renamed to: they share at least half of all their columns. */
+function findRenamed<Own extends TableNames, Canvas extends TableNames>(own: Own[], canvas: Canvas[]) {
+  const isIn = (tables: TableNames[], name: string) => tables.some(table => table.name === name);
+  const missing = own.filter(table => !isIn(canvas, table.name));
+  const added = canvas.filter(table => !isIn(own, table.name));
+  const pairs = missing.flatMap(table => added.map(match => {
+    const shared = match.columns.filter(column => table.columns.includes(column)).length;
+    return { table, match, likeness: shared / (match.columns.length + table.columns.length - shared) };
+  })).filter(pair => pair.likeness >= 0.5).sort((a, b) => b.likeness - a.likeness);
+
+  // The closest pair goes first, and a table is in one pair only.
+  const taken = new Set<TableNames>();
+  return pairs.filter(({ table, match }) => {
+    if (taken.has(table) || taken.has(match)) return false;
+    taken.add(table).add(match);
+    return true;
+  });
+}
+
+/**
+ * The canvas with its names spelled as in the text. The app reads `Users` as `users`, but DBML tells the two apart: a new
+ * line for `users` would name a table that is not there. The columns of a renamed table keep their spelling too. A name
+ * with other capitals was typed on the canvas and stays. The app reads an enum only under its own name for it, so the
+ * generator picks that one.
+ */
+export function spellAsIn(text: string, nodes: Node<Entity>[]): Node<Entity>[] {
+  const own = tablesIn(readDBMLUnits(text));
+  const spellings = new Map<string, string>();
+  for (const { name, path, unit } of own) {
+    spellings.set(name, spelledNamesIn(path).at(-1) ?? '');
+    for (const line of unit.lines.filter(isColumn)) {
+      const [column] = spelledNamesIn(line.code);
+      spellings.set(`${name}\n${column.toLowerCase()}`, column);
+    }
+  }
+  const canvas = nodes.map(({ data }) => ({
+    name: data.name.toLowerCase(),
+    columns: data.columns.map(column => column.name.toLowerCase()),
+  }));
+  const oldNames = new Map(findRenamed(own, canvas).map(({ table, match }) => [match.name, table.name]));
+
+  return nodes.map((node, index) => ({
+    ...node,
+    data: {
+      ...node.data,
+      name: spellings.get(node.data.name) ?? node.data.name,
+      columns: node.data.columns.map(column => ({
+        ...column,
+        name: spellings.get(`${oldNames.get(canvas[index].name) ?? canvas[index].name}\n${column.name}`) ?? column.name,
+        enum_name: undefined,
+      })),
+    },
+  }));
+}
+
+/** The columns `other` lacks, by the shared column before them and how far they are behind it. */
+function columnsMissingIn(other: string[], columns: string[]): Map<string, string> {
+  const missing = new Map<string, string>();
+  let shared = '';
+  let distance = 0;
+  for (const column of columns) {
+    const isShared = other.includes(column);
+    if (isShared) shared = column;
+    distance = isShared ? 0 : distance + 1;
+    if (!isShared) missing.set(`${shared} ${distance}`, column);
+  }
+  return missing;
+}
+
+/** Finds each table and column of the user's text on the canvas, also when it was renamed there. */
+export function matchDBMLNames(own: DBMLUnit[], canvas: DBMLUnit[]): DBMLNames {
+  const names: DBMLNames = { tables: new Map(), columns: new Map(), schemas: new Map() };
+  const [ownTables, canvasTables] = [tablesIn(own), tablesIn(canvas)];
+  const same = ownTables.flatMap(table => canvasTables.filter(match => match.name === table.name).map(match => ({ table, match })));
+
+  const found = new Set<string>();
+  for (const { table, match } of [...same, ...findRenamed(ownTables, canvasTables)]) {
+    if (names.tables.has(table.name) || found.has(match.name)) continue;
+    found.add(match.name);
+    names.tables.set(table.name, match.name);
+    if (table.alias) names.tables.set(table.alias, match.name);
+    if (table.path.includes('.') && table.name === match.name) names.schemas.set(match.name, table.path);
+    const newColumns = columnsMissingIn(table.columns, match.columns);
+    for (const [place, column] of columnsMissingIn(match.columns, table.columns)) {
+      if (newColumns.has(place)) names.columns.set(`${match.name} ${column}`, newColumns.get(place)!);
+    }
+  }
+  return names;
+}

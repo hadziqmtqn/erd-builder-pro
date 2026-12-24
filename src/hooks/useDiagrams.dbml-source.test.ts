@@ -26,6 +26,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 
 import { dbmlToERD } from '../lib/dbml-converter';
 import { loadDbmlCore } from '../lib/dbml-core';
+import { erdCanvasFromDiagram } from '../lib/erd-canvas-data';
 import { useDiagrams } from './useDiagrams';
 
 const render = () => { hooks.cursor = 0; return useDiagrams(true, 'erd', true); };
@@ -38,6 +39,62 @@ async function saveCanvas(savedText: string, canvas: ReturnType<typeof dbmlToERD
   await render().saveDiagram(canvas.nodes, canvas.edges, { x: 0, y: 0, zoom: 1 });
   return store.file;
 }
+
+/** The saved ERD as the server returns it: empty fields as null, no enum name, and its tables in any order. */
+function loadedFromServer(file: any) {
+  return erdCanvasFromDiagram({
+    entities: [...file.entities].reverse().map((entity: any) => ({
+      ...entity,
+      comment: entity.comment || null,
+      columns: entity.columns.map(({ enum_name: _enumName, ...column }: any) => ({
+        ...column,
+        comment: column.comment || null,
+        default_value: column.default_value ?? null,
+        max_length: column.max_length ?? null,
+        numeric_precision: column.numeric_precision ?? null,
+        numeric_scale: column.numeric_scale ?? null,
+      })),
+    })),
+    relationships: file.relationships.map((relation: any) => ({
+      ...relation,
+      on_delete: relation.on_delete ?? null,
+      on_update: relation.on_update ?? null,
+      constraint_name: relation.constraint_name ?? null,
+    })),
+  });
+}
+
+const handWritten = `// Sales schema, written by hand
+Enum orders_status {
+  open // not paid yet
+  paid
+}
+
+Table users as U [headercolor: #3498db] {
+  id int [pk, increment]
+  email varchar(120) [unique, note: 'login']
+}
+
+// One row per checkout
+Table orders {
+  id int [pk]
+  user_id int [ref: > U.id] // the buyer
+  status orders_status
+  created_at timestamp [not null, default: \`now()\`]
+}
+
+Table order_tags {
+  order_id int [pk]
+  tag varchar(20) [pk]
+}
+
+Ref order_tag: order_tags.order_id > orders.id [delete: cascade]
+
+TableGroup sales {
+  U
+  orders
+}
+`;
 
 const canvasDbml = [
   'Table users {', '  id BIGINT [pk, not null]', '  created_at TIMESTAMP [not null, default: `now()`]', '}', '',
@@ -71,5 +128,40 @@ describe('Saved DBML text when the canvas is saved', () => {
     canvas.nodes[0].position = { x: 900, y: 40 };
 
     expect((await saveCanvas(savedText, canvas)).dbml_source).toBe(savedText);
+  });
+
+  it('stays as the user wrote it when a table is moved after the ERD was loaded again', async () => {
+    const canvas = loadedFromServer(await saveCanvas(handWritten, dbmlToERD(handWritten)));
+    canvas.nodes[0].position = { x: 900, y: 40 };
+
+    expect((await saveCanvas(handWritten, canvas)).dbml_source).toBe(handWritten);
+  });
+
+  it('keeps comments and TableGroup blocks when the canvas changes', async () => {
+    const canvas = loadedFromServer(await saveCanvas(handWritten, dbmlToERD(handWritten)));
+    const users = canvas.nodes.find(node => node.data.name === 'users')!;
+    users.data.columns.push({ id: 'new', name: 'phone', type: 'VARCHAR', is_pk: false, is_nullable: true } as any);
+
+    expect((await saveCanvas(handWritten, canvas)).dbml_source).toBe(handWritten.replace(
+      "[unique, note: 'login']\n",
+      "[unique, note: 'login']\n  phone VARCHAR\n",
+    ));
+  });
+
+  it('has its comments again when Undo brings the last table back', async () => {
+    const text = 'Table users {\n  id int [pk] // never reused\n}\n';
+    const { nodes, edges } = dbmlToERD(text);
+    const viewport = { x: 0, y: 0, zoom: 1 };
+    await saveCanvas(text, { nodes, edges } as ReturnType<typeof dbmlToERD>);
+    const { saveDiagram } = render();
+
+    await saveDiagram([], [], viewport);
+    expect(store.file.dbml_source).toBe('');
+    await saveDiagram([], [], { ...viewport, x: 80 });
+    const other = dbmlToERD('Table orders {\n  id int [pk]\n}');
+    await saveDiagram(other.nodes, other.edges, viewport);
+    expect(store.file.dbml_source).toBe('');
+    await saveDiagram(nodes, edges, viewport);
+    expect(store.file.dbml_source).toBe(text);
   });
 });

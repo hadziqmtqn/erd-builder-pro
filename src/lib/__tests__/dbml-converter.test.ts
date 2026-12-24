@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { applyDBMLMetadata, dbmlToERD, erdToDBML, findMatchingCanvasEdge, normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '../dbml-converter';
-import { dedupeDBMLEnumBlocks, normalizeDBMLTypeName, parseDBMLColumn, parseDBMLRef } from '../dbml-utils';
+import { normalizeDBMLTypeName, parseDBMLColumn, parseDBMLRef } from '../dbml-utils';
 import { loadDbmlCore } from '@/lib/dbml-core';
 
 // The parser is ~15 MB; loading it in parallel test workers can exceed the 10 s hook default.
@@ -406,32 +406,6 @@ Enum role_type {
       pkTable: 'users',
       pkCol: 'id',
     });
-  });
-
-  it('dedupes enum blocks added during DBML panel reverse sync', () => {
-    const dbml = `Table users {
-  id BIGINT [pk, not null]
-  name VARCHAR [not null]
-  status users_status
-}
-
-Table employees {
-  id BIGINT [pk, not null]
-  user_id BIGINT [not null]
-}
-
-Enum users_status {
-  active
-  notactive
-}
-
-Enum users_status {
-  active
-  notactive
-}
-Ref: employees.user_id > users.id`;
-
-    expect(dedupeDBMLEnumBlocks(dbml).match(/Enum users_status/g)).toHaveLength(1);
   });
 });
 

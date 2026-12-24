@@ -8,7 +8,8 @@ import { DBMLEditorPanel } from '@/components/diagram/DBMLEditorPanel';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useSettledERDCanvas } from '@/contexts/ERDCanvasContext';
-import { dbmlToERD, erdToDBML } from '@/lib/dbml-converter';
+import { syncDBMLWithCanvas } from '@/lib/dbml-canvas-sync';
+import { dbmlToERD } from '@/lib/dbml-converter';
 import { mergeDBMLCanvas } from '@/lib/dbml-canvas-merge';
 import { useDbmlCoreReady } from '@/lib/dbml-core';
 import { ERD_REPOSITORY_APPLIED_EVENT } from '@/lib/repository-preview';
@@ -124,7 +125,7 @@ export const ERDDBMLDrawer = memo(function ERDDBMLDrawer({ open, onClose }: { op
     const isReadable = (content: string) => !parserReady || isValidDBMLSource(content);
     if (shouldFillDbmlFromCanvas({ open, tableCount: nodes.length, content: dbmlContent, draftDirty: dbmlDraftDirtyRef.current, isReadable })) {
       try {
-        const dbml = erdToDBML(nodes, edges);
+        const dbml = syncDBMLWithCanvas(dbmlContent, nodes, edges);
         if (dbml.trim()) setLocalDbmlContent(dbml);
       } catch { /* retried once the canvas is ready */ }
     }

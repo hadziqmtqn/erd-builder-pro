@@ -7,7 +7,8 @@ import { findGuestFile } from '../lib/guest-files';
 import { edgeToRelationship } from '../lib/diagram-payload';
 import { apiFetch } from '../lib/api';
 import { getCachedDiagramVersion } from '../lib/diagramVersioning';
-import { applyDBMLMetadata, dbmlToERD, erdToDBML } from '../lib/dbml-converter';
+import { hasTableOf, syncDBMLWithCanvas } from '../lib/dbml-canvas-sync';
+import { applyDBMLMetadata } from '../lib/dbml-converter';
 import { isDbmlCoreLoaded, loadDbmlCore } from '../lib/dbml-core';
 import { toastCreateError } from '../lib/file-types';
 
@@ -81,18 +82,6 @@ function readDraftSchemaFingerprint(data: any): string | null {
   }
 }
 
-function dbmlMatchesCanvas(dbml: string | null | undefined, nodes: Node<Entity>[], edges: Edge[]): boolean {
-  if (!dbml?.trim()) return true;
-  try {
-    const parsed = dbmlToERD(dbml);
-    return schemaFingerprint(parsed.nodes, parsed.edges) === schemaFingerprint(nodes, edges);
-  } catch {
-    // Unreadable text is written again from the canvas. Kept, it would fall behind, and fixing it by hand in the DBML
-    // drawer would remove every table added since.
-    return false;
-  }
-}
-
 export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diagram' | string, isGuest: boolean = false) {
   const [diagrams, setDiagrams] = useState<Diagram[]>([]);
   const [activeDiagramId, setActiveDiagramId] = useState<number | string | null>(null);
@@ -104,6 +93,8 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
   const diagramsRef = useRef<Diagram[]>(diagrams);
   const activeDiagramIdRef = useRef(activeDiagramId);
   const dbmlSourceRef = useRef<Record<string, string | null>>({});
+  // The text from before the last table was deleted. Undo brings the table back into this text, with its comments.
+  const emptiedDbmlRef = useRef<Record<string, string>>({});
   const saveGenerationRef = useRef(new Map<string, number>());
 
   const isGuestRef = useRef(isGuest);
@@ -440,23 +431,22 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
       const nextSchemaFingerprint = schemaFingerprint(nodes, edges);
       const previousSchemaFingerprint = readDraftSchemaFingerprint((currentDiagram as any)?.data);
       const fallbackDbmlSource = cachedDbmlSource ?? currentDiagram?.dbml_source ?? currentDiagram?.dbmlSource ?? '';
-      const shouldRefreshDbmlFromCanvas = dbmlSource === undefined &&
-        !!fallbackDbmlSource &&
-        (
-          previousSchemaFingerprint !== null
-            ? previousSchemaFingerprint !== nextSchemaFingerprint
-            : !dbmlMatchesCanvas(fallbackDbmlSource, nodes, edges)
-        );
+      const lastDbmlSource = fallbackDbmlSource.trim() ? fallbackDbmlSource : emptiedDbmlRef.current[saveKey] ?? '';
+      const knownDbmlSource = fallbackDbmlSource.trim() || hasTableOf(lastDbmlSource, nodes) ? lastDbmlSource : '';
+      const shouldSyncDbmlWithCanvas = dbmlSource === undefined &&
+        !!knownDbmlSource &&
+        previousSchemaFingerprint !== nextSchemaFingerprint;
       const nextDbmlSource = dbmlSource ?? (
-        shouldRefreshDbmlFromCanvas
-          ? erdToDBML(nodes, edges)
+        shouldSyncDbmlWithCanvas
+          ? syncDBMLWithCanvas(knownDbmlSource, nodes, edges)
           : fallbackDbmlSource
       );
       dbmlKeys.forEach(key => { dbmlSourceRef.current[key] = nextDbmlSource; });
+      emptiedDbmlRef.current[saveKey] = dbmlSource === undefined && !nextDbmlSource.trim() ? lastDbmlSource : '';
 
       const shouldApplyDbmlMetadata = !isProductionDb && !!nextDbmlSource.trim() && (
         dbmlSource !== undefined ||
-        shouldRefreshDbmlFromCanvas ||
+        nextDbmlSource !== fallbackDbmlSource ||
         nodes.some(node => !Array.isArray(node.data.constraints) || !Array.isArray(node.data.indexes))
       );
       const persistedNodes = shouldApplyDbmlMetadata

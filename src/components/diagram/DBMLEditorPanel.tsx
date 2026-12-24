@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, memo, type ReactNode } from 'react';
 import { Database, HelpCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { dbmlToERD, erdToDBML } from '@/lib/dbml-converter';
+import { syncDBMLWithCanvas } from '@/lib/dbml-canvas-sync';
+import { dbmlToERD } from '@/lib/dbml-converter';
 import CodeMirror from '@uiw/react-codemirror';
 import { sql as sqlLang } from '@codemirror/lang-sql';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -11,7 +12,6 @@ import { dbmlFoldRange } from './dbml-editor-folding';
 import { Prec, Transaction } from '@codemirror/state';
 import { EditorView, keymap, type ViewUpdate } from '@codemirror/view';
 import { useWorkspace } from '@/providers/WorkspaceContext';
-import { dedupeDBMLEnumBlocks } from '@/lib/dbml-utils';
 import { getDBMLSuggestions, type DBMLSuggestion, type DBMLTableData } from './DBMLEditorCompletions';
 import { createDBMLLinter } from './DBMLEditorLinter';
 import { DBMLReferenceDialog } from './DBMLReferenceDialog';
@@ -272,38 +272,7 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
       generatingFromCanvas.current = true;
 
       try {
-        let dbml = erdToDBML(nodes, edges);
-        const previous = prevValue.current || '';
-        const generatedEnumNames = new Set(
-          [...dbml.matchAll(/^\s*Enum\s+(?:"([^"]+)"|(\w+))\s*\{/gim)]
-            .map(match => (match[1] || match[2]).toLowerCase()),
-        );
-        const enumExtras = ((previous.match(/^\s*Enum\s+(?:"[^"]+"|\w+)\s*\{[\s\S]*?^\s*\}/gim) || []) as string[])
-          .filter(block => {
-            const match = block.match(/^\s*Enum\s+(?:"([^"]+)"|(\w+))\s*\{/i);
-            return match && !generatedEnumNames.has((match[1] || match[2]).toLowerCase());
-          });
-        const otherExtras = previous.match(/^(Note|TableGroup)\s+\S[\s\S]*?\}/gm) || [];
-
-        if (enumExtras.length || otherExtras.length) {
-          const enumExtraText = enumExtras.map(enumBlock => enumBlock.trim()).join('\n\n');
-          const otherExtraText = otherExtras.length
-            ? '\n\n' + otherExtras.map(block => block.trim()).join('\n\n')
-            : '';
-          const refMatch = dbml.match(/^Ref:/m);
-
-          if (refMatch && refMatch.index !== undefined) {
-            const beforeRef = dbml.slice(0, refMatch.index).trimEnd();
-            const refSection = dbml.slice(refMatch.index);
-            const enumPart = enumExtraText ? '\n\n' + enumExtraText : '';
-            dbml = beforeRef + enumPart + '\n\n' + refSection + otherExtraText + '\n';
-          } else {
-            const extras = [enumExtraText, ...otherExtras.map(block => block.trim())].filter(Boolean);
-            dbml = dbml.trimEnd() + '\n\n' + extras.join('\n\n') + '\n';
-          }
-        }
-
-        dbml = dedupeDBMLEnumBlocks(dbml);
+        const dbml = syncDBMLWithCanvas(prevValue.current, nodes, edges);
         lastCanvasHash.current = canvasFingerprint(nodes, edges);
         if (dbml !== prevValue.current) {
           onChangeRef.current(dbml, true);
