@@ -1,5 +1,6 @@
-import { Entity } from '../types';
+import { Column, Entity } from '../types';
 import { normalizeColumnDefault, supportsColumnLength } from './column-metadata';
+import { isAutomaticUniqueName } from './sql-metadata';
 
 export type SQLType = 'mysql' | 'postgresql' | 'laravel';
 
@@ -29,6 +30,12 @@ function metadataName(name: string | null | undefined, fallback: string): string
   return (name || fallback).replace(/\s+/g, '_');
 }
 
+/** A unique column whose index has a name of its own is exported as that index: UNIQUE on the column would add a second one. */
+function hasNamedUniqueIndex(entity: Entity, column: Column): boolean {
+  return (entity.indexes || []).some(index => index.is_unique && index.column_ids?.length === 1 && index.column_ids[0] === column.id
+    && !isAutomaticUniqueName(index.name, entity.name, column.name));
+}
+
 function tableMetadataSQL(entity: Entity, dialect: SQLDialect): string {
   const table = quoteIdentifier(entity.name.toLowerCase(), dialect);
   const statements: string[] = [];
@@ -37,6 +44,16 @@ function tableMetadataSQL(entity: Entity, dialect: SQLDialect): string {
 
   for (const constraint of entity.constraints || []) {
     const columns = metadataColumns(entity, constraint.column_ids || []);
+    if (constraint.kind === 'check') {
+      if (!constraint.expression) continue;
+      // The expression keeps the quotes of the SQL it came from: `name` in MySQL, "name" in PostgreSQL.
+      const expression = constraint.expression.replace(/(["`])(.+?)\1/g, (quoted, _quote, name) => (
+        entity.columns.some(column => column.name === name) ? quoteIdentifier(name, dialect) : quoted
+      ));
+      const name = constraint.name || (columns.length > 0 ? `${entity.name}_check_${columns.join('_')}` : '');
+      statements.push(`ALTER TABLE ${table} ADD ${name ? `CONSTRAINT ${quoteIdentifier(metadataName(name, ''), dialect)} ` : ''}CHECK (${expression});`);
+      continue;
+    }
     if (columns.length === 0) continue;
     const columnList = columns.map(column => quoteIdentifier(column, dialect)).join(', ');
     const name = quoteIdentifier(metadataName(constraint.name, `${entity.name}_${constraint.kind}_${columns.join('_')}`), dialect);
@@ -46,15 +63,13 @@ function tableMetadataSQL(entity: Entity, dialect: SQLDialect): string {
     } else if (constraint.kind === 'unique') {
       if (columns.length === 1 && columnUnique.has(columns[0])) continue;
       statements.push(`ALTER TABLE ${table} ADD CONSTRAINT ${name} UNIQUE (${columnList});`);
-    } else if (constraint.kind === 'check' && constraint.expression) {
-      statements.push(`ALTER TABLE ${table} ADD CONSTRAINT ${name} CHECK (${constraint.expression});`);
     }
   }
 
   for (const index of entity.indexes || []) {
     const columns = metadataColumns(entity, index.column_ids || []);
     if (columns.length === 0) continue;
-    if (columns.length === 1 && index.is_unique && columnUnique.has(columns[0])) continue;
+    if (columns.length === 1 && index.is_unique && columnUnique.has(columns[0]) && isAutomaticUniqueName(index.name, entity.name, columns[0])) continue;
     const name = quoteIdentifier(metadataName(index.name, `${entity.name}_${index.is_unique ? 'unique' : 'idx'}_${columns.join('_')}`), dialect);
     const unique = index.is_unique ? 'UNIQUE ' : '';
     const algorithm = index.algorithm ? String(index.algorithm).toUpperCase() : '';
@@ -233,7 +248,7 @@ export function generateMySQL(entity: Entity): string {
       : type;
     const defaultValue = normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
     const defaultClause = defaultValue ? ` DEFAULT ${defaultValue}` : '';
-    const unique = col.is_unique ? ' UNIQUE' : '';
+    const unique = col.is_unique && !hasNamedUniqueIndex(entity, col) ? ' UNIQUE' : '';
     const comment = col.comment ? ` COMMENT '${col.comment.replace(/'/g, "''")}'` : '';
       
     return `  \`${col.name}\` ${enumValues}${defaultClause} ${nullable}${unique}${pk}${comment}`;
@@ -257,9 +272,11 @@ export function generatePostgreSQL(entity: Entity): string {
     }
 
     const pk = col.is_pk ? ' PRIMARY KEY' : '';
-    const defaultValue = normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
+    let defaultValue = normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
+    // MySQL has numbers for booleans, and PostgreSQL refuses them.
+    if (type === 'BOOLEAN' && /^[01]$/.test(defaultValue || '')) defaultValue = defaultValue === '1' ? 'TRUE' : 'FALSE';
     const defaultClause = defaultValue ? ` DEFAULT ${defaultValue}` : '';
-    const unique = col.is_unique ? ' UNIQUE' : '';
+    const unique = col.is_unique && !hasNamedUniqueIndex(entity, col) ? ' UNIQUE' : '';
     
     // Handle ENUM for PG (simplified to CHECK constraint for direct SQL export)
     if (col.type.toLowerCase() === 'enum' && col.enum_values) {

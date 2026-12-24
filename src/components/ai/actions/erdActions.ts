@@ -1,6 +1,7 @@
 import { Node, Edge } from '@xyflow/react';
 import { Entity, Column } from '@/types';
-import { parseSQLToERD, parseSqlDdl } from '../../../lib/sqlParser.js';
+import { parseSQLToERD, parseSqlDdl, toColumn } from '../../../lib/sqlParser.js';
+import { listRelations, mergeTableDetails, type ParsedRelation } from '../../../lib/sql-metadata.js';
 import { dbmlToERD } from '../../../lib/dbml-converter.js';
 import { COLUMN_TYPES } from '../../../lib/utils.js';
 import { parseTypeModifiers, supportsColumnLength, supportsNumericPrecision } from '../../../lib/column-metadata.js';
@@ -41,11 +42,19 @@ function edgeRelationKey(edge: Edge, nodes: Node<Entity>[]): string | null {
   return source && target ? `${source.data.name.toLowerCase()}>${target.data.name.toLowerCase()}` : null;
 }
 
+/** Gives a relationship the rules and name of the parsed one. What the parsed one leaves out stays as it is. */
+function withRelationRules(edge: Edge, parsed: Record<string, unknown> = {}): Edge {
+  const text = (value: unknown) => String(value ?? '').toLowerCase().replace(/^no action$/, '');
+  const rules = Object.entries(parsed).filter(([key, value]) => value && text(value) !== text(edge.data?.[key]));
+  return rules.length > 0 ? { ...edge, data: { ...edge.data, ...Object.fromEntries(rules) } } : edge;
+}
+
 /**
  * Merges newly parsed tables/relationships into the current diagram.
  * - New tables (name not in current nodes) → added
- * - Existing tables (matching name) → columns merged (AI columns win)
+ * - Existing tables (matching name) → columns merged (AI columns win); comment, checks and indexes added
  * - New relationships → added if source + target nodes exist
+ * - Existing relationships → keep their place, and take over rules and a name
  */
 function mergeIntoDiagram(
   currentNodes: Node<Entity>[],
@@ -78,6 +87,7 @@ function mergeIntoDiagram(
         selected: undefined,
         data: {
           ...existing.data,
+          ...mergeTableDetails(existing.data, mergedColumns, parsedNode.data),
           columns: mergedColumns,
         },
       };
@@ -102,11 +112,11 @@ function mergeIntoDiagram(
   }
 
   // Merge edges — match by source/target table and column, avoid duplicates
-  const existingEdgeKeys = new Set<string>();
-  for (const e of currentEdges) {
+  const edgePositions = new Map<string, number>();
+  currentEdges.forEach((e, index) => {
     const edgeKey = edgeRelationKey(e, currentNodes);
-    if (edgeKey) existingEdgeKeys.add(edgeKey);
-  }
+    if (edgeKey) edgePositions.set(edgeKey, index);
+  });
 
   const mergedEdges = [...currentEdges];
   for (const parsedEdge of parsedEdges) {
@@ -117,7 +127,11 @@ function mergeIntoDiagram(
     const edgeKey = edgeRelationKey(parsedEdge, parsedNodes);
 
     if (!sName || !tName || !edgeKey) continue;
-    if (existingEdgeKeys.has(edgeKey)) continue;
+    const position = edgePositions.get(edgeKey);
+    if (position !== undefined) {
+      mergedEdges[position] = withRelationRules(mergedEdges[position], parsedEdge.data);
+      continue;
+    }
 
     const sId = nameToId.get(sName.toLowerCase());
     const tId = nameToId.get(tName.toLowerCase());
@@ -168,7 +182,7 @@ function mergeIntoDiagram(
       targetHandle,
     });
 
-    existingEdgeKeys.add(edgeKey);
+    edgePositions.set(edgeKey, mergedEdges.length - 1);
   }
 
   return { nodes: separateTables(mergedNodes), edges: mergedEdges };
@@ -415,42 +429,7 @@ function parseAlterTableAddColumn(sql: string): Map<string, Column[]> {
     const tableName = alter.tableName.toLowerCase();
     const cols = result.get(tableName) || [];
 
-    alter.columns.forEach((c, i) => {
-      let rawType = c.type.split('(')[0].trim().toUpperCase();
-      if (rawType.startsWith('BIGINT')) rawType = 'BIGINT';
-      else if (rawType.startsWith('TINYINT')) rawType = 'BOOLEAN';
-      else if (rawType.startsWith('INT')) rawType = 'INT';
-      else if (rawType.startsWith('CHAR')) rawType = 'CHAR';
-      else if (rawType.startsWith('VARBINARY')) rawType = 'VARBINARY';
-      else if (rawType.startsWith('VARCHAR')) rawType = 'VARCHAR';
-      else if (rawType === 'SERIAL') rawType = 'INT';
-      else if (rawType === 'BIGSERIAL') rawType = 'BIGINT';
-      else if (rawType === 'SMALLSERIAL') rawType = 'SMALLINT';
-      else if (rawType === 'INTEGER') rawType = 'INT';
-      else if (rawType === 'DOUBLE PRECISION') rawType = 'DOUBLE';
-      else if (rawType === 'CHARACTER VARYING') rawType = 'VARCHAR';
-      else if (rawType === 'CHARACTER') rawType = 'CHAR';
-      else if (rawType === 'BOOLEAN') rawType = 'BOOLEAN';
-      else if (rawType === 'DATETIME') rawType = 'TIMESTAMP';
-      else if (rawType === 'YEAR') rawType = 'INT';
-
-      const normalizedType = COLUMN_TYPES.includes(rawType) ? rawType : 'VARCHAR';
-
-      cols.push({
-        id: `col_${Date.now()}_${cols.length}_${i}`,
-        name: c.name,
-        type: normalizedType,
-        is_pk: c.is_pk,
-        is_nullable: c.is_nullable,
-        enum_values: c.enum_values,
-        comment: c.comment || '',
-        max_length: c.max_length ?? null,
-        numeric_precision: c.numeric_precision ?? null,
-        numeric_scale: c.numeric_scale ?? null,
-        sort_order: 0,
-      });
-    });
-
+    cols.push(...alter.columns.map(column => toColumn(column, column.is_pk, 0)));
     result.set(tableName, cols);
   }
 
@@ -536,35 +515,38 @@ export function applyToErdContent(
       // Second pass: find FK references to tables not in parsed SQL (e.g., existing diagram tables)
       // and ALTER TABLE FK constraints that mention tables created in the same SQL.
       const nameToId = new Map(mergedNodes.map(n => [n.data.name.toLowerCase(), n.id]));
-      const existingEdgeKeys = new Set<string>();
+      const edgePositions = new Map<string, number>();
       // Track which source columns are already wired up — enforces the strict rule
       // that one FK column can only point to one PK (no polymorphic associations).
       const usedSourceColumns = new Set<string>();
       const extractColIdFromHandle = (h?: string | null) =>
         h ? h.replace(/^col-/, '').replace(/-(source|target)(-(l|r))?$/, '') : null;
-      for (const e of mergedEdges) {
+      mergedEdges.forEach((e, index) => {
         const edgeKey = edgeRelationKey(e, mergedNodes);
-        if (edgeKey) existingEdgeKeys.add(edgeKey);
+        if (edgeKey) edgePositions.set(edgeKey, index);
         const sColId = extractColIdFromHandle(e.sourceHandle);
         if (sColId) usedSourceColumns.add(`${e.source}:${sColId}`);
-      }
+      });
 
-      const additionalEdges: Edge[] = [];
-      const tryAddEdge = (sName: string, sourceColName: string, targetTableName: string, targetColName: string) => {
-        const sId = nameToId.get(sName.toLowerCase());
-        const tId = nameToId.get(targetTableName.toLowerCase());
+      const tryAddEdge = ({ sourceTable, sourceColumn, targetTable, targetColumn, data }: ParsedRelation) => {
+        const sId = nameToId.get(sourceTable.toLowerCase());
+        const tId = nameToId.get(targetTable.toLowerCase());
         if (!sId || !tId) return;
 
         const sNode = mergedNodes.find(n => n.id === sId);
         const tNode = mergedNodes.find(n => n.id === tId);
         if (!sNode || !tNode) return;
 
-        const sCol = sNode.data.columns.find(c => c.name.toLowerCase() === sourceColName.toLowerCase());
-        const tCol = tNode.data.columns.find(c => c.name.toLowerCase() === targetColName.toLowerCase());
+        const sCol = sNode.data.columns.find(c => c.name.toLowerCase() === sourceColumn.toLowerCase());
+        const tCol = tNode.data.columns.find(c => c.name.toLowerCase() === targetColumn.toLowerCase());
         if (!sCol || !tCol) return;
 
         const edgeKey = relationKeyFor(sNode.data.name, sCol.name, tNode.data.name, tCol.name);
-        if (existingEdgeKeys.has(edgeKey)) return;
+        const position = edgePositions.get(edgeKey);
+        if (position !== undefined) {
+          mergedEdges[position] = withRelationRules(mergedEdges[position], data);
+          return;
+        }
 
         // Strict rule: 1 FK column = max 1 PK. Skip if this source column is already wired.
         if (usedSourceColumns.has(`${sId}:${sCol.id}`)) return;
@@ -576,7 +558,7 @@ export function applyToErdContent(
         const sColId = String(sCol.id).replace(/^col-/, '');
         const tColId = String(tCol.id).replace(/^col-/, '');
 
-        additionalEdges.push({
+        mergedEdges.push({
           id: `e-${sId}-${tId}-${Math.random()}`,
           source: sId,
           target: tId,
@@ -585,35 +567,15 @@ export function applyToErdContent(
           label: '1:N',
           type: 'smoothstep',
           animated: false,
+          data,
         });
-        existingEdgeKeys.add(edgeKey);
+        edgePositions.set(edgeKey, mergedEdges.length - 1);
         usedSourceColumns.add(`${sId}:${sCol.id}`);
       };
 
-      // A) Table-level & Inline FOREIGN KEY constraints parsed from CREATE TABLE
-      const parsedSchema = parseSqlDdl(sql);
-      for (const table of parsedSchema.tables) {
-        for (const c of table.constraints) {
-          if (c.type === 'FOREIGN_KEY' && c.refTable) {
-            const refCols = c.refColumns || [];
-            c.columns.forEach((colName, idx) => {
-              const targetColName = refCols[idx] || colName;
-              tryAddEdge(table.name, colName, c.refTable!, targetColName);
-            });
-          }
-        }
-      }
+      listRelations(parseSqlDdl(sql)).forEach(tryAddEdge);
 
-      // B) ALTER TABLE ... ADD FOREIGN KEY constraints
-      for (const rel of parsedSchema.alterFks) {
-        const targetCols = rel.targetCols || [];
-        rel.sourceCols.forEach((colName, idx) => {
-          const targetColName = targetCols[idx] || colName;
-          tryAddEdge(rel.sourceTable, colName, rel.targetTable, targetColName);
-        });
-      }
-
-      return { nodes: separateTables(mergedNodes), edges: [...mergedEdges, ...additionalEdges], action: 'erd-generate-sql' };
+      return { nodes: separateTables(mergedNodes), edges: mergedEdges, action: 'erd-generate-sql' };
     }
 
     case 'erd-edit-column': {
