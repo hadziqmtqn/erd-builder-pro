@@ -254,6 +254,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 | Guest `hasPendingSyncs` stuck | Save indicator shows forever | `isGuestCheck()` guard in `triggerDebouncedSync` |
 | Login second round-trip | Login page stays visible after success | Use `handleLogin(userData)` synchronous — no `checkAuth()` call |
 | Edge reconnect preserves old edge | Edge snaps back to original | Use atomic `reconnectEdge()` from `@xyflow/system`, not filter + connect |
+| DBML linter and converter read different text | Red underline in DBML that applies fine, or an error marked on the wrong line | Text that `dbmlToERD` prepares for the parser needs the same step in `DBMLEditorLinter`. Empty the lines, do not remove them (`blankDBMLChecks`) |
 | Base-UI select focus-out close | Column type dropdown closes mid-typing | `eventDetails.cancel()` on `'focus-out'` reason |
 | Right panel `fitView` in split view | A panel outside the pane moves nothing or the other pane | Keep canvas controls inside the pane (ERD-004 Explorer and table editor live in `ERDView`) |
 | `fitView()` does nothing on the ERD canvas | Canvas stays put until some other node change | React Flow 12 queues `fitView` behind a no-op nodes update that `ERDView` drops; use `getViewportForBounds` + `setViewport`/`setCenter` |

@@ -10,9 +10,10 @@ import {
   parseDBMLTableName,
   readDBMLEnumNames,
 } from '@/lib/dbml-utils';
-import { normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '@/lib/dbml-converter';
+import { blankDBMLChecks, normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '@/lib/dbml-converter';
 import { loadDbmlCore } from '@/lib/dbml-core';
 import { DBML_ERRORS } from '@/lib/erd-plain-labels';
+import { stripDBMLQuotesAndComments } from './dbml-editor-utils';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(type => type.toUpperCase()));
 
@@ -27,7 +28,7 @@ export function createDBMLLinter() {
     addTypeDiagnostics(lines, doc, enumNames, diagnostics);
     addRelationshipDiagnostics(lines, doc, diagnostics);
     addEnumDiagnostics(text, lines, doc, diagnostics);
-    await addParserDiagnostics(text, lines, doc, diagnostics);
+    await addParserDiagnostics(blankDBMLChecks(text), lines, doc, diagnostics);
 
     return diagnostics;
   }, { delay: 500 });
@@ -155,7 +156,7 @@ async function addParserDiagnostics(
   diagnostics: Diagnostic[],
 ) {
   let depth = 0;
-  for (const character of text) {
+  for (const character of stripDBMLQuotesAndComments(text)) {
     if (character === '{') depth += 1;
     if (character === '}') depth -= 1;
   }
