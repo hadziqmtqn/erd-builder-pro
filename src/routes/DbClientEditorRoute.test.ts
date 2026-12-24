@@ -24,6 +24,8 @@ import { DbClientEditorRoute } from './DbClientEditorRoute';
 const document = { uid: 'qa-client', catalog_id: 42, name: 'Synthetic', data: {} };
 const response = (data: any) => ({ ok: true, json: async () => data });
 const render = () => { mock.cursor = 0; mock.effects = []; const route = DbClientEditorRoute(); return (route.props.children.type as any)(route.props.children.props); };
+const findElement = (type: string, node: any, depth = 0): any => node?.type === type ? node
+  : depth < 8 && node?.props ? [node.props.children].flat().map(child => findElement(type, child, depth + 1)).find(Boolean) : undefined;
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); mock.cursor = 0; mock.slots = []; mock.effects = []; mock.mode = 'data'; mock.cache.clear();
   vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
@@ -73,16 +75,28 @@ it('reuses schema already read by Data and preserves the canvas on a mode round-
 });
 
 it('keeps the merged canvas on an ERD → Data → ERD round trip after a database Sync is applied', async () => {
-  const findErd = (node: any, depth = 0): any => node?.type === 'erd' ? node
-    : depth < 8 && node?.props ? [node.props.children].flat().map(child => findErd(child, depth + 1)).find(Boolean) : undefined;
   mock.api.mockResolvedValueOnce(response(document));
   render(); mock.effects[2](); await vi.runAllTimersAsync();
   mock.cache.set(42, { schema: [], dbType: 'mysql' });
   mock.mode = 'erd'; render(); mock.effects[1](); await vi.runAllTimersAsync();
   const synced = { schema: [{ table_name: 'users' }], dbType: 'mysql' };
   mock.cache.set(42, synced); // ERDView stores the Sync result only when the merge is accepted.
-  findErd(render()).props.onDatabaseSchemaApplied([], [], synced);
+  findElement('erd', render()).props.onDatabaseSchemaApplied([], [], synced);
   mock.mode = 'data'; render(); mock.effects[1]();
   mock.mode = 'erd'; render(); mock.effects[1](); await vi.runAllTimersAsync();
   expect(mock.setNodes).toHaveBeenCalledTimes(1);
+});
+
+it('opens and closes its own connector modal, without the app-wide one, when a relationship is clicked (BUG-128)', async () => {
+  mock.api.mockResolvedValueOnce(response(document));
+  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  mock.cache.set(42, { schema: [], dbType: 'mysql' });
+  mock.mode = 'erd';
+  const page = render();
+  expect(findElement('modal', page).props.isOpen).toBe(false);
+  findElement('erd', page).props.onEdgeClick({}, { id: 'edge-1' });
+  const modal = findElement('modal', render()).props;
+  expect(modal).toMatchObject({ isOpen: true, moveOnly: true });
+  modal.onOpenChange(false);
+  expect(findElement('modal', render()).props.isOpen).toBe(false);
 });
