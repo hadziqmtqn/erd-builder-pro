@@ -6,6 +6,7 @@ import { normalizeColumnDefault, parseTypeModifiers, supportsColumnLength, suppo
 import { parseSQLToERD } from './sqlParser.js';
 import { autoLayoutERD } from './autoLayoutERD.js';
 import { alignErdHandles } from './erd-geometry.js';
+import { blankDBMLChecks, readDBMLChecks } from './dbml-checks.js';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
@@ -173,25 +174,6 @@ function normalizeDBMLForParser(text: string): string {
   return normalizedLines.join('\n').trim();
 }
 
-/**
- * Empties the `Checks` blocks, which the parser does not know. Their lines stay, so an error after them keeps its
- * position. A block that `readDBMLChecks` would not read to its end is left for the parser to report.
- */
-export function blankDBMLChecks(text: string): string {
-  const lines = text.split(/\r?\n/);
-  let inTable = false;
-  for (let i = 0; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
-    if (parseDBMLTableName(lines[i])) inTable = true;
-    if (trimmed.startsWith('}')) inTable = false;
-    if (!inTable || !/^Checks\s*\{[^}]*$/i.test(trimmed)) continue;
-
-    const end = lines.findIndex((line, index) => index > i && line.trim().startsWith('}'));
-    if (lines[end]?.trim() === '}') lines.fill('', i, end + 1);
-  }
-  return lines.join('\n');
-}
-
 export function removeEmptyDBMLIndexes(text: string): string {
   const lines = text.split(/\r?\n/);
   const normalized: string[] = [];
@@ -236,45 +218,6 @@ export function normalizeDBMLIndexSyntax(text: string): string {
     normalized.push(line);
   }
   return normalized.join('\n');
-}
-
-function readDBMLChecks(text: string) {
-  const checks = new Map<string, { name: string | null; expression: string }[]>();
-  let currentTable = '';
-  let inChecks = false;
-
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    const tableName = parseDBMLTableName(line);
-    if (tableName) {
-      currentTable = tableName;
-      inChecks = false;
-      continue;
-    }
-    if (currentTable && /^Checks\s*\{/i.test(trimmed)) {
-      inChecks = true;
-      continue;
-    }
-    if (inChecks) {
-      if (trimmed === '}') {
-        inChecks = false;
-        continue;
-      }
-      const match = trimmed.match(/^`((?:\\`|[^`])+)`\s*(?:\[(.*)\])?$/);
-      if (!match) continue;
-      const nameMatch = match[2]?.match(/name\s*:\s*(?:'((?:\\'|[^'])*)'|"((?:\\"|[^"])*)")/i);
-      checks.set(currentTable.toLowerCase(), [
-        ...(checks.get(currentTable.toLowerCase()) || []),
-        {
-          expression: match[1].replace(/\\`/g, '`'),
-          name: nameMatch ? (nameMatch[1] || nameMatch[2] || '').replace(/\\['"]/g, match[2]?.includes('"') ? '"' : "'") : null,
-        },
-      ]);
-      continue;
-    }
-    if (trimmed === '}' || trimmed.startsWith('}')) currentTable = '';
-  }
-  return checks;
 }
 
 function readDBMLColumnMetadata(text: string): Map<string, { comment?: string; max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }> {
@@ -527,7 +470,8 @@ function findRefTypeErrors(text: string): string[] {
  * Tables become Entity nodes, Refs become relationship edges.
  */
 export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edge[] } {
-  const normalizedDBML = normalizeDBMLForParser(blankDBMLChecks(dbmlText));
+  const withoutChecks = blankDBMLChecks(dbmlText);
+  const normalizedDBML = normalizeDBMLForParser(withoutChecks);
 
   // ── Pre-scan: find type errors ──
   const typeErrors = findTypeErrors(normalizedDBML);
@@ -570,7 +514,7 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
   // marker and values from the authoritative DBML table definitions.
   const enums = readDBMLEnums(normalizedDBML);
   const enumColumns = readDBMLEnumColumns(normalizedDBML, enums);
-  const columnMetadata = readDBMLColumnMetadata(dbmlText);
+  const columnMetadata = readDBMLColumnMetadata(withoutChecks);
   const modelMetadata = readDBMLModelMetadata(normalizedModel, dbmlText);
   for (const node of result.nodes) {
     const tableMetadata = modelMetadata.get(node.data.name.toLowerCase());

@@ -3,6 +3,7 @@ import type { Diagnostic } from '@codemirror/lint';
 import { EditorState } from '@codemirror/state';
 import { erdToDBML } from '@/lib/dbml-converter';
 import { loadDbmlCore } from '@/lib/dbml-core';
+import { CHECKS_BLOCKS, lineBelowChecks, withChecks } from '@/lib/__tests__/fixtures/checks-blocks';
 import { createDBMLLinter } from '../DBMLEditorLinter';
 
 // There is no DOM here to run an editor in, so the tests call the function the extension would run.
@@ -52,9 +53,17 @@ describe('DBML linter', () => {
     expect(await underlined("Table brackets {\n  opener VARCHAR(5) [default: '{']\n  id BIGINT [pk,, not null]\n}")).toEqual(['3:17 ,']);
   });
 
+  it.each(CHECKS_BLOCKS)('reads a Checks block %s as the converter does', async (_form, block) => {
+    const line = lineBelowChecks(block);
+
+    expect(await underlined(withChecks(block))).toEqual([]);
+    expect(await underlined(withChecks(block, 'id BIGINT [pk,, not null]'))).toEqual([`${line}:17 ,`]);
+    expect(await underlined(withChecks(block, 'id unknown_type'))).toContain(`${line}:6 unknown_type`);
+  });
+
   it.each([
-    'Checks { `id > 0` }',
-    'Checks {\n    `id > 0`\n  } // done',
+    'Checks { id > 0 }',
+    'Checks {\n    id > 0 }',
   ])('marks a Checks block that the converter cannot read: %j', async block => {
     expect(await underlined(`Table products {\n  id BIGINT [pk]\n  ${block}\n}`)).toEqual(['3:10 {']);
   });

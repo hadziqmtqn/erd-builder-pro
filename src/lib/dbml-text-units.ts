@@ -1,6 +1,6 @@
 import type { Node } from '@xyflow/react';
 import type { Entity } from '@/types';
-import { recommendedDBMLEnumName } from './dbml-utils';
+import { recommendedDBMLEnumName } from './dbml-utils.js';
 
 /**
  * One line of DBML. What belongs together is one line, also when it runs over several: a string, a comment, a `[…]` list,
@@ -48,7 +48,7 @@ const quoted = (quote: string, separators = '') =>
 const VALUE = `'''(?:\\\\[\\s\\S]|[^\\\\])*?'''|${quoted("'")}|${quoted('`')}`;
 const VALUE_RE = new RegExp(VALUE, 'g');
 // A value, a name or a comment is one token, so a brace, a `//` or a line break inside it is not read as DBML.
-const TOKEN_RE = new RegExp(`${VALUE}|${quoted('"', '.:([{')}|${DBML_COMMENT_RE.source}|[^'"\`/\\n()[\\]{}]+|[\\s\\S]`, 'g');
+export const DBML_TOKEN_RE = new RegExp(`${VALUE}|${quoted('"', '.:([{')}|${DBML_COMMENT_RE.source}|[^'"\`/\\n()[\\]{}]+|[\\s\\S]`, 'g');
 const NAME = '(?:"[^"\\n]*"|\\w+)';
 export const DBML_PATH = `${NAME}(?:\\s*\\.\\s*${NAME})*`;
 const COLUMN_RE = new RegExp(`^${NAME}`);
@@ -63,6 +63,8 @@ export const lastNameIn = (path: string) => namesIn(path).at(-1) ?? '';
 const enumNameOf = (unit: DBMLUnit) => namesIn(unit.lines[0].code)[1];
 export const textOf = (unit: DBMLUnit) => unit.lines.map(line => line.raw).join('\n');
 
+export const tableNameIn = (code: string) => lastNameIn(TABLE_RE.exec(code)?.[2] ?? '');
+
 export function readTableHeader(unit: DBMLUnit) {
   const [, , path = '', alias = ''] = TABLE_RE.exec(unit.lines[0].code) ?? [];
   return { path, name: lastNameIn(path), alias: lastNameIn(alias) };
@@ -74,7 +76,7 @@ export const renameTableHeader = (header: string, name: string) =>
 
 /** Where the body of a block starts in the `raw` of its header: behind the brace that is not in a name or a comment. */
 export function bodyStart(header: string): number {
-  const brace = [...header.matchAll(TOKEN_RE)].find(([token]) => token === '{');
+  const brace = [...header.matchAll(DBML_TOKEN_RE)].find(([token]) => token === '{');
   return brace ? brace.index + 1 : header.length;
 }
 
@@ -85,7 +87,7 @@ function splitLines(text: string): DBMLLine[] {
   let line = emptyLine();
   let brackets = 0;
 
-  for (const [token] of text.matchAll(TOKEN_RE)) {
+  for (const [token] of text.matchAll(DBML_TOKEN_RE)) {
     if (token === '\n' && !brackets && !(line.braces > 0 && NOTE_RE.test(line.code))) {
       lines.push(line);
       line = emptyLine();

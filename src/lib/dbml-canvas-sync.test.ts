@@ -226,7 +226,7 @@ Ref: tags.id <> posts.id // a post has many tags
     expect(edit(text, canvas => { tableOf(canvas, 'users').data.comment = 'Everyone'; }))
       .toBe(replaced(text, ["  Note: 'People who can log in'", "  Note: 'Everyone'"]));
 
-    // The app reads no checks below indexes, so new ones go above.
+    // New checks go above the indexes, as in the text the app writes.
     const indexed = 'Table users {\n  id int [pk]\n  Indexes {\n    id [name: "by_id"]\n  }\n}\n';
     const check = { id: 'check', entity_id: 'users', kind: 'check' as const, column_ids: [], expression: 'id > 0' };
     expect(edit(indexed, canvas => { tableOf(canvas, 'users').data.constraints = [check]; }))

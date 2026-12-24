@@ -96,9 +96,9 @@ function mergeTexts({ units, names, canvas, before, after, unread }: Merge): str
 
   const writeBlock = (unit: DBMLUnit, next: DBMLUnit): string => {
     written.add(unit.key);
-    // `Indexes { id }` on one line holds the whole block, so any change in it is a change of that line.
-    const oneLiner = unit.lines.find(line => line.key === 'indexes {' && !line.braces);
-    const partOf = (key: string) => (oneLiner && key.startsWith('indexes ') ? 'indexes ' : key);
+    // `Indexes { id }` on one line holds the whole block, so any change in it is a change of that line. So does `Checks`.
+    const oneLiners = unit.lines.filter(line => /^(?:checks|indexes) \{$/.test(line.key) && !line.braces).map(line => line.key.slice(0, -1));
+    const partOf = (key: string) => oneLiners.find(section => key.startsWith(section)) ?? key;
     const readLine = (schema: Units, key: string) =>
       schema.get(unit.key)?.lines.filter(line => partOf(line.key) === partOf(key)).map(line => line.raw).join('\n') || undefined;
     const isSameLine = (key: string) => readLine(before, key) !== undefined && readLine(before, key) === readLine(after, key);
@@ -123,7 +123,7 @@ function mergeTexts({ units, names, canvas, before, after, unread }: Merge): str
         : !isSameLine(key));
     };
     const placeOf = (key: string) => (own.has(key) ? [...own.keys()].indexOf(key) : own.size);
-    // Below the columns the user's order stays, and new blocks follow. New checks go first: the app reads none below indexes.
+    // Below the columns the user's order stays, and new blocks follow. New checks go first, as in the text the app writes.
     const placeOfBlock = ({ key }: DBMLLine): number => {
       const block = /^(?:checks |indexes |note:)/.exec(key)?.[0];
       if (!block) return key === '}' ? own.size + 1 : -1;
