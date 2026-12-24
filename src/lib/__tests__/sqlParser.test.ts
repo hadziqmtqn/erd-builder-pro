@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parseSqlDdl } from '../sqlParser';
+import { parseSqlDdl, parseSQLToERD } from '../sqlParser';
+import { outlineErd } from './fixtures/erd-outline';
 
 describe('parseSqlDdl', () => {
   it('parses a basic CREATE TABLE with columns', () => {
@@ -214,5 +215,131 @@ describe('parseSqlDdl', () => {
     );`;
     const result = parseSqlDdl(sql);
     expect(result.tables[0].columns.map(c => c.name)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+const importSchema = (sql: string) => outlineErd(parseSQLToERD(sql));
+
+describe('details of an imported schema (BUG-144)', () => {
+  it('reads them from PostgreSQL', () => {
+    const { tables, relations } = importSchema(`
+      CREATE TABLE users (
+        id BIGSERIAL PRIMARY KEY,
+        email VARCHAR(255) NOT NULL UNIQUE,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        age INTEGER CHECK (age >= 18), -- adults only
+        tenant_id BIGINT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT users_tenant_email_unique UNIQUE (tenant_id, email),
+        CONSTRAINT users_status_check CHECK (status IN ('pending', 'active'))
+      );
+      COMMENT ON TABLE users IS 'Account table';
+      COMMENT ON COLUMN public.users.email IS 'It''s the login';
+      CREATE INDEX users_status_idx ON users (status);
+      CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS users_email_status_uidx ON public.users USING btree (email, status DESC);
+      CREATE TABLE posts (
+        id BIGSERIAL PRIMARY KEY,
+        user_id BIGINT NOT NULL,
+        title VARCHAR(200) NOT NULL DEFAULT '',
+        CONSTRAINT posts_user_fk FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE RESTRICT
+      );`);
+
+    expect(tables.users).toMatchObject({
+      comment: 'Account table',
+      columns: {
+        id: { is_pk: true, is_unique: false, default_value: null },
+        email: { is_unique: true, comment: "It's the login" },
+        status: { default_value: "'pending'", is_unique: false },
+        tenant_id: { default_value: '1' },
+        created_at: { default_value: 'now()' },
+      },
+      constraints: [
+        { kind: 'check', name: null, columns: [], expression: 'age >= 18' },
+        { kind: 'check', name: 'users_status_check', columns: [], expression: "status IN ('pending', 'active')" },
+      ],
+      indexes: [
+        { name: 'users_tenant_email_unique', columns: ['tenant_id', 'email'], is_unique: true, algorithm: null },
+        { name: 'users_status_idx', columns: ['status'], is_unique: false, algorithm: null },
+        { name: 'users_email_status_uidx', columns: ['email', 'status'], is_unique: true, algorithm: 'btree' },
+      ],
+    });
+    expect(tables.posts.columns.title.default_value).toBe("''");
+    expect(relations).toEqual([{ from: 'posts.user_id', to: 'users.id', constraint_name: 'posts_user_fk', on_delete: 'cascade', on_update: 'restrict' }]);
+  });
+
+  it('reads them from MySQL', () => {
+    const { tables, relations } = importSchema(`
+      CREATE TABLE \`users\` (
+        \`id\` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        \`email\` VARCHAR(255) NOT NULL,
+        \`status\` ENUM('pending','active') NOT NULL DEFAULT 'pending' COMMENT 'State',
+        \`score\` DECIMAL(10,2) DEFAULT 0.00,
+        \`bio\` TEXT,
+        \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`users_email_status_unique\` (\`email\`,\`status\`),
+        KEY \`users_status_index\` (\`status\`) USING BTREE,
+        INDEX (\`email\`(20)),
+        CONSTRAINT \`users_score_check\` CHECK (\`score\` >= 0)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Account table';
+      CREATE TABLE \`posts\` (
+        \`id\` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        \`user_id\` BIGINT UNSIGNED NOT NULL,
+        CONSTRAINT \`posts_user_fk\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE SET NULL ON UPDATE NO ACTION
+      );`);
+
+    expect(tables.users).toMatchObject({
+      comment: 'Account table',
+      columns: {
+        id: { is_pk: true },
+        status: { default_value: "'pending'", comment: 'State', enum_values: 'pending, active' },
+        score: { default_value: '0.00' },
+        bio: { default_value: null },
+        created_at: { default_value: 'CURRENT_TIMESTAMP' },
+      },
+      constraints: [{ kind: 'check', name: 'users_score_check', columns: [], expression: '`score` >= 0' }],
+      indexes: [
+        { name: 'users_email_status_unique', columns: ['email', 'status'], is_unique: true, algorithm: null },
+        { name: 'users_status_index', columns: ['status'], is_unique: false, algorithm: 'btree' },
+        { name: 'index:email', columns: ['email'], is_unique: false, algorithm: null },
+      ],
+    });
+    expect(relations).toEqual([{ from: 'posts.user_id', to: 'users.id', constraint_name: 'posts_user_fk', on_delete: 'set null', on_update: 'no action' }]);
+  });
+
+  it.each([
+    ['PostgreSQL (pg_dump)', `CREATE TABLE public.users (id integer NOT NULL, email text NOT NULL, tenant_id integer, score integer);
+      CREATE TABLE public.posts (id integer NOT NULL, user_id integer NOT NULL);
+      ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_id_seq'::regclass);
+      ALTER TABLE ONLY public.users ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+      ALTER TABLE ONLY public.users ADD CONSTRAINT users_email_key UNIQUE (email);
+      ALTER TABLE ONLY public.users ADD CONSTRAINT users_email_tenant_unique UNIQUE (email, tenant_id);
+      ALTER TABLE public.users ADD CONSTRAINT users_score_check CHECK (score > 0) NOT VALID;
+      CREATE INDEX users_tenant_index ON public.users (tenant_id);
+      ALTER TABLE ONLY public.posts ADD CONSTRAINT posts_user_fk FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;`],
+    ['MySQL (phpMyAdmin)', `CREATE TABLE \`users\` (\`id\` int(11) NOT NULL, \`email\` text NOT NULL, \`tenant_id\` int(11), \`score\` int(11)) ENGINE=InnoDB;
+      CREATE TABLE \`posts\` (\`id\` int(11) NOT NULL, \`user_id\` int(11) NOT NULL) ENGINE=InnoDB;
+      ALTER TABLE \`users\`
+        ADD PRIMARY KEY (\`id\`),
+        ADD UNIQUE KEY \`email\` (\`email\`),
+        ADD UNIQUE KEY \`users_email_tenant_unique\` (\`email\`,\`tenant_id\`),
+        ADD CONSTRAINT \`users_score_check\` CHECK (score > 0),
+        ADD KEY \`users_tenant_index\` (\`tenant_id\`);
+      ALTER TABLE \`users\` MODIFY \`id\` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
+      ALTER TABLE \`posts\` ADD CONSTRAINT \`posts_user_fk\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE;`],
+  ])('reads constraints and indexes added after the table: %s', (_dialect, sql) => {
+    const { tables, relations } = importSchema(sql);
+
+    // Each constraint used to become a column of its own, named "primary", "unique" or "check".
+    expect(Object.keys(tables.users.columns)).toEqual(['id', 'email', 'tenant_id', 'score']);
+    expect(tables.users.columns.id).toMatchObject({ is_pk: true, is_nullable: false, default_value: null });
+    // A dump writes a UNIQUE of one column as a constraint with an automatic name.
+    expect(tables.users.columns.email.is_unique).toBe(true);
+    expect(tables.users.constraints).toEqual([{ kind: 'check', name: 'users_score_check', columns: [], expression: 'score > 0' }]);
+    expect(tables.users.indexes).toEqual([
+      { name: 'users_email_tenant_unique', columns: ['email', 'tenant_id'], is_unique: true, algorithm: null },
+      { name: 'users_tenant_index', columns: ['tenant_id'], is_unique: false, algorithm: null },
+    ]);
+    expect(relations).toEqual([{ from: 'posts.user_id', to: 'users.id', constraint_name: 'posts_user_fk', on_delete: 'cascade', on_update: null }]);
   });
 });

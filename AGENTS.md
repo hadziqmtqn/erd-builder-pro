@@ -145,6 +145,13 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 - Merge panel: approve/reject per table. `handleApplyMerge` explicitly calls `saveDiagram` + `triggerDebouncedSync` after merge.
 - `isDiffMode` flag blocks all editing (double-click, dropdown, delete) during diff review.
 
+### Import SQL (BUG-144)
+- Path: `sql-lexer.ts` (tokens) → `sql-clauses.ts` (columns, constraints, indexes) → `sqlParser.ts` (`parseSqlDdl`, `parseSQLToERD`) → `sql-metadata.ts` (checks, indexes, comments and relations in the shapes `dbmlToERD` writes). `dbmlToERD`, Generate ERD, the Repository preview and MCP use the same parser, so these files import each other by relative paths ending in `.js`.
+- Never cut comments or split statements with a regex before `tokenizeSql`: `#`, `--` and `;` inside quotes are text, and a full dump has rows with any text in them.
+- A unique constraint or index on one column ticks `is_unique`. It stays as an index too only when somebody chose its name (`isAutomaticUniqueName`); the SQL export then writes that index instead of `UNIQUE` on the column.
+- Review step (`mergeSQLTables`): the SQL wins for every column it lists. Checks, indexes and comments are added, or replaced by name, and nothing is deleted except the key or unique entry of a column that lost that mark. A difference is whatever makes the review texts differ, so add a new column property to `describeColumn` as well.
+- `DEFAULT` and `CHECK` text stays as written; nothing translates it between PostgreSQL and MySQL. Not imported: expression, FULLTEXT and SPATIAL indexes, index conditions and prefix lengths, the name of a composite foreign key, the precision of a time.
+
 ### Explorer, table editor and DBML drawer (ERD-004)
 - All three belong to one ERD pane and live in its `ERDView` state, so split panes keep their own; they render inside the pane's `ReactFlowProvider` and move the camera with `useERDCanvasFocus()` directly.
 - **Explorer** (`ERDExplorer`): floating Tables/Relationships panel left of the canvas, opened from the toolbar or ⇧⌘F (`useJumpToTableShortcut`; replaces the Jump to table dialog in ERD). Its tab, searches, last clicked rows and relationship editor are `ERDExplorerState` held by `useERDPanels`, so reopening it keeps them. Opening the table editor closes it and it stays closed when the editor closes; `‹ Tables` reopens it. A click on the empty canvas or a table closes it. Read-only and DB Client get it without edit buttons.

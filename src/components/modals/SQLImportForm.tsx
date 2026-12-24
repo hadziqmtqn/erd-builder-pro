@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { Button } from "@/components/ui/button";
 import { toast } from 'sonner';
@@ -6,24 +6,11 @@ import CodeMirror from '@uiw/react-codemirror';
 import { sql as sqlLang } from '@codemirror/lang-sql';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { parseSQLToERD } from '@/lib/sqlParser';
-import { separateTables, alignErdHandles } from '@/lib/erd-geometry';
-import { FileCode, Upload, AlertCircle, Loader2, Plus, ArrowRight, ArrowUpDown } from 'lucide-react';
+import { addSQLTables, mergeSQLTables, type ErdCanvas } from '@/lib/sql-import-merge';
+import { FileCode, Upload, AlertCircle, Loader2 } from 'lucide-react';
 import { DraftType } from '@/types';
 import { BroadcastMessageType } from '@/hooks/useBroadcastChannel';
-import type { Node, Edge } from '@xyflow/react';
-import type { Entity, Column } from '@/types';
-
-interface ColumnChange {
-  type: 'add' | 'modify';
-  column: Column;
-  existing?: Column;
-}
-
-interface TableChange {
-  tableName: string;
-  existingNode: Node<Entity>;
-  columnChanges: ColumnChange[];
-}
+import { SQLImportReview } from './SQLImportReview';
 
 export interface SQLImportFormProps {
   nodes?: any[];
@@ -62,9 +49,10 @@ export function SQLImportForm({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { resolvedTheme } = useWorkspace();
 
-  const [step, setStep] = useState<'input' | 'review'>('input');
-  const [tableChanges, setTableChanges] = useState<TableChange[]>([]);
-  const [parsedResult, setParsedResult] = useState<{ nodes: Node<Entity>[]; edges: Edge[]; allParsedNodes: Node<Entity>[] } | null>(null);
+  /** The parsed SQL while its changes to tables on the canvas are under review. */
+  const [reviewed, setReviewed] = useState<ErdCanvas | null>(null);
+  const canvas = useMemo<ErdCanvas>(() => ({ nodes: nodes ?? [], edges: edges ?? [] }), [nodes, edges]);
+  const review = useMemo(() => reviewed && mergeSQLTables(canvas, reviewed), [canvas, reviewed]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -89,38 +77,6 @@ export function SQLImportForm({
     }
   };
 
-  function computeDiff(existingCols: Column[], parsedCols: Column[]): ColumnChange[] {
-    const changes: ColumnChange[] = [];
-
-    for (const parsedCol of parsedCols) {
-      const match = existingCols.find(
-        c => c.name.toLowerCase() === parsedCol.name.toLowerCase()
-      );
-
-      if (!match) {
-        changes.push({ type: 'add', column: { ...parsedCol } });
-      } else if (
-        match.type !== parsedCol.type ||
-        match.is_pk !== parsedCol.is_pk ||
-        match.is_nullable !== parsedCol.is_nullable ||
-        (match.comment || '') !== (parsedCol.comment || '') ||
-        (match.max_length ?? null) !== (parsedCol.max_length ?? null) ||
-        (match.numeric_precision ?? null) !== (parsedCol.numeric_precision ?? null) ||
-        (match.numeric_scale ?? null) !== (parsedCol.numeric_scale ?? null)
-      ) {
-        changes.push({ type: 'modify', column: { ...parsedCol }, existing: { ...match } });
-      }
-    }
-
-    return changes;
-  }
-
-  function getExistingNodeByName(name: string): Node<Entity> | undefined {
-    return (nodes as Node<Entity>[] | undefined)?.find(
-      n => n.data.name.toLowerCase() === name.toLowerCase()
-    );
-  }
-
   const handleParse = () => {
     if (!sql.trim()) return;
 
@@ -141,40 +97,8 @@ export function SQLImportForm({
           return;
         }
 
-        if (nodes && nodes.length > 0) {
-          const allResultNodes = result.nodes;
-          const changes: TableChange[] = [];
-          const uniqueNewNodes: Node<Entity>[] = [];
-
-          for (const parsedNode of allResultNodes) {
-            const existingNode = getExistingNodeByName(parsedNode.data.name);
-            if (existingNode) {
-              const columnChanges = computeDiff(
-                existingNode.data.columns,
-                parsedNode.data.columns
-              );
-              if (columnChanges.length > 0) {
-                changes.push({
-                  tableName: parsedNode.data.name,
-                  existingNode,
-                  columnChanges,
-                });
-              }
-            } else {
-              uniqueNewNodes.push(parsedNode);
-            }
-          }
-
-          if (changes.length > 0) {
-            setTableChanges(changes);
-            setParsedResult({ nodes: uniqueNewNodes, edges: result.edges, allParsedNodes: allResultNodes });
-            setStep('review');
-            setIsImporting(false);
-            return;
-          }
-        }
-
-        applyImport(result.nodes, result.edges, undefined, result.nodes);
+        if (mergeSQLTables(canvas, result).updated.length > 0) setReviewed(result);
+        else applyImport(addSQLTables(canvas, result), 0, result.nodes.length);
         setIsImporting(false);
       } catch (err) {
         console.error(err);
@@ -184,125 +108,22 @@ export function SQLImportForm({
     }, 100);
   };
 
-  function applyImport(
-    newNodes: Node<Entity>[],
-    newEdges: Edge[],
-    existingChanges?: TableChange[],
-    allParsedNodes?: Node<Entity>[]
-  ) {
+  function applyImport(result: ErdCanvas, updatedCount: number, newCount: number) {
     if (nodes && edges && setNodes && setEdges && takeSnapshot) {
       takeSnapshot(nodes, edges);
-
-      let updatedNodes = [...nodes];
-      const updatedEdges = [...edges];
-
-      const idMapping: Record<string, string> = {};
-
-      if (existingChanges) {
-        for (const change of existingChanges) {
-          idMapping[change.existingNode.id] = change.existingNode.id;
-
-          const idx = updatedNodes.findIndex(
-            n => n.id === change.existingNode.id
-          );
-          if (idx === -1) continue;
-
-          const node = { ...updatedNodes[idx] };
-          const mergedCols = [...node.data.columns];
-
-          for (const colChange of change.columnChanges) {
-            if (colChange.type === 'add') {
-              mergedCols.push({
-                ...colChange.column,
-                id: `col-${Math.random().toString(36).substring(2, 11)}`,
-                sort_order: mergedCols.length,
-              });
-            } else if (colChange.type === 'modify') {
-              const colIdx = mergedCols.findIndex(
-                c => c.name.toLowerCase() === colChange.column.name.toLowerCase()
-              );
-              if (colIdx !== -1) {
-                mergedCols[colIdx] = {
-                  ...mergedCols[colIdx],
-                  type: colChange.column.type,
-                  is_pk: colChange.column.is_pk,
-                  is_nullable: colChange.column.is_nullable,
-                  comment: colChange.column.comment,
-                  max_length: colChange.column.max_length,
-                  numeric_precision: colChange.column.numeric_precision,
-                  numeric_scale: colChange.column.numeric_scale,
-                };
-              }
-            }
-          }
-
-          updatedNodes[idx] = {
-            ...node,
-            data: { ...node.data, columns: mergedCols },
-          };
-        }
-      }
-
-      const existingNames = updatedNodes.map(n => n.data.name.toLowerCase());
-
-      if (allParsedNodes) {
-        for (const parsedNode of allParsedNodes) {
-          const match = updatedNodes.find(
-            n => n.data.name.toLowerCase() === parsedNode.data.name.toLowerCase()
-          );
-          if (match) {
-            idMapping[parsedNode.id] = match.id;
-          }
-        }
-      }
-
-      for (const newNode of newNodes) {
-        let name = newNode.data.name;
-        let counter = 1;
-        while (existingNames.includes(name.toLowerCase())) {
-          name = `${newNode.data.name}_imported_${counter}`;
-          counter++;
-        }
-        if (name !== newNode.data.name) {
-          newNode.data.name = name;
-        }
-        const newId = `node-${Math.random().toString(36).substring(2, 11)}`;
-        idMapping[newNode.id] = newId;
-        newNode.id = newId;
-        newNode.data.id = newId;
-        updatedNodes.push(newNode);
-      }
-
-      for (const edge of newEdges) {
-        const sourceId = idMapping[edge.source] || edge.source;
-        const targetId = idMapping[edge.target] || edge.target;
-        updatedEdges.push({
-          ...edge,
-          id: `e-${Math.random().toString(36).substring(2, 11)}`,
-          source: sourceId,
-          target: targetId,
-        });
-      }
-
-      updatedNodes = separateTables(updatedNodes);
-      const existingEdgeIds = new Set((edges || []).map(edge => edge.id));
-      const aligned = alignErdHandles(updatedNodes, updatedEdges.filter(edge => !existingEdgeIds.has(edge.id)));
-      updatedEdges.splice(0, updatedEdges.length, ...updatedEdges.filter(edge => existingEdgeIds.has(edge.id)), ...aligned);
-      setNodes(updatedNodes);
-      setEdges(updatedEdges);
+      setNodes(result.nodes);
+      setEdges(result.edges);
 
       if (activeDiagramId && saveDiagram && triggerDebouncedSync && broadcastMessage && setIsLocalSaving && viewportRef && lastLoadedDiagramIdRef) {
         lastLoadedDiagramIdRef.current = activeDiagramId;
         setIsLocalSaving(true);
-        saveDiagram(updatedNodes, updatedEdges, viewportRef.current).then(() => {
+        saveDiagram(result.nodes, result.edges, viewportRef.current).then(() => {
           setIsLocalSaving(false);
           triggerDebouncedSync();
           broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.ERD, activeDiagramId);
         });
       }
 
-      const updatedCount = existingChanges?.length || 0;
-      const newCount = newNodes.length;
       const parts: string[] = [];
       if (updatedCount > 0) parts.push(`${updatedCount} table(s) updated`);
       if (newCount > 0) parts.push(`${newCount} table(s) added`);
@@ -311,30 +132,9 @@ export function SQLImportForm({
 
     setSql('');
     setError(null);
-    setStep('input');
-    setTableChanges([]);
-    setParsedResult(null);
+    setReviewed(null);
     onComplete?.();
   }
-
-  const handleApplyChanges = () => {
-    if (!parsedResult) return;
-    applyImport(parsedResult.nodes, parsedResult.edges, tableChanges, parsedResult.allParsedNodes);
-  };
-
-  const handleCancelReview = () => {
-    setStep('input');
-    setTableChanges([]);
-    setParsedResult(null);
-    setIsImporting(false);
-  };
-
-  const resetState = () => {
-    setStep('input');
-    setTableChanges([]);
-    setParsedResult(null);
-    setError(null);
-  };
 
   return (
     <div className="space-y-4">
@@ -346,7 +146,14 @@ export function SQLImportForm({
         onChange={handleFileChange}
       />
 
-      {step === 'input' ? (
+      {review ? (
+        <SQLImportReview
+          updated={review.updated}
+          added={review.added}
+          onCancel={() => setReviewed(null)}
+          onApply={() => applyImport(review, review.updated.length, review.added.length)}
+        />
+      ) : (
         <div className="space-y-4">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
@@ -412,81 +219,6 @@ export function SQLImportForm({
                   Import SQL
                 </>
               )}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="space-y-4 max-h-85 overflow-y-auto custom-scrollbar">
-            {tableChanges.map((change, idx) => (
-              <div key={idx} className="bg-muted/20 border border-border/50 rounded-lg p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="size-2 rounded-full bg-amber-500" />
-                  <span className="text-xs font-semibold">{change.tableName}</span>
-                  <span className="text-[10px] text-muted-foreground">
-                    — {change.columnChanges.length} column change(s)
-                  </span>
-                </div>
-
-                <div className="space-y-1.5">
-                  {change.columnChanges.map((colChange, ci) => (
-                    <div key={ci} className="flex items-start gap-2.5 text-xs bg-background/60 rounded-md px-3 py-2 border border-border/30">
-                      {colChange.type === 'add' ? (
-                        <Plus className="size-3.5 text-emerald-500 mt-0.5 shrink-0" />
-                      ) : (
-                        <ArrowUpDown className="size-3.5 text-amber-500 mt-0.5 shrink-0" />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium">{colChange.column.name}</div>
-                        {colChange.type === 'add' ? (
-                          <div className="text-[10px] text-muted-foreground mt-0.5">
-                            {colChange.column.type}{colChange.column.is_nullable ? ' NULL' : ' NOT NULL'}{colChange.column.is_pk ? ' PK' : ''}
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground mt-0.5 flex-wrap">
-                            <span className="line-through text-destructive/60">
-                              {colChange.existing?.type}{colChange.existing?.is_nullable ? ' NULL' : ' NOT NULL'}{colChange.existing?.is_pk ? ' PK' : ''}
-                            </span>
-                            <ArrowRight className="size-3 text-muted-foreground/40" />
-                            <span className="text-emerald-600 dark:text-emerald-400">
-                              {colChange.column.type}{colChange.column.is_nullable ? ' NULL' : ' NOT NULL'}{colChange.column.is_pk ? ' PK' : ''}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-
-            {parsedResult && parsedResult.nodes.length > 0 && (
-              <div className="bg-muted/20 border border-border/50 rounded-lg p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="size-2 rounded-full bg-emerald-500" />
-                  <span className="text-xs font-semibold">New Tables</span>
-                  <span className="text-[10px] text-muted-foreground">
-                    — {parsedResult.nodes.length} brand new table(s)
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {parsedResult.nodes.map((n, ni) => (
-                    <span key={ni} className="text-[11px] bg-background/60 border border-border/30 rounded-md px-2 py-1">
-                      {n.data.name}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={handleCancelReview}>
-              Cancel
-            </Button>
-            <Button onClick={handleApplyChanges} className="font-bold min-w-30">
-              <FileCode className="w-4 h-4 mr-2" />
-              Apply Changes
             </Button>
           </div>
         </div>
