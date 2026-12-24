@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { shouldFillDbmlFromCanvas, shouldLoadSavedDbml } from './dbml-drawer-fill';
 
 describe('shouldFillDbmlFromCanvas', () => {
-  const base = { open: true, tableCount: 3, content: '', draftDirty: false };
+  const base = { open: true, tableCount: 3, content: '', draftDirty: false, isReadable: () => true };
 
   it('fills an untouched empty editor when the drawer opens on a canvas with tables', () => {
     expect(shouldFillDbmlFromCanvas(base)).toBe(true);
@@ -17,6 +17,16 @@ describe('shouldFillDbmlFromCanvas', () => {
     expect(shouldFillDbmlFromCanvas({ ...base, open: false })).toBe(false);
     expect(shouldFillDbmlFromCanvas({ ...base, tableCount: 0 })).toBe(false);
     expect(shouldFillDbmlFromCanvas({ ...base, content: 'Table users {\n  id int\n}' })).toBe(false);
+  });
+
+  it('replaces saved text that cannot be read, but never what the user is typing', () => {
+    const isReadable = vi.fn(() => false);
+    const unreadable = { ...base, content: 'Table users {\n  created_at timestamp [default: now()]\n}', isReadable };
+    expect(shouldFillDbmlFromCanvas(unreadable)).toBe(true);
+    isReadable.mockClear();
+    expect(shouldFillDbmlFromCanvas({ ...unreadable, draftDirty: true })).toBe(false);
+    expect(shouldFillDbmlFromCanvas({ ...unreadable, open: false })).toBe(false);
+    expect(isReadable).not.toHaveBeenCalled(); // it parses the whole text, so not on every key
   });
 });
 

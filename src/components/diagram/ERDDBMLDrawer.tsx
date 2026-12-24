@@ -121,13 +121,14 @@ export const ERDDBMLDrawer = memo(function ERDDBMLDrawer({ open, onClose }: { op
   // it contains DBML-only constructs (Enum, Note and TableGroup) which the canvas does not model completely.
   // Text the user deleted is not generated again (BUG-111).
   useEffect(() => {
-    if (shouldFillDbmlFromCanvas({ open, tableCount: nodes.length, content: dbmlContent, draftDirty: dbmlDraftDirtyRef.current })) {
+    const isReadable = (content: string) => !parserReady || isValidDBMLSource(content);
+    if (shouldFillDbmlFromCanvas({ open, tableCount: nodes.length, content: dbmlContent, draftDirty: dbmlDraftDirtyRef.current, isReadable })) {
       try {
         const dbml = erdToDBML(nodes, edges);
         if (dbml.trim()) setLocalDbmlContent(dbml);
       } catch { /* retried once the canvas is ready */ }
     }
-  }, [open, nodes, edges, dbmlContent, setLocalDbmlContent]);
+  }, [open, parserReady, nodes, edges, dbmlContent, setLocalDbmlContent]);
 
   useEffect(() => {
     const syncRepositoryDbml = (event: Event) => {
