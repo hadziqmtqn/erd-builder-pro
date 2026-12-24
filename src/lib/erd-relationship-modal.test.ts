@@ -25,11 +25,7 @@ describe('shouldOpenRelationshipModal', () => {
     expect(shouldOpenRelationshipModal({ ...base, activeDiagramIsProductionDb: true })).toBe(true);
   });
 
-  it('opens for a DB Client view', () => {
-    expect(shouldOpenRelationshipModal({ ...base, entityType: 'dbClient' })).toBe(true);
-  });
-
-  it.each(['flowchart', 'note', 'drawing', null, undefined])(
+  it.each(['flowchart', 'note', 'drawing', 'dbClient', null, undefined])(
     'stays closed after switching from a diagram to %s with a relationship still selected (BUG-128)',
     (entityType) => {
       expect(shouldOpenRelationshipModal({ ...base, entityType })).toBe(false);
