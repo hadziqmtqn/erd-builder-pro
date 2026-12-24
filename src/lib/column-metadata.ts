@@ -75,7 +75,8 @@ export function parseTypeModifiers(type?: string): { max_length: number | null; 
   const text = String(type || '');
   const match = text.match(/\((\d+)(?:\s*,\s*(\d+))?\)/);
   if (!match) return { max_length: null, numeric_precision: null, numeric_scale: null };
-  if (supportsColumnLength(text)) {
+  // The ERD shows no length for BIT, but the export needs it for a default of several bits.
+  if (supportsColumnLength(text) || typeName(text) === 'bit') {
     return { max_length: Number(match[1]), numeric_precision: null, numeric_scale: null };
   }
   if (supportsNumericPrecision(text)) {

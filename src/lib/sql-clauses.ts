@@ -1,9 +1,11 @@
 import { parseTypeModifiers } from './column-metadata.js';
+import { withoutOwnTypeCasts, wrappedLiteral } from './sql-casts.js';
 import { SqlTokenStream, tokensToText, type SqlToken } from './sql-lexer.js';
 
 export interface ParsedColumn {
   name: string;
   type: string;
+  is_array?: boolean;
   is_pk: boolean;
   is_nullable: boolean;
   is_unique: boolean;
@@ -135,9 +137,11 @@ export function parseDefault(stream: SqlTokenStream): string | null {
     }
   } while (atOperator());
 
-  const tokens = stream.since(start);
+  const tokens = withoutOwnTypeCasts(stream.since(start));
   // MySQL also accepts "text" as a string. A column name is not allowed here in any dialect.
   if (tokens.length === 1 && tokens[0].type === 'QUOTED') return `'${tokens[0].value.replace(/'/g, "''")}'`;
+  const literal = wrappedLiteral(tokens);
+  if (literal) return literal;
   return tokensToText(tokens).replace(LITERAL_CAST, '$1').replace(/^null$/i, 'NULL')
     // The ERD keeps no precision for a time, and MySQL refuses CURRENT_TIMESTAMP(3) on a column without it.
     // MariaDB writes empty parentheses, which PostgreSQL refuses.
@@ -150,7 +154,7 @@ function parseCheck(stream: SqlTokenStream): string {
   for (;;) {
     const wrapped = new SqlTokenStream(tokens);
     const inside = wrapped.readGroup();
-    if (inside.length === 0 || !wrapped.eof()) return tokensToText(tokens);
+    if (inside.length === 0 || !wrapped.eof()) return tokensToText(withoutOwnTypeCasts(tokens));
     tokens = inside;
   }
 }
@@ -303,6 +307,11 @@ export function parseColumn(stream: SqlTokenStream, details: ParsedTableDetails)
         details.constraints.push({ type: 'FOREIGN_KEY', name: constraintName, columns: [name], ...reference });
       }
     } else if (stream.consumeWords('GENERATED', 'BY', 'DEFAULT')) continue;
+    // `integer[]` and `integer ARRAY[4]`; the brackets in a default are read with the default.
+    else if (stream.consumeWords('ARRAY') || stream.peek()?.raw.startsWith('[')) {
+      column.is_array = true;
+      if (stream.peek()?.raw.startsWith('[')) stream.next();
+    }
     else if (stream.consumeWords('DEFAULT')) column.default_value = parseDefault(stream);
     else if (stream.consumeWords('ON', 'UPDATE')) parseDefault(stream);
     else if (stream.consumeWords('COLLATE')) parsePath(stream);

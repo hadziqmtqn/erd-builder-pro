@@ -17,19 +17,7 @@ const PLAIN_TEXT = /[^'"`\]\\]+/y;
 const CLOSING_QUOTE: Record<string, string> = { "'": "'", '"': '"', '`': '`', '[': ']' };
 const ESCAPED: Record<string, string> = { n: '\n', r: '\r', t: '\t' };
 
-/** What only MySQL writes (the group), or only PostgreSQL. */
-const DIALECT_MARK = /(`|\/\*!|\bAUTO_INCREMENT\b|\bENGINE\s*=)|::["a-z]|\bCOMMENT\s+ON\b|\bpg_catalog\b/i;
-
-/**
- * PostgreSQL reads a backslash in '…' as a plain character, so 'C:\' ends there. In MySQL it escapes the quote.
- * The first mark decides, because the rows of a dump can hold any text.
- */
-function isPostgres(sql: string): boolean {
-  const mark = DIALECT_MARK.exec(sql);
-  return mark ? !mark[1] : sql.includes('"');
-}
-
-function readQuoted(sql: string, start: number, backslashEscapes: boolean): { value: string; end: number } {
+function readQuoted(sql: string, start: number, backslashEscapes: boolean): { value: string; end: number; isClosed: boolean } {
   const close = CLOSING_QUOTE[sql[start]];
   let value = '';
   let pos = start + 1;
@@ -46,10 +34,60 @@ function readQuoted(sql: string, start: number, backslashEscapes: boolean): { va
       value += close;
       pos += 2;
     } else {
-      return { value, end: pos + 1 };
+      return { value, end: pos + 1, isClosed: true };
     }
   }
-  return { value, end: pos };
+  return { value, end: pos, isClosed: false };
+}
+
+/** What only MySQL writes (the group), or only PostgreSQL. */
+const DIALECT_MARK = /(`|\/\*!|\bAUTO_INCREMENT\b|\bENGINE\s*=)|::["a-z]|\bCOMMENT\s+ON\b|\bpg_catalog\b/gi;
+const STICKY_MARK = new RegExp(DIALECT_MARK.source, 'iy');
+
+/** Finds where the text, comment, word or character at `pos` ends. */
+function stepOver(sql: string, pos: number, backslashEscapes: boolean): { end: number; isClosed: boolean } {
+  const char = sql[pos];
+  if (CLOSING_QUOTE[char]) return readQuoted(sql, pos, backslashEscapes && (char === "'" || char === '"'));
+  for (const pattern of [GAP, WORD]) {
+    pattern.lastIndex = pos;
+    const text = pattern.exec(sql)?.[0];
+    if (text) return { end: pos + text.length, isClosed: true };
+  }
+  return { end: pos + 1, isClosed: true };
+}
+
+function closesEveryText(sql: string, start: number, backslashEscapes: boolean): boolean {
+  for (let pos = start; pos < sql.length;) {
+    const { end, isClosed } = stepOver(sql, pos, backslashEscapes);
+    if (!isClosed) return false;
+    pos = end;
+  }
+  return true;
+}
+
+/**
+ * PostgreSQL reads a backslash in '…' as a plain character, so 'C:\' ends there. In MySQL it escapes the quote.
+ * The first mark outside comments and texts decides. When a text with such a backslash comes before any mark, the
+ * reading that closes every text is right, or else the first mark after it.
+ */
+function isPostgres(sql: string): boolean {
+  for (let pos = 0; pos < sql.length;) {
+    STICKY_MARK.lastIndex = pos;
+    const mark = STICKY_MARK.exec(sql);
+    if (mark) return !mark[1];
+
+    const { end } = stepOver(sql, pos, true);
+    if (end !== stepOver(sql, pos, false).end) {
+      const closesInPostgres = closesEveryText(sql, pos, false);
+      if (closesInPostgres !== closesEveryText(sql, pos, true)) return closesInPostgres;
+      DIALECT_MARK.lastIndex = pos;
+      const later = DIALECT_MARK.exec(sql);
+      if (later) return !later[1];
+      break;
+    }
+    pos = end;
+  }
+  return sql.includes('"');
 }
 
 /** Splits SQL into tokens. Comments are dropped, but never from inside a quoted text. */

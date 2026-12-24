@@ -14,6 +14,7 @@ import {
 } from './sql-generator';
 import { Entity } from '@/types';
 import { getForeignKeyConstraintName } from './diagram-payload';
+import { freeName, quoteIdentifier } from './sql-table-metadata';
 
 export type AllExportFormat =
   | 'mysql'
@@ -48,8 +49,9 @@ export function generateAllTablesCode(
   switch (format) {
     case 'mysql': {
       headers.push(`-- ERD Export: ${fileName}`, `-- Dialect: MySQL`, ``);
+      const takenNames = new Set<string>();
       entities.forEach(entity => {
-        body.push(generateMySQL(entity));
+        body.push(generateMySQL(entity, takenNames));
       });
       body.push('');
       body.push(generateAlterTableFKs(entities, edges, 'mysql'));
@@ -57,8 +59,10 @@ export function generateAllTablesCode(
     }
     case 'postgresql': {
       headers.push(`-- ERD Export: ${fileName}`, `-- Dialect: PostgreSQL`, ``);
+      // PostgreSQL gives tables and indexes their names from the same list.
+      const takenNames = new Set(entities.map(entity => entity.name.toLowerCase()));
       entities.forEach(entity => {
-        body.push(generatePostgreSQL(entity));
+        body.push(generatePostgreSQL(entity, takenNames));
       });
       body.push('');
       body.push(generateAlterTableFKs(entities, edges, 'postgresql'));
@@ -261,6 +265,8 @@ function generateAlterTableFKs(
 ): string {
   const entityMap = new Map(entities.map(e => [e.id, e]));
   const fkLines: string[] = [];
+  // PostgreSQL allows the same name on several tables, MySQL does not.
+  const takenNames = new Set<string>();
   const seen = new Set<string>();
 
   edges.forEach(edge => {
@@ -282,13 +288,14 @@ function generateAlterTableFKs(
     const constraintName = relation.constraint_name
       ? String(relation.constraint_name)
       : getForeignKeyConstraintName(sourceEntity.name, sourceColumn.name);
+    const name = quoteIdentifier(dialect === 'mysql' ? freeName(constraintName, sourceEntity.name, takenNames) : constraintName, dialect);
     const quote = dialect === 'mysql' ? '`' : '"';
     const action = (value: unknown, keyword: string) => {
       const normalized = typeof value === 'string' ? value.trim().toUpperCase() : '';
       return normalized && normalized !== 'NO ACTION' ? ` ON ${keyword} ${normalized}` : '';
     };
     fkLines.push(
-      `ALTER TABLE ${quote}${sourceEntity.name}${quote} ADD CONSTRAINT ${quote}${constraintName}${quote} FOREIGN KEY (${quote}${sourceColumn.name}${quote}) REFERENCES ${quote}${targetEntity.name}${quote}(${quote}${targetColumn.name}${quote})${action(relation.on_delete, 'DELETE')}${action(relation.on_update, 'UPDATE')};`
+      `ALTER TABLE ${quote}${sourceEntity.name}${quote} ADD CONSTRAINT ${name} FOREIGN KEY (${quote}${sourceColumn.name}${quote}) REFERENCES ${quote}${targetEntity.name}${quote}(${quote}${targetColumn.name}${quote})${action(relation.on_delete, 'DELETE')}${action(relation.on_update, 'UPDATE')};`
     );
   });
 
