@@ -180,6 +180,35 @@ suite("DB Client real database integration", () => {
     const deletion = buildRecordDelete("mysql", { id }, allowedColumns);
     await mysqlClient.query(`DELETE FROM integration_users${deletion.sql}`, deletion.params);
   });
+
+  it.each(["default", "NO_BACKSLASH_ESCAPES"])("stores comments and defaults exactly as typed on MySQL (sql_mode %s)", async mode => {
+    const [[{ initialMode }]] = await mysqlClient.query("SELECT @@SESSION.sql_mode AS initialMode") as any;
+    const sqlMode = mode === "default" ? initialMode : `${initialMode},${mode}`;
+    const run = async (tableSchema: any, patch: Parameters<typeof buildStructureStatements>[2], schema: TableSchema[] = []) => {
+      for (const sql of buildStructureStatements("mysql", tableSchema, patch, schema, sqlMode)) await mysqlClient.execute(sql);
+      return table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_texts");
+    };
+    await mysqlClient.query("SET SESSION sql_mode = ?", [sqlMode]);
+    try {
+      for (const text of ["C:\\new", "C:\\new\\", "\\'", "it's", "x\\', DROP COLUMN secret -- ", "two\nlines"]) {
+        await mysqlClient.query("DROP TABLE IF EXISTS integration_texts");
+        const quoted = `'${text.replace(/'/g, "''")}'`;
+        const title = { name: "title", type: "varchar(60)", is_nullable: false, column_default: quoted, comment: text };
+        const created = await run({}, { createTable: { name: "integration_texts", comment: text, column: title } });
+        expect(created).toMatchObject({ comment: text, columns: [{ name: "title", comment: text, column_default: text }] });
+
+        const added = await run(created, { columnName: "__new__", column: { ...title, name: "secret" } });
+        const edited = await run(added, { tableComment: text, columnName: "title", column: title });
+        expect(edited.comment).toBe(text);
+        expect(edited.columns).toHaveLength(2);
+        for (const column of edited.columns) expect(column).toMatchObject({ comment: text, column_default: text });
+      }
+    } finally {
+      await mysqlClient.query("SET SESSION sql_mode = ?", [initialMode]);
+      await mysqlClient.query("DROP TABLE IF EXISTS integration_texts");
+    }
+  });
+
   // NULL, empty string, DEFAULT, boolean, generated and primary-key columns must stay distinct end to end.
   const cellColumns = (schema: TableSchema[]) => new Map<string, any>(table(schema, "integration_cells").columns.map(column => [column.name, column]));
   const cellColumnNames = new Set(["id", "label", "tag", "active", "code"]);
