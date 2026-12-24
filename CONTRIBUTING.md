@@ -142,7 +142,7 @@ The CLI stores its system database at `~/.erdbpro/data.db`. Updating the npm pac
 
 - **Read [`AGENTS.md`](./AGENTS.md)** — contains agent memory about architecture, patterns, bug fixes, and technical decisions. Must be read before making changes.
 - **Understand Guest Mode**: All data hooks (`useNotes`, `useDiagrams`, `useFlowcharts`, `useDrawings`, `useTrash`, `useProjects`, `useAIChat`) use the `isGuestCheck()` pattern — `isGuestRef.current || sessionStorage.getItem('auth_mode') === 'guest'`. Never use raw `if (isGuest)` — it causes stale closures on initial render.
-- **Database and auth modes**: pure PostgreSQL is the main database. It uses local auth (`useLocalAuth()`), like Desktop/SQLite. Supabase is a legacy mode, detected only when `SUPABASE_URL` is set; do not make new code depend on it. Official Cloud uses SSO (`AUTH_MODE=sso`). The server reads the session from the `token` cookie in every mode. Do not add `JWT_SECRET` or custom credential env var assumptions.
+- **Database and auth modes**: pure PostgreSQL is the main database. It uses local auth (`useLocalAuth()`), like Desktop/SQLite. Supabase mode (`SUPABASE_URL` is set) is discontinued (DATA-007): it gets no new features, fixes or tests, and its code will be removed in a later release. Official Cloud uses SSO (`AUTH_MODE=sso`). The server reads the session from the `token` cookie in every mode. Do not add `JWT_SECRET` or custom credential env var assumptions.
 - **Keep AGENTS.md updated**: After completing a feature/fix, update `AGENTS.md` with any relevant new patterns.
 
 ## Code Style

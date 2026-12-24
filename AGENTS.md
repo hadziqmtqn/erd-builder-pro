@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-All frontend DB access goes through `apiFetch` → Express → Prisma — no direct DB client in frontend. DB modes: pure PostgreSQL (main, web), SQLite (Desktop/CLI), and legacy Supabase. New code targets PostgreSQL and SQLite; do not add new Supabase-only behavior.
+All frontend DB access goes through `apiFetch` → Express → Prisma — no direct DB client in frontend. DB modes: pure PostgreSQL (main, web) and SQLite (Desktop/CLI). Supabase mode (`SUPABASE_URL` is set) is discontinued (DATA-007): it gets no new features, fixes or tests. Its code stays until the owner approves the removal.
 
 **Features**: Notes (Tiptap), ERD (React Flow), Flowchart (React Flow), Drawings (Excalidraw), AI Assistant.
 
@@ -182,7 +182,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 | Official Cloud | Pure PostgreSQL + `AUTH_MODE=sso` | SSO; local password routes disabled | Int | `schema.pg.prisma` |
 | Desktop/SQLite (and CLI) | `file:` or `.db` in URL, install mode `desktop`/`cli` | Local (desktop-auth), automatic sign-in, user is admin | Int | `schema.sqlite.prisma` |
 | Docker/SQLite | `file:` URL + `ERD_INSTALL_MODE=docker` (set in `Dockerfile`) | Local password, first-run admin setup, per-user SuperAdmin | Int | `schema.sqlite.prisma` |
-| Supabase (legacy) | `postgresql://` + `SUPABASE_URL` | Supabase JWT | BigInt | `schema.prisma` |
+| Supabase (discontinued) | `postgresql://` + `SUPABASE_URL` | Supabase JWT | BigInt | `schema.prisma` |
 
 Detection: `isDesktopMode()`, `isLocalPostgres()`, `useLocalAuth()`, `isDesktopInstall()`. Supabase auth via `supabase.auth.getUser(token)`. `isDesktopMode()` only says the database is SQLite; automatic sign-in, admin for every user and other single-user allowances use `isDesktopInstall()` (BUG-104).
 

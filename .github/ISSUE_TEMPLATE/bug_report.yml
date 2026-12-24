@@ -85,7 +85,6 @@ body:
       options:
         - Desktop / SQLite
         - PostgreSQL (local)
-        - Supabase (PostgreSQL cloud)
         - Not sure
     validations:
       required: true
