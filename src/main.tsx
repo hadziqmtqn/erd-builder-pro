@@ -9,6 +9,7 @@ import { AuthProvider } from './hooks/useAuth';
 import './index.css';
 import "@excalidraw/excalidraw/index.css";
 import { getApiBaseUrl, clearAuthToken } from './lib/api';
+import { isPublicDocumentRequest } from './lib/public-document';
 // Side effect: its popstate listener must register before BrowserRouter's.
 import './hooks/useLeaveGuard';
 
@@ -34,7 +35,7 @@ window.fetch = async (...args) => {
   
   const isGuest = sessionStorage.getItem('auth_mode') === 'guest';
   
-  if (response.status === 401 && isApiRoute && !isAuthRoute && navigator.onLine && !isGuest) {
+  if (response.status === 401 && isApiRoute && !isAuthRoute && !isPublicDocumentRequest(url) && navigator.onLine && !isGuest) {
     clearAuthToken();
     window.dispatchEvent(new Event('auth:unauthorized'));
   }

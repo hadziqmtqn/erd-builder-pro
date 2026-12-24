@@ -1,5 +1,4 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
-import { supabase } from "../../lib/config.js";
 import { handleError } from "../../lib/utils.js";
 import { resolveNewFileProjectId } from "../../lib/security.js";
 import { decrypt } from "../../lib/crypto.js";
@@ -8,6 +7,7 @@ import * as diagService from "./service.js";
 import * as saveService from "./save-service.js";
 import type { ConnectionInfo } from "../../lib/db-connectors/types.js";
 import { fileAccessRole } from "../../lib/project-access.js";
+import { isShareOwner } from "../../lib/share-access.js";
 
 export async function list(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
@@ -151,14 +151,7 @@ export async function getPublic(req: ExpressRequest, res: ExpressResponse): Prom
       res.status(403).json({ error: "This document is private" }); return;
     }
 
-    let isOwner = false;
-    const sessionToken = req.cookies.token;
-    if (sessionToken) {
-      const { data: { user } } = await supabase.auth.getUser(sessionToken);
-      if (user && user.id === diagram.userId) isOwner = true;
-    }
-
-    if (!isOwner) {
+    if (!(await isShareOwner(req, diagram))) {
       if (diagram.expiryDate && new Date(diagram.expiryDate) < new Date()) {
         res.status(403).json({ error: "This share link has expired" }); return;
       }

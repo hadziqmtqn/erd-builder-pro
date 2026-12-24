@@ -60,8 +60,8 @@ export const NativeFileSession = memo(function NativeFileSession({ file, active,
       if (url.split('?')[0] !== paneUrl(file).split('?')[0]) navigationRef.current(url);
     },
   } }), [navigation, file.type, file.uid]);
-  const wrap = (children: ReactNode) => <ReactFlowProvider><WorkspaceProvider isPublicView={false} publicData={null} isPublicLoading={false} forbiddenDoc={null}
-    fetchPublicDocument={undefined} setIsPublicView={root.setIsPublicView} handleLogout={async () => { await root.handleLogout(); }}>
+  const wrap = (children: ReactNode) => <ReactFlowProvider><WorkspaceProvider isPublicView={false} publicData={null}
+    handleLogout={async () => { await root.handleLogout(); }}>
     <AIActionProvider panelMode={mainAI.rightPanelMode} onPanelModeChange={mainAI.setRightPanelMode}>{children}</AIActionProvider>
   </WorkspaceProvider></ReactFlowProvider>;
   return <FileSessionContext.Provider value={scope}><UNSAFE_NavigationContext.Provider value={router}>

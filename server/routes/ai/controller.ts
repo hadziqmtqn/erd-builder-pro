@@ -1,33 +1,12 @@
 import { Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { logger } from "../../lib/logger.js";
-import { supabase, useLocalAuth } from "../../lib/config.js";
-import { getSession } from "../../lib/desktop-auth.js";
+import { resolveRequestUserId } from "../../lib/session-user.js";
 import { safeAiBaseUrl } from "../../lib/ai-security.js";
 import { createOpenAiStreamContentCollector } from "../../lib/ai-chat-stream.js";
 import { finalizeCloudAiCredit, getCloudAiAccess, getCloudAiRuntimeConfig, reserveCloudAiCredit } from "../../lib/cloud-ai.js";
 import { createTrustedAssistantMessage } from "../ai-chat/service.js";
 import { resolveAiConfig, getProxyFetchUrl } from "./service.js";
-
-async function resolveRequestUserId(req: Request): Promise<string | undefined> {
-  if ((req as any).user?.id) return (req as any).user.id;
-  try {
-    const token = req.cookies?.token || (req.headers.authorization?.startsWith("Bearer ")
-      ? req.headers.authorization.slice(7)
-      : undefined);
-    if (!token) return undefined;
-
-    if (useLocalAuth()) return (await getSession(token))?.userId;
-
-    if (supabase) {
-      const { data: { user } } = await supabase.auth.getUser(token);
-      return user?.id;
-    }
-  } catch {
-    // Invalid auth must fail closed as guest, never fall through to another user's config.
-  }
-  return undefined;
-}
 
 // Long Plan conversations can take tens of seconds before the provider sends headers; stay under the tunnel's 100 s idle limit.
 export const AI_PROVIDER_FIRST_BYTE_TIMEOUT_MS = 60_000;

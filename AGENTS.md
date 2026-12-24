@@ -213,6 +213,12 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - `project.access_granted` and `project.role_changed` (NOT-001.8, `server/lib/project-notifications.ts`) come from `setProjectAccess` and `clearProjectAccess` when the stored role really changed; the audit event id is the `source_event_id`. The member hears about it, and so does the Project creator when someone else made the change (their row also names the member). There is no `project.access_revoked`: an active member never drops below the default Commenter.
 - `team.member_added` and `team.member_removed` (NOT-001.9, `server/lib/team-notifications.ts`) come from the Self-host Team service: adding or reactivating a member, and deactivating, banning or quarantining one. The member and the Team's other active Managers hear about it, without the actor; Managers' rows name the member. A removed member gets no link and sees the item as a Team they can no longer open. Cloud refuses these mutations (members come from SaaS, NOT-002), so the runtime never creates these events there.
 
+## Public Share Links (BUG-142)
+
+- `/view/<kind>/<uid>` and `/share/<kind>/<uid>` open one file read-only, also for guests. `usePublicDocument` loads it in `App` before `WorkspaceProvider` mounts; the provider never fetches it, or mounting it would repeat the request.
+- Every `getPublic` controller uses `isShareOwner` (`server/lib/share-access.ts`): only the creator who can still open the file's Team skips the access token and expiry. Read the visitor with `resolveRequestUserId`, never with `supabase.auth` directly (it is null outside Supabase mode).
+- A 401 from `/api/<feature>/public/` asks for the access token, so the global 401 interceptor ignores it.
+
 ## Account Update — Mode-Aware
 
 | Mode | Behavior |

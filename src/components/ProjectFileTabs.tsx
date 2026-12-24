@@ -112,7 +112,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
   const [searchParams] = useSearchParams()
 
   const {
-    user, isGuest,
+    user, isGuest, isPublicView,
     activeProjectId, notes, diagrams, drawings, flowcharts,
     activeDiagram, activeNote, activeDrawing, activeFlowchart,
     activeDiagramId, activeNoteUid, activeDrawingId, activeFlowchartId,
@@ -126,6 +126,8 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
   }, [createOpen, createType])
 
   const projectId = useMemo((): string | number | null => {
+    // A public link shows one file, not the Project it belongs to (BUG-142).
+    if (isPublicView) return null
     const activeFile = currentFile ?? (currentView === 'notes'
       ? activeNote
       : currentView === 'erd'
@@ -135,7 +137,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
           : activeDrawing)
     return activeFile?.project_id ?? activeFile?.projectId
       ?? (activeProjectId && activeProjectId !== 'all' ? activeProjectId : searchParams.get('pid'))
-  }, [activeProjectId, activeNote, activeDiagram, activeFlowchart, activeDrawing, currentFile, currentView, searchParams])
+  }, [isPublicView, activeProjectId, activeNote, activeDiagram, activeFlowchart, activeDrawing, currentFile, currentView, searchParams])
 
   const projectKey = projectId == null ? '' : String(projectId)
   const workspaceFiles = workspaceResult.projectKey === projectKey ? workspaceResult.files : []

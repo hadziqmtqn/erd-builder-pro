@@ -1,6 +1,6 @@
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { AccountMatchDialog } from './components/AccountMatchDialog';
-import { lazy, Suspense, useRef, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 
 // Components
 import { Login } from './components/Login';
@@ -43,6 +43,8 @@ const LibraryRoute = lazy(() => import('./routes/LibraryRoute').then(module => (
 const UserManagementRoute = lazy(() => import('./routes/UserManagementRoute').then(module => ({ default: module.UserManagementRoute })));
 const AdminRoute = lazy(() => import('./routes/AdminRoute').then(module => ({ default: module.AdminRoute })));
 const McpApprovalRoute = lazy(() => import('./routes/McpApprovalRoute').then(module => ({ default: module.McpApprovalRoute })));
+
+const PUBLIC_EDITORS: Record<string, ComponentType> = { notes: NoteEditorRoute, erd: DiagramEditorRoute, drawings: DrawingEditorRoute, flowchart: FlowchartEditorRoute };
 
 function lazyRoute(element: ReactNode) {
   return <Suspense fallback={<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">Opening file…</div>}>{element}</Suspense>;
@@ -97,36 +99,30 @@ function AppContent() {
     }
   }, [isAuthenticated, location.pathname, navigate]);
 
-  const { isPublicView, setIsPublicView, publicData, isPublicLoading, forbiddenDoc, fetchPublicDocument } = usePublicDocument(() => {});
-  const shareInfo = getSharePathInfo();
+  const shareInfo = getSharePathInfo(location.pathname);
+  const { publicData, forbiddenDoc, unlock } = usePublicDocument(shareInfo);
 
   // Auth loading
   if (isAuthenticated === null && !shareInfo) {
     return <AppInitialization type="init" />;
   }
 
-  if (isPublicLoading) {
-    return <AppInitialization type="public" />;
-  }
-
-  // Forbidden document
-  if (forbiddenDoc) {
+  if (shareInfo && forbiddenDoc) {
     return (
       <ForbiddenView
         title={forbiddenDoc.title}
         message={forbiddenDoc.message}
         statusCode={forbiddenDoc.status}
-        documentUid={shareInfo?.uid}
-        onSubmitToken={async (t: string) => {
-          if (shareInfo) {
-            const s = await fetchPublicDocument(shareInfo.type, shareInfo.uid, undefined, undefined, t);
-            if (s) sessionStorage.setItem(`share_token_${shareInfo.uid}`, t);
-            else throw new Error('Invalid token');
-          }
-        }}
+        documentUid={shareInfo.uid}
+        onSubmitToken={unlock}
         onReturn={() => (window.location.href = '/')}
       />
     );
+  }
+
+  // The workspace mounts only after the shared file has loaded, so mounting it cannot start the request again (BUG-142).
+  if (shareInfo && !publicData) {
+    return <AppInitialization type="public" />;
   }
 
   // Login
@@ -147,15 +143,13 @@ function AppContent() {
     return <ForcePasswordChange user={user} onComplete={setUser} />;
   }
 
+  const PublicEditor = shareInfo && PUBLIC_EDITORS[shareInfo.type];
+
   // Main app
   return (
     <WorkspaceProvider
-      isPublicView={isPublicView}
+      isPublicView={Boolean(shareInfo)}
       publicData={publicData}
-      isPublicLoading={isPublicLoading}
-      forbiddenDoc={forbiddenDoc}
-      fetchPublicDocument={fetchPublicDocument}
-      setIsPublicView={setIsPublicView}
       handleLogout={handleLogout}
     >
       <Routes>
@@ -170,6 +164,10 @@ function AppContent() {
           <Route path="db-client/:id" element={<CloudFeatureRoute capability="desktop_only">{lazyRoute(<DbClientEditorRoute />)}</CloudFeatureRoute>} />
           <Route path="drawings/:id" element={<CloudFeatureRoute capability="drawings">{lazyRoute(<DrawingEditorRoute />)}</CloudFeatureRoute>} />
           <Route path="flowcharts/:id" element={<CloudFeatureRoute capability="flowcharts">{lazyRoute(<FlowchartEditorRoute />)}</CloudFeatureRoute>} />
+
+          {/* Public links open read-only, also for guests, so the visitor's own plan is not checked */}
+          {PublicEditor && <Route path="view/:kind/:uid" element={lazyRoute(<PublicEditor />)} />}
+          {PublicEditor && <Route path="share/:kind/:uid" element={lazyRoute(<PublicEditor />)} />}
 
           {/* Admin pages */}
           <Route path="trash" element={lazyRoute(<AdminRoute />)} />

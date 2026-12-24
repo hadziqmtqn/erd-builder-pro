@@ -152,6 +152,11 @@ export const MainHeader = React.memo(({
         <div ref={tabsRef} className={hasTabs ? "flex min-w-0 flex-1 items-center" : "hidden"} />
         {!hasTabs && <Breadcrumb className="min-w-0 flex items-center">
           <BreadcrumbList className="min-w-0 flex-nowrap items-center">
+            {isPublicView && activeFileName && (
+              <BreadcrumbItem className="min-w-0">
+                <BreadcrumbPage className="truncate font-semibold text-foreground">{activeFileName}</BreadcrumbPage>
+              </BreadcrumbItem>
+            )}
             {!isPublicView && (() => {
               const path = documentPath ?? location.pathname;
               if (path === '/') {
