@@ -87,7 +87,9 @@ function dbmlMatchesCanvas(dbml: string | null | undefined, nodes: Node<Entity>[
     const parsed = dbmlToERD(dbml);
     return schemaFingerprint(parsed.nodes, parsed.edges) === schemaFingerprint(nodes, edges);
   } catch {
-    return true;
+    // Unreadable text is written again from the canvas. Kept, it would fall behind, and fixing it by hand in the DBML
+    // drawer would remove every table added since.
+    return false;
   }
 }
 
