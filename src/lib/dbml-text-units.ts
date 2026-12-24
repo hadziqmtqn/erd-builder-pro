@@ -1,12 +1,18 @@
 import type { Node } from '@xyflow/react';
 import type { Entity } from '@/types';
+import { recommendedDBMLEnumName } from './dbml-utils';
 
-/** One line of DBML. A string, a comment or a `[…]` list that runs over several lines is still one line. */
+/**
+ * One line of DBML. What belongs together is one line, also when it runs over several: a string, a comment, a `[…]` list,
+ * a header with the brace below it, and a note in braces.
+ */
 export interface DBMLLine {
   raw: string;
   /** The line without its comments. */
   code: string;
   comments: string[];
+  /** How many braces it opens, less those it closes. */
+  braces: number;
   /** What the line of a table or enum describes. Empty for a comment or a blank line. */
   key: string;
   /** Keys of the relations written in the line. */
@@ -30,6 +36,8 @@ export interface DBMLNames {
   columns: Map<string, string>;
   /** The table's name with its schema, as in `core.users`, by its name on the canvas, which holds no schema. */
   schemas: Map<string, string>;
+  /** The key of each enum on the canvas, by its name there. */
+  enums: Map<string, string>;
 }
 
 export const DBML_COMMENT_RE = /\/\/.*|\/\*[\s\S]*?\*\//g;
@@ -43,15 +51,16 @@ const VALUE_RE = new RegExp(VALUE, 'g');
 const TOKEN_RE = new RegExp(`${VALUE}|${quoted('"', '.:([{')}|${DBML_COMMENT_RE.source}|[^'"\`/\\n()[\\]{}]+|[\\s\\S]`, 'g');
 const NAME = '(?:"[^"\\n]*"|\\w+)';
 export const DBML_PATH = `${NAME}(?:\\s*\\.\\s*${NAME})*`;
+const COLUMN_RE = new RegExp(`^${NAME}`);
 const TABLE_RE = new RegExp(`^(\\s*table\\s+)(${DBML_PATH})(?:\\s+as\\s+(${NAME}))?`, 'i');
 const ENDPOINT = `(?:${NAME}\\s*\\.\\s*)*(?:${NAME}|\\([^)]*\\))`;
 const RELATION_RE = new RegExp(`\\bref\\b(?:\\s+${DBML_PATH})?\\s*[:{]\\s*(${ENDPOINT})?\\s*(?:<>|[<>-])\\s*(${ENDPOINT})`, 'gi');
-// The brace of a block may be on the next line.
-const OPENS_LATER_RE = /^\s*(?:table|enum|tablegroup|project)\b[^{:]*$/i;
+const NOTE_RE = /^\s*note\s*[:{]/i;
 
 const spelledNamesIn = (code: string) => (code.match(/"[^"\n]*"|\w+/g) ?? []).map(name => name.replace(/"/g, ''));
 const namesIn = (code: string) => spelledNamesIn(code).map(name => name.toLowerCase());
 export const lastNameIn = (path: string) => namesIn(path).at(-1) ?? '';
+const enumNameOf = (unit: DBMLUnit) => namesIn(unit.lines[0].code)[1];
 export const textOf = (unit: DBMLUnit) => unit.lines.map(line => line.raw).join('\n');
 
 export function readTableHeader(unit: DBMLUnit) {
@@ -63,26 +72,38 @@ export function readTableHeader(unit: DBMLUnit) {
 export const renameTableHeader = (header: string, name: string) =>
   header.replace(TABLE_RE, (match, start: string, path: string) => start + name + match.slice(start.length + path.length));
 
-/** Splits DBML into blocks and single lines. Joining every `raw` with line breaks gives the same text back. */
-function splitUnits(text: string): DBMLUnit[] {
-  const units: DBMLUnit[] = [];
-  const emptyLine = (): DBMLLine => ({ raw: '', code: '', comments: [], key: '', relations: [] });
+/** Where the body of a block starts in the `raw` of its header: behind the brace that is not in a name or a comment. */
+export function bodyStart(header: string): number {
+  const brace = [...header.matchAll(TOKEN_RE)].find(([token]) => token === '{');
+  return brace ? brace.index + 1 : header.length;
+}
+
+/** Splits DBML into lines. Joining every `raw` with line breaks gives the same text back. */
+function splitLines(text: string): DBMLLine[] {
+  const lines: DBMLLine[] = [];
+  const emptyLine = (): DBMLLine => ({ raw: '', code: '', comments: [], braces: 0, key: '', relations: [] });
   let line = emptyLine();
-  let isInside = false;
-  let braces = 0;
   let brackets = 0;
-  const endLine = () => {
-    if (!isInside) units.push({ kind: /^\s*(\w+)/.exec(line.code)?.[1].toLowerCase() ?? '', key: '', lines: [] });
-    const { lines } = units[units.length - 1];
-    lines.push(line);
-    line = emptyLine();
-    isInside = braces > 0 || OPENS_LATER_RE.test(lines.map(item => item.code).join('\n'));
-  };
 
   for (const [token] of text.matchAll(TOKEN_RE)) {
-    if (token === '\n' && brackets <= 0) {
-      endLine();
+    if (token === '\n' && !brackets && !(line.braces > 0 && NOTE_RE.test(line.code))) {
+      lines.push(line);
+      line = emptyLine();
       continue;
+    }
+    if (/^[{'"]/.test(token) && !line.code.trim()) {
+      // A brace goes on with the code above it, such as `Table users`, and so does a string below `Note:`.
+      let from = lines.length - 1;
+      while (from > 0 && !lines[from].code.trim()) from -= 1;
+      if (from >= 0 && (token === '{' || /:\s*$/.test(lines[from].code))) {
+        const parts = [...lines.splice(from), line];
+        line = {
+          ...parts[0],
+          raw: parts.map(part => part.raw).join('\n'),
+          code: parts.map(part => part.code).join('\n'),
+          comments: parts.flatMap(part => part.comments),
+        };
+      }
     }
     line.raw += token;
     if (/^\/[/*]/.test(token)) {
@@ -91,12 +112,23 @@ function splitUnits(text: string): DBMLUnit[] {
       continue;
     }
     line.code += token;
-    if (token === '{') braces += 1;
-    if (token === '}') braces -= 1;
+    if (token === '{') line.braces += 1;
+    if (token === '}') line.braces -= 1;
     if (token === '[' || token === '(') brackets += 1;
-    if (token === ']' || token === ')') brackets -= 1;
+    if (token === ']' || token === ')') brackets = Math.max(0, brackets - 1);
   }
-  endLine();
+  return [...lines, line];
+}
+
+/** Groups the lines into blocks, and single lines outside them. */
+function splitUnits(text: string): DBMLUnit[] {
+  const units: DBMLUnit[] = [];
+  let braces = 0;
+  for (const line of splitLines(text)) {
+    if (!braces) units.push({ kind: /^\s*(\w+)/.exec(line.code)?.[1].toLowerCase() ?? '', key: '', lines: [] });
+    units[units.length - 1].lines.push(line);
+    braces = Math.max(0, braces + line.braces);
+  }
   return units;
 }
 
@@ -112,22 +144,27 @@ function separateKeys(items: { key: string }[]) {
 /** Gives the lines of a table or an enum their keys. */
 function keyLines(unit: DBMLUnit, rename = (name: string) => name) {
   let section = '';
-  const keyOf = (code: string) => {
+  const keyOf = (code: string, isOpen: boolean) => {
     if (code.startsWith('}')) {
       const key = `${section}}`;
       section = '';
       return key;
     }
-    const opened = /^(checks|indexes)\s*\{/i.exec(code)?.[1];
-    if (opened) section = `${opened.toLowerCase()} `;
-    if (opened) return `${section}{`;
+    const opened = /^(checks|indexes)\s*\{/i.exec(code)?.[1].toLowerCase();
+    if (opened) {
+      // `Indexes { id }` ends on its own line.
+      section = isOpen ? `${opened} ` : '';
+      return `${opened} {`;
+    }
     if (section === 'checks ') return section + (code.match(VALUE_RE)?.[0] ?? code);
     if (section) return section + namesIn(code.split('[')[0]).map(rename).join(',') + (/[[,]\s*pk\b/i.test(code) ? ' pk' : '');
-    return /^note\s*:/i.test(code) ? 'note:' : `name ${rename(namesIn(code)[0] ?? '')}`;
+    if (NOTE_RE.test(code)) return 'note:';
+    const column = COLUMN_RE.exec(code)?.[0];
+    return column === undefined ? code : `name ${rename(lastNameIn(column))}`;
   };
 
   for (const line of unit.lines) {
-    if (line.code.trim()) line.key = line === unit.lines[0] ? '{' : keyOf(line.code.trim());
+    if (line.code.trim()) line.key = line === unit.lines[0] ? '{' : keyOf(line.code.trim(), line.braces > 0);
   }
   separateKeys(unit.lines);
 }
@@ -153,17 +190,20 @@ export function readDBMLUnits(text: string, names?: DBMLNames): DBMLUnit[] {
         .map((from, index) => `ref ${[from, to[index]].sort().join(' ')}`);
     });
 
-  // An enum gets its name from the column that uses it, so that column identifies it, also after a rename.
+  // An enum gets its name from the column that uses it, so that column identifies it, also after a rename. One that no
+  // column uses yet is found by its name.
   const enumColumns = new Map<string, string>();
   for (const unit of units) {
     if (unit.kind === 'table') {
-      const table = tableOf(readTableHeader(unit).name);
+      const { name } = readTableHeader(unit);
+      const table = tableOf(name);
       unit.key = `table ${table}`;
       keyLines(unit, column => columnOf(table, column));
       for (const line of unit.lines.filter(item => item.key)) {
         const column = line.key.replace(/^name /, '');
         line.relations = relationsIn(line.code, table, column);
-        enumColumns.set(namesIn(line.code)[1], `${table} ${column}`);
+        const [ownColumn, type] = namesIn(line.code);
+        if (!enumColumns.has(type) || type === recommendedDBMLEnumName(name, ownColumn)) enumColumns.set(type, `${table} ${column}`);
       }
     } else if (unit.kind === 'ref') {
       unit.lines[0].relations = relationsIn(unit.lines.map(line => line.code).join('\n'));
@@ -171,9 +211,8 @@ export function readDBMLUnits(text: string, names?: DBMLNames): DBMLUnit[] {
     }
   }
   for (const unit of units.filter(item => item.kind === 'enum')) {
-    const column = enumColumns.get(namesIn(unit.lines[0].code)[1]);
-    if (!column) continue;
-    unit.key = `enum ${column}`;
+    const column = enumColumns.get(enumNameOf(unit));
+    unit.key = column ? `enum ${column}` : names?.enums.get(enumNameOf(unit)) ?? '';
     keyLines(unit);
   }
   separateKeys(units);
@@ -261,7 +300,8 @@ function columnsMissingIn(other: string[], columns: string[]): Map<string, strin
 
 /** Finds each table and column of the user's text on the canvas, also when it was renamed there. */
 export function matchDBMLNames(own: DBMLUnit[], canvas: DBMLUnit[]): DBMLNames {
-  const names: DBMLNames = { tables: new Map(), columns: new Map(), schemas: new Map() };
+  const enums = new Map(canvas.filter(unit => unit.kind === 'enum').map(unit => [enumNameOf(unit), unit.key]));
+  const names: DBMLNames = { tables: new Map(), columns: new Map(), schemas: new Map(), enums };
   const [ownTables, canvasTables] = [tablesIn(own), tablesIn(canvas)];
   const same = ownTables.flatMap(table => canvasTables.filter(match => match.name === table.name).map(match => ({ table, match })));
 

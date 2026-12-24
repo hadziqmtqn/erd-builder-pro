@@ -3,7 +3,7 @@ import type { Entity } from '@/types';
 import { dbmlToERD, erdToDBML } from './dbml-converter';
 import { isDbmlCoreLoaded } from './dbml-core';
 import {
-  DBML_COMMENT_RE, DBML_PATH, lastNameIn, matchDBMLNames, readDBMLUnits, readTableHeader, renameTableHeader, spellAsIn,
+  bodyStart, DBML_COMMENT_RE, DBML_PATH, lastNameIn, matchDBMLNames, readDBMLUnits, readTableHeader, renameTableHeader, spellAsIn,
   textOf, type DBMLLine, type DBMLNames, type DBMLUnit,
 } from './dbml-text-units';
 
@@ -58,16 +58,24 @@ const MEMBER_RE = new RegExp(`(${DBML_COMMENT_RE.source})|${DBML_PATH}`, 'g');
 
 /** Renames the members of a TableGroup. A member that gets no name goes, because DBML refuses a table that does not exist. */
 function updateTableGroup(unit: DBMLUnit, rename: (path: string) => string): string {
-  let isOpen = false;
-  return unit.lines.flatMap(({ raw }) => {
-    const start = isOpen ? 0 : raw.indexOf('{') + 1;
-    isOpen ||= start > 0;
-    if (!isOpen) return [raw];
+  return unit.lines.flatMap(({ raw }, index) => {
+    const start = index ? 0 : bodyStart(raw);
     const members = raw.slice(start);
     const updated = members.replace(MEMBER_RE, (path, comment) => comment ?? rename(path));
     const isEmptied = !start && updated !== members && !updated.replace(DBML_COMMENT_RE, '').trim();
     return isEmptied ? [] : [raw.slice(0, start) + updated];
   }).join('\n');
+}
+
+/** A line that is written again, with its comments. DBML allows one behind a column, and the app reads no check with one. */
+function withComments(raw: string, comments: string[]): string[] {
+  const isCheck = /^\s*`/.test(raw);
+  const isAbove = (comment: string) => isCheck || comment.startsWith('/*');
+  const above = comments.filter(isAbove);
+  const behind = comments.filter(comment => !isAbove(comment));
+  if (!behind.length && !isCheck) behind.push(...above.splice(-1));
+  const indent = /^\s*/.exec(raw)![0];
+  return [...above.map(comment => indent + comment), [raw, ...behind].join(' ')];
 }
 
 /** Writes the canvas into the user's text. A line stays as the user wrote it while `before` and `after` agree on it. */
@@ -88,8 +96,14 @@ function mergeTexts({ units, names, canvas, before, after, unread }: Merge): str
 
   const writeBlock = (unit: DBMLUnit, next: DBMLUnit): string => {
     written.add(unit.key);
-    const readLine = (schema: Units, key: string) => schema.get(unit.key)?.lines.find(line => line.key === key)?.raw;
+    // `Indexes { id }` on one line holds the whole block, so any change in it is a change of that line.
+    const oneLiner = unit.lines.find(line => line.key === 'indexes {' && !line.braces);
+    const partOf = (key: string) => (oneLiner && key.startsWith('indexes ') ? 'indexes ' : key);
+    const readLine = (schema: Units, key: string) =>
+      schema.get(unit.key)?.lines.filter(line => partOf(line.key) === partOf(key)).map(line => line.raw).join('\n') || undefined;
     const isSameLine = (key: string) => readLine(before, key) !== undefined && readLine(before, key) === readLine(after, key);
+    // A table that is written again as a whole has no alias or settings, and there the app refuses a comment over several lines.
+    const fitted = (comment: string) => (before.has(unit.key) ? comment : comment.replace(/\s*\n\s*/g, ' '));
 
     // Comments, blank lines and lines the app does not read stay above the line that follows them.
     const own = new Map<string, { above: string[]; line: DBMLLine }>();
@@ -99,7 +113,7 @@ function mergeTexts({ units, names, canvas, before, after, unread }: Merge): str
       if (line.key && next.lines.some(item => item.key === line.key)) {
         own.set(line.key, { above, line });
         above = [];
-      } else if (!line.key || (isUnread && !line.key.endsWith(' again'))) above.push(line.raw);
+      } else if (!line.key || (isUnread && !line.key.endsWith(' again'))) above.push(fitted(line.raw));
     }
     // What the user wrote in another way needs no line, such as `(a, b) [pk]` next to two `[pk]` columns.
     const needsLine = ({ key }: DBMLLine): boolean => {
@@ -128,7 +142,7 @@ function mergeTexts({ units, names, canvas, before, after, unread }: Merge): str
       }
       mine?.line.relations.forEach(key => movedOut.add(key));
       const raw = line.raw.replace(/^(?: {2})+/, spaces => indent.repeat(spaces.length / 2));
-      return [...(mine?.above ?? []), [raw, ...(mine?.line.comments ?? [])].join(' ')];
+      return [...(mine?.above ?? []), ...withComments(raw, (mine?.line.comments ?? []).map(fitted))];
     }).join('\n');
   };
 
@@ -153,9 +167,9 @@ function mergeTexts({ units, names, canvas, before, after, unread }: Merge): str
       if (before.size && relations.every(isSameRelation)) return raw;
       const lines = relations.filter(key => canvas.has(key) && !written.has(key)).map(writeRelation);
       const comments = unit.lines.flatMap(line => line.comments);
-      if (lines.length) return [[lines[0], ...comments].join(' '), ...lines.slice(1)].join('\n');
+      if (lines.length) return [...withComments(lines[0], comments), ...lines.slice(1)].join('\n');
       // A comment goes with a deleted relation, but not with a `<>` that is written as a table now.
-      return comments.length && !relations.some(key => before.has(key)) ? comments.join(' ') : null;
+      return comments.length && !relations.some(key => before.has(key)) ? comments.join('\n') : null;
     }
     if (isSame(unit.key) && relations.every(isSameRelation)) return raw;
     const next = canvas.get(unit.key);
@@ -192,7 +206,8 @@ function mergeTexts({ units, names, canvas, before, after, unread }: Merge): str
 
 /**
  * Writes the canvas into the text with as few changes as possible: only the changed lines, or else the changed tables as a
- * whole with their relations, or else every line. The app has to read `wanted` in the result, if DBML can describe it.
+ * whole with their relations, or else every line, or else the changed tables without their comments. The app has to read
+ * `wanted` in the result, if DBML can describe it.
  */
 function writeChanges(text: string, schema: string | null, generated: string, wanted: string | null, canvasSchema: string): string {
   // The schema also has tables the text does not name: the ones behind `<>`.
@@ -201,7 +216,12 @@ function writeChanges(text: string, schema: string | null, generated: string, wa
   const names = matchDBMLNames([...inText, ...unnamed], readDBMLUnits(generated));
   const before = unitsByKey(schema ?? '', names);
   const after = unitsByKey(canvasSchema);
+  const canvas = unitsByKey(generated);
   const units = readDBMLUnits(text, names);
+  // In a table with an alias or settings the app reads an enum as text. That enum is not on the canvas, and it stays.
+  for (const unit of units) {
+    if (unit.kind === 'enum' && !before.has(unit.key) && !canvas.has(unit.key)) unit.key = '';
+  }
 
   // The app reads `<>` as a table with two relations, which the text does not name.
   const own = new Set(units.flatMap(unit => [unit.key, ...unit.lines.flatMap(line => line.relations)]));
@@ -213,13 +233,21 @@ function writeChanges(text: string, schema: string | null, generated: string, wa
   const unchangedIn = (known: Units) => new Map([...known].filter(([key]) => !isChanged(key)));
 
   // Each step writes more again: the changed lines, then `<>` as the table it stands for, and the same two with the changed
-  // tables as a whole and their relations. In the end every line.
+  // tables as a whole and their relations. Then every line. When the app still reads something else, the changed tables
+  // lose their comments, and the other tables keep theirs.
   const none = new Set<string>();
-  const steps: [Units, Set<string>][] = [
-    [before, unread], [named, none], [unchangedIn(before), unread], [unchangedIn(named), none], [new Map(), none],
+  const uncommented = units.map(unit => (changed.includes(unit.key) && canvas.get(unit.key)) || unit);
+  const steps: Pick<Merge, 'units' | 'before' | 'unread'>[] = [
+    { units, before, unread },
+    { units, before: named, unread: none },
+    { units, before: unchangedIn(before), unread },
+    { units, before: unchangedIn(named), unread: none },
+    { units, before: new Map(), unread: none },
+    { units: uncommented, before: unchangedIn(before), unread },
+    { units: uncommented, before: unchangedIn(named), unread: none },
   ];
-  for (const [known, kept] of schema === null ? steps.slice(-1) : steps) {
-    const merged = mergeTexts({ units, names, canvas: unitsByKey(generated), before: known, after, unread: kept });
+  for (const step of schema === null ? steps.slice(4, 5) : steps) {
+    const merged = mergeTexts({ names, canvas, after, ...step });
     if (wanted === null || isSameSchema(readSchema(merged), wanted)) return merged;
   }
   return generated;
@@ -261,12 +289,7 @@ export function hasTableOf(text: string, nodes: Node<Entity>[]): boolean {
   return nodes.some(node => keys.has(`table ${node.data.name.toLowerCase()}`));
 }
 
-/**
- * The DBML text for a changed canvas, with what the user wrote by hand. Text that still describes the canvas is
- * returned as it is. In other text only the changed parts are written again: comments and the blocks the canvas does
- * not hold, such as TableGroup, stay. Undo brings back the text from before the change.
- */
-export function syncDBMLWithCanvas(text: string, nodes: Node<Entity>[], edges: Edge[]): string {
+function updateText(text: string, nodes: Node<Entity>[], edges: Edge[]): string {
   const generated = erdToDBML(spellAsIn(text, nodes), edges);
   if (!text.trim()) return generated;
   // Without the parser nothing tells what changed. The next save does.
@@ -284,4 +307,24 @@ export function syncDBMLWithCanvas(text: string, nodes: Node<Entity>[], edges: E
   if (wanted === null) unreadable = undone ?? { text: next, schema: generated };
   if (schema !== null) replaced = [{ text, schema, signature: signatureOf(schema), by: next }, ...replaced].slice(0, MAX_REPLACED);
   return next;
+}
+
+/**
+ * The DBML text for a changed canvas, with what the user wrote by hand. Text that still describes the canvas is
+ * returned as it is. In other text only the changed parts are written again: comments and the blocks the canvas does
+ * not hold, such as TableGroup, stay. Undo brings back the text from before the change.
+ *
+ * It never throws, because the canvas is saved together with its text. When the text cannot be updated, it is generated
+ * from the canvas: the old text would take the change back the next time it is applied. It stays only when that fails too.
+ */
+export function syncDBMLWithCanvas(text: string, nodes: Node<Entity>[], edges: Edge[]): string {
+  const writers = [() => updateText(text, nodes, edges), () => erdToDBML(spellAsIn('', nodes), edges)];
+  for (const write of writers) {
+    try {
+      return write();
+    } catch (error) {
+      console.error('Error writing the canvas as DBML:', error);
+    }
+  }
+  return text;
 }

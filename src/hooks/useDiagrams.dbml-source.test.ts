@@ -22,6 +22,17 @@ vi.mock('../lib/localPersistence', () => ({
 }));
 vi.mock('../lib/diagramVersioning', () => ({ getCachedDiagramVersion: async () => null }));
 vi.mock('../lib/api', () => ({ apiFetch: vi.fn() }));
+const reader = vi.hoisted(() => ({ isBroken: false }));
+vi.mock('../lib/dbml-text-units', async original => {
+  const units = await original<typeof import('../lib/dbml-text-units')>();
+  return {
+    ...units,
+    matchDBMLNames: (...args: Parameters<typeof units.matchDBMLNames>) => {
+      if (reader.isBroken) throw new Error('Cannot read this text');
+      return units.matchDBMLNames(...args);
+    },
+  };
+});
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import { dbmlToERD } from '../lib/dbml-converter';
@@ -146,6 +157,33 @@ describe('Saved DBML text when the canvas is saved', () => {
       "[unique, note: 'login']\n",
       "[unique, note: 'login']\n  phone VARCHAR\n",
     ));
+  });
+
+  it('keeps comments when the braces are on lines of their own', async () => {
+    const text = handWritten.replace(/ \{\n/g, '\n{\n');
+    const canvas = loadedFromServer(await saveCanvas(text, dbmlToERD(text)));
+    const users = canvas.nodes.find(node => node.data.name === 'users')!;
+    users.data.columns.push({ id: 'new', name: 'phone', type: 'VARCHAR', is_pk: false, is_nullable: true } as any);
+
+    expect((await saveCanvas(text, canvas)).dbml_source).toBe(text.replace("note: 'login']\n", "note: 'login']\n  phone VARCHAR\n"));
+  });
+
+  it('is generated when it cannot be updated, so the canvas is saved anyway', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const canvas = loadedFromServer(await saveCanvas(handWritten, dbmlToERD(handWritten)));
+    canvas.nodes.find(node => node.data.name === 'users')!.data.columns
+      .push({ id: 'new', name: 'phone', type: 'VARCHAR', is_pk: false, is_nullable: true } as any);
+
+    reader.isBroken = true;
+    const file = await saveCanvas(handWritten, canvas);
+    reader.isBroken = false;
+
+    const columnsOf = (columns: any[]) => columns.map(column => column.name);
+    expect(columnsOf(file.entities.find((entity: any) => entity.name === 'users').columns)).toEqual(['id', 'email', 'phone']);
+    expect(columnsOf(dbmlToERD(file.dbml_source).nodes.find(node => node.data.name === 'users')!.data.columns)).toEqual(['id', 'email', 'phone']);
+    expect(file.dbml_source).not.toContain('//');
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
   });
 
   it('has its comments again when Undo brings the last table back', async () => {
