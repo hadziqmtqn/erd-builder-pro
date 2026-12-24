@@ -308,6 +308,21 @@ describe('details of an imported schema (BUG-144)', () => {
   });
 
   it.each([
+    ['character varying(80)', 'VARCHAR', 80],
+    ['character varying', 'VARCHAR', null],
+    ['CHAR VARYING(80)', 'VARCHAR', 80],
+    ['character(10)', 'CHAR', 10],
+    ['bit varying(8)', 'BIT', null],
+  ])('reads the type %s as %s with length %s', (written, type, max_length) => {
+    const { nodes } = parseSQLToERD(`CREATE TABLE public.t (code ${written} DEFAULT 'x'::${written} NOT NULL, next_column integer);`);
+
+    expect(nodes[0].data.columns).toMatchObject([
+      { name: 'code', type, max_length, default_value: "'x'", is_nullable: false },
+      { name: 'next_column', type: 'INT' },
+    ]);
+  });
+
+  it.each([
     ['PostgreSQL (pg_dump)', `CREATE TABLE public.users (id integer NOT NULL, email text NOT NULL, tenant_id integer, score integer);
       CREATE TABLE public.posts (id integer NOT NULL, user_id integer NOT NULL);
       ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_id_seq'::regclass);

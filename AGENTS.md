@@ -150,7 +150,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 - Never cut comments or split statements with a regex before `tokenizeSql`: `#`, `--` and `;` inside quotes are text, and a full dump has rows with any text in them.
 - A unique constraint or index on one column ticks `is_unique`. It stays as an index too only when somebody chose its name (`isAutomaticUniqueName`); the SQL export then writes that index instead of `UNIQUE` on the column.
 - Review step (`mergeSQLTables`): the SQL wins for every column it lists. Checks, indexes and comments are added, or replaced by name, and nothing is deleted except the key or unique entry of a column that lost that mark. A difference is whatever makes the review texts differ, so add a new column property to `describeColumn` as well.
-- `DEFAULT` and `CHECK` text stays as written; nothing translates it between PostgreSQL and MySQL. Not imported: expression, FULLTEXT and SPATIAL indexes, index conditions and prefix lengths, the name of a composite foreign key, the precision of a time.
+- `DEFAULT` and `CHECK` text stays as written; nothing translates it between PostgreSQL and MySQL. Not imported: expression, FULLTEXT and SPATIAL indexes, index conditions and prefix lengths, the name of a composite foreign key, the precision of a time, the time zone of `timestamp with time zone` (`TIMESTAMPTZ` is known only to the PostgreSQL export; the others would write it as is or as a string).
 
 ### Explorer, table editor and DBML drawer (ERD-004)
 - All three belong to one ERD pane and live in its `ERDView` state, so split panes keep their own; they render inside the pane's `ReactFlowProvider` and move the camera with `useERDCanvasFocus()` directly.

@@ -251,6 +251,8 @@ export function parseTableConstraint(stream: SqlTokenStream, details: ParsedTabl
 
 function parseDataType(stream: SqlTokenStream): { type: string; enumValues: string } {
   let type = stream.next()?.value ?? 'VARCHAR';
+  // pg_dump writes varchar(n) as character varying(n).
+  if (/^char(acter)?$/i.test(type) && stream.consumeWords('VARYING')) type = 'character varying';
   let enumValues = '';
   if (stream.matchSymbol('(')) {
     const parameters = stream.readGroup();
