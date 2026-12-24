@@ -11,7 +11,7 @@ import { dbmlFoldRange } from './dbml-editor-folding';
 import { Prec, Transaction } from '@codemirror/state';
 import { EditorView, keymap, type ViewUpdate } from '@codemirror/view';
 import { useWorkspace } from '@/providers/WorkspaceContext';
-import { dedupeDBMLEnumBlocks } from '@/lib/dbml-utils';
+import { dedupeDBMLEnumBlocks, hideDBMLLineBreaks, restoreDBMLLineBreaks } from '@/lib/dbml-utils';
 import { getDBMLSuggestions, type DBMLSuggestion, type DBMLTableData } from './DBMLEditorCompletions';
 import { createDBMLLinter } from './DBMLEditorLinter';
 import { DBMLReferenceDialog } from './DBMLReferenceDialog';
@@ -272,8 +272,9 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
       generatingFromCanvas.current = true;
 
       try {
-        let dbml = erdToDBML(nodes, edges);
-        const previous = prevValue.current || '';
+        // A line of a comment can start with `Note` or `Ref:` without being a block.
+        let dbml = hideDBMLLineBreaks(erdToDBML(nodes, edges));
+        const previous = hideDBMLLineBreaks(prevValue.current || '');
         const generatedEnumNames = new Set(
           [...dbml.matchAll(/^\s*Enum\s+(?:"([^"]+)"|(\w+))\s*\{/gim)]
             .map(match => (match[1] || match[2]).toLowerCase()),
@@ -303,7 +304,7 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
           }
         }
 
-        dbml = dedupeDBMLEnumBlocks(dbml);
+        dbml = restoreDBMLLineBreaks(dedupeDBMLEnumBlocks(dbml));
         lastCanvasHash.current = canvasFingerprint(nodes, edges);
         if (dbml !== prevValue.current) {
           onChangeRef.current(dbml, true);

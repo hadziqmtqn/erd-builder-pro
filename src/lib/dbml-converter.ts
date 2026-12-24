@@ -9,12 +9,15 @@ import { alignErdHandles } from './erd-geometry.js';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
+  hideDBMLLineBreaks,
   normalizeDBMLTypeName,
   parseDBMLColumn,
   parseDBMLRef,
   parseDBMLTableName,
   readDBMLEnumNames,
   recommendedDBMLEnumName,
+  restoreDBMLLineBreaks,
+  writtenDBMLLineNumber,
 } from './dbml-utils.js';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(t => t.toUpperCase()));
@@ -177,6 +180,7 @@ function normalizeDBMLForParser(text: string): string {
   return normalizedLines.join('\n').trim();
 }
 
+/** Empties the lines instead of removing them, so an error after the block keeps its line number. */
 export function removeEmptyDBMLIndexes(text: string): string {
   const lines = text.split(/\r?\n/);
   const normalized: string[] = [];
@@ -185,6 +189,7 @@ export function removeEmptyDBMLIndexes(text: string): string {
       let closingIndex = index + 1;
       while (closingIndex < lines.length && !lines[closingIndex].trim()) closingIndex += 1;
       if (lines[closingIndex]?.trim() === '}') {
+        normalized.push(...lines.slice(index, closingIndex + 1).fill(''));
         index = closingIndex;
         continue;
       }
@@ -245,7 +250,7 @@ function readDBMLChecks(text: string) {
         inChecks = false;
         continue;
       }
-      const match = trimmed.match(/^`((?:\\`|[^`])+)`\s*(?:\[(.*)\])?$/);
+      const match = restoreDBMLLineBreaks(trimmed).match(/^`((?:\\`|[^`])+)`\s*(?:\[([\s\S]*)\])?$/);
       if (!match) continue;
       const nameMatch = match[2]?.match(/name\s*:\s*(?:'((?:\\'|[^'])*)'|"((?:\\"|[^"])*)")/i);
       checks.set(currentTable.toLowerCase(), [
@@ -262,8 +267,8 @@ function readDBMLChecks(text: string) {
   return checks;
 }
 
-function readDBMLColumnMetadata(text: string): Map<string, { comment?: string; max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }> {
-  const columns = new Map<string, { comment?: string; max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }>();
+function readDBMLColumnMetadata(text: string): Map<string, { max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }> {
+  const columns = new Map<string, { max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }>();
   const tableBlock = /^\s*Table\s+(?:"([^"]+)"|(\w+))\s*\{([\s\S]*?)^\s*\}/gim;
 
   for (const match of text.matchAll(tableBlock)) {
@@ -271,11 +276,7 @@ function readDBMLColumnMetadata(text: string): Map<string, { comment?: string; m
     for (const line of match[3].split('\n')) {
       const column = parseColumnLine(line);
       if (!column) continue;
-      const note = column.suffix.match(/note\s*:\s*(?:'((?:\\'|[^'])*)'|"((?:\\"|[^"])*)")/i);
-      columns.set(`${tableName}\u0000${column.columnName.toLowerCase()}`, {
-        comment: note ? (note[1] || note[2] || '').replace(/\\'/g, "'").replace(/\\"/g, '"') : undefined,
-        ...parseTypeModifiers(column.typeName),
-      });
+      columns.set(`${tableName}\u0000${column.columnName.toLowerCase()}`, parseTypeModifiers(column.typeName));
     }
   }
 
@@ -357,6 +358,7 @@ function readDBMLModelMetadata(model: any, sourceText = '') {
     tables.set(String(table.name).toLowerCase(), {
       comment: table.note || null,
       fields: new Map(tableFields.map((field: any) => [String(field.name).toLowerCase(), {
+        comment: field.note || '',
         default_value: dbmlValue(field.dbdefault),
         is_unique: Boolean(field.unique),
       }])),
@@ -394,7 +396,6 @@ function findTypeErrors(text: string): string[] {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const lineNum = i + 1;
     const trimmed = line.trim();
 
     const tableName = parseDBMLTableName(line);
@@ -430,7 +431,7 @@ function findTypeErrors(text: string): string[] {
         const normalizedTypeName = normalizeDBMLTypeName(typeName);
         if (normalizedTypeName && !VALID_TYPES.has(normalizedTypeName.toUpperCase()) && !enumNames.has(normalizedTypeName.toLowerCase())) {
           errors.push(
-            `Line ${lineNum}: Invalid type "${typeName}" in table "${currentTable}" column "${colName}"`,
+            `Line ${writtenDBMLLineNumber(lines, i)}: Invalid type "${typeName}" in table "${currentTable}" column "${colName}"`,
           );
         }
       }
@@ -453,7 +454,7 @@ function readDBMLEnums(text: string): Map<string, string> {
       .filter(line => line && !line.startsWith('//'))
       .map(line => line.split(/\s+\[/, 1)[0].trim())
       .filter(Boolean);
-    if (values.length) enums.set(name, values.join(', '));
+    if (values.length) enums.set(name, restoreDBMLLineBreaks(values.join(', ')));
   }
 
   return enums;
@@ -509,13 +510,14 @@ function findRefTypeErrors(text: string): string[] {
  * Tables become Entity nodes, Refs become relationship edges.
  */
 export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edge[] } {
-  const normalizedDBML = normalizeDBMLForParser(dbmlText);
+  const sourceDBML = hideDBMLLineBreaks(dbmlText);
+  const normalizedDBML = normalizeDBMLForParser(sourceDBML);
 
   // ── Pre-scan: find type errors ──
   const typeErrors = findTypeErrors(normalizedDBML);
   const refTypeErrors = findRefTypeErrors(normalizedDBML);
   const enumNameErrors = findEnumNamingErrors(normalizedDBML).map(error =>
-    `Line ${error.line}: Enum type "${error.actual}" in "${error.table}.${error.column}" must be named "${error.expected}"`,
+    `Line ${writtenDBMLLineNumber(normalizedDBML.split('\n'), error.line - 1)}: Enum type "${error.actual}" in "${error.table}.${error.column}" must be named "${error.expected}"`,
   );
 
   // ── DBML → SQL via @dbml/core ──
@@ -524,7 +526,7 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
   let normalizedModel: any = null;
   const { Parser, ModelExporter } = dbmlCore();
   try {
-    const db = Parser.parse(normalizedDBML, 'dbml');
+    const db = Parser.parse(restoreDBMLLineBreaks(normalizedDBML), 'dbml');
     normalizedModel = db.normalize();
     sql = ModelExporter.export(db, 'postgres');
   } catch (e: any) {
@@ -549,8 +551,8 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
   // marker and values from the authoritative DBML table definitions.
   const enums = readDBMLEnums(normalizedDBML);
   const enumColumns = readDBMLEnumColumns(normalizedDBML, enums);
-  const columnMetadata = readDBMLColumnMetadata(dbmlText);
-  const modelMetadata = readDBMLModelMetadata(normalizedModel, dbmlText);
+  const columnMetadata = readDBMLColumnMetadata(sourceDBML);
+  const modelMetadata = readDBMLModelMetadata(normalizedModel, sourceDBML);
   for (const node of result.nodes) {
     const tableMetadata = modelMetadata.get(node.data.name.toLowerCase());
     if (tableMetadata) {
@@ -569,13 +571,13 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
     for (const column of node.data.columns) {
       const metadata = columnMetadata.get(`${node.data.name.toLowerCase()}\u0000${column.name.toLowerCase()}`);
       if (metadata) {
-        column.comment = metadata.comment || '';
         column.max_length = metadata.max_length;
         column.numeric_precision = metadata.numeric_precision;
         column.numeric_scale = metadata.numeric_scale;
       }
       const modelColumn = tableMetadata?.fields.get(column.name.toLowerCase());
       if (modelColumn) {
+        column.comment = modelColumn.comment;
         column.default_value = normalizeColumnDefault(modelColumn.default_value, Boolean(column.is_nullable));
         column.is_unique = modelColumn.is_unique;
       }

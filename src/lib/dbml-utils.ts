@@ -16,6 +16,35 @@ const COLUMN_DEF_RE = /^\s*(?:"([^"]+)"|(\w+))\s+(\[[^\]]+\]|"[^"]+"|[A-Za-z_][\
 const STANDALONE_REF_RE = /^\s*Ref(?:\s+(?:"[^"]+"|\w+))?\s*:\s*(?:"([^"]+)"|(\w+))\.(?:"([^"]+)"|([^\s\].]+))\s*[><-]\s*(?:"([^"]+)"|(\w+))\.(?:"([^"]+)"|([^\s\].]+))/i;
 const INLINE_REF_RE = /\[\s*ref\s*:\s*[><-]\s*(?:"([^"]+)"|(\w+))\."?([^".\]]+)"?\s*\]/i;
 const ENUM_BLOCK_RE = /^\s*Enum\s+(?:"([^"]+)"|(\w+))\s*\{[\s\S]*?^\s*\}/gim;
+// The group is a block comment or a value. A closing quote needs a separator after it, because the quote that follows an
+// open one is mostly the start of another value. The last part takes in everything after a quote that is left open.
+const VALUE_OR_COMMENT_RE = /\/\/.*|(\/\*[\s\S]*?\*\/|'''[\s\S]*?'''|'(?:\\'|[^'])*'(?=[\s,/\])}]|$)|"(?:\\"|[^"])*"(?=[\s,./:{[\])}]|$)|`(?:\\`|[^`])*`(?=[\s,/[\])}]|$))|(?:['"`]|\/\*)[\s\S]*/g;
+// Unicode sets this character aside for use inside a program, so it is in nobody's text.
+const HIDDEN_LINE_BREAK = '\uFDD0';
+
+/**
+ * Puts every value on one line, for code that reads DBML line by line: a comment, a check or a default can have line
+ * breaks. One character stands for one line break, so positions stay the same. While a quote is left open, the text
+ * comes back as it is: that quote would take in the blocks after it.
+ */
+export function hideDBMLLineBreaks(text: string): string {
+  let isQuoteOpen = false;
+  const hidden = text.replace(VALUE_OR_COMMENT_RE, (match, closed?: string) => {
+    if (closed) return closed.replaceAll('\n', HIDDEN_LINE_BREAK);
+    isQuoteOpen ||= !match.startsWith('//');
+    return match;
+  });
+  return isQuoteOpen ? text : hidden;
+}
+
+export function restoreDBMLLineBreaks(text: string): string {
+  return text.replaceAll(HIDDEN_LINE_BREAK, '\n');
+}
+
+/** The number that a line of hidden text has in the written text. */
+export function writtenDBMLLineNumber(lines: string[], index: number): number {
+  return index + lines.slice(0, index).join('').split(HIDDEN_LINE_BREAK).length;
+}
 
 function cleanDBMLRefPart(value: string | undefined): string {
   return (value || '').trim();

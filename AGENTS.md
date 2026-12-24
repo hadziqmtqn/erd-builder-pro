@@ -256,6 +256,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 | Base-UI select focus-out close | Column type dropdown closes mid-typing | `eventDetails.cancel()` on `'focus-out'` reason |
 | Right panel `fitView` in split view | A panel outside the pane moves nothing or the other pane | Keep canvas controls inside the pane (ERD-004 Explorer and table editor live in `ERDView`) |
 | `fitView()` does nothing on the ERD canvas | Canvas stays put until some other node change | React Flow 12 queues `fitView` behind a no-op nodes update that `ERDView` drops; use `getViewportForBounds` + `setViewport`/`setCenter` |
+| Value with a line break in DBML text | A comment, check or default is cut off or lost, or the drawer marks an error in text nobody typed | Code that reads DBML line by line gets `hideDBMLLineBreaks(text)`; the parser, the canvas and the editor get `restoreDBMLLineBreaks(...)` (BUG-146) |
 | Selected ERD edge hidden | Orange line stays under overlapping lines | `elevateEdgesOnSelect` is off; `styleErdEdges` raises `edge.selected` (hover stays above) |
 | Desktop server outlives its app | The next start opens "The local server stopped"; the new server exits with EADDRINUSE on port 3099 | The app holds the server's stdin (`ERDBPRO_EXIT_WITH_APP`), so the server exits when the app ends in any way, including the Windows updater's `exit(0)`. `src-tauri/src/leftover_server.rs` stops the server an older version left behind, only when its app is gone (BUG-141) |
 

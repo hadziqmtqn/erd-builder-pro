@@ -1,13 +1,16 @@
 import { linter, type Diagnostic } from '@codemirror/lint';
+import { Text } from '@codemirror/state';
 import { COLUMN_TYPES } from '@/lib/utils';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
+  hideDBMLLineBreaks,
   normalizeDBMLTypeName,
   parseDBMLColumn,
   parseDBMLRef,
   parseDBMLTableName,
   readDBMLEnumNames,
+  restoreDBMLLineBreaks,
 } from '@/lib/dbml-utils';
 import { normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '@/lib/dbml-converter';
 import { loadDbmlCore } from '@/lib/dbml-core';
@@ -17,16 +20,17 @@ const VALID_TYPES = new Set(COLUMN_TYPES.map(type => type.toUpperCase()));
 
 export function createDBMLLinter() {
   return linter(async view => {
-    const doc = view.state.doc;
-    const text = doc.toString();
+    const text = hideDBMLLineBreaks(view.state.doc.toString());
     const diagnostics: Diagnostic[] = [];
     const lines = text.split('\n');
+    const doc = Text.of(lines);
     const enumNames = readDBMLEnumNames(lines);
 
     addTypeDiagnostics(lines, doc, enumNames, diagnostics);
     addRelationshipDiagnostics(lines, doc, diagnostics);
     addEnumDiagnostics(text, lines, doc, diagnostics);
-    await addParserDiagnostics(text, lines, doc, diagnostics);
+    // The parser counts lines as they are in the editor.
+    await addParserDiagnostics(text, view.state.doc, diagnostics);
 
     return diagnostics;
   }, { delay: 500 });
@@ -149,8 +153,7 @@ function addEnumDiagnostics(
 
 async function addParserDiagnostics(
   text: string,
-  lines: string[],
-  doc: { line: (line: number) => { from: number } },
+  doc: { lines: number; line: (line: number) => { from: number } },
   diagnostics: Diagnostic[],
 ) {
   let depth = 0;
@@ -162,12 +165,12 @@ async function addParserDiagnostics(
 
   const { Parser } = await loadDbmlCore();
   try {
-    Parser.parse(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text)), 'dbml');
+    Parser.parse(restoreDBMLLineBreaks(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text))), 'dbml');
   } catch (error: any) {
     for (const diagnostic of error?.diags || []) {
       const line = diagnostic.location?.start?.line;
       const column = (diagnostic.location?.start?.column || 1) - 1;
-      if (!line || line > lines.length) continue;
+      if (!line || line > doc.lines) continue;
       const lineFrom = doc.line(line).from;
       diagnostics.push({
         from: lineFrom + column,
