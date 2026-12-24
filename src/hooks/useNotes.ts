@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 import { Note, DraftType } from '../types';
 import { localPersistence } from '../lib/localPersistence';
+import { findGuestFile } from '../lib/guest-files';
 import { saveTitleCache, saveContentCache } from '../utils/titleCache';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
@@ -183,7 +184,8 @@ export function useNotes(isGuest: boolean = false) {
   };
 
   const duplicateNote = async (uid: string, newTitle: string) => {
-    const sourceNote = notesRef.current.find(n => n.uid === uid);
+    const sourceNote = notesRef.current.find(n => n.uid === uid)
+      ?? (isGuestCheck() ? await findGuestFile('notes', uid) : undefined);
     if (!sourceNote) {
       toast.error('Source note not found');
       return null;
@@ -206,7 +208,7 @@ export function useNotes(isGuest: boolean = false) {
 
   const updateNote = async (uid: string, title: string, options?: { silent?: boolean }) => {
     if (isGuestCheck()) {
-      const note = notesRef.current.find(n => n.uid === uid);
+      const note = await findGuestFile('notes', uid);
       if (note) {
         note.title = title;
         note.updated_at = new Date().toISOString();
@@ -232,7 +234,7 @@ export function useNotes(isGuest: boolean = false) {
 
   const deleteNote = async (uid: string) => {
     if (isGuestCheck()) {
-      const note = notesRef.current.find(n => n.uid === uid);
+      const note = await findGuestFile('notes', uid);
       if (note) {
         note.is_deleted = true;
         note.deleted_at = new Date().toISOString();
@@ -262,7 +264,7 @@ export function useNotes(isGuest: boolean = false) {
     const effectiveProjectId = (projectId === 'none' || projectId === 'uncategorized') ? null : projectId;
 
     if (isGuestCheck()) {
-      const note = notesRef.current.find(n => n.uid === uid);
+      const note = await findGuestFile('notes', uid);
       if (note) {
         note.project_id = effectiveProjectId;
         await localPersistence.saveResource(note);
@@ -339,7 +341,7 @@ export function useNotes(isGuest: boolean = false) {
 
   const deleteNotePermanent = async (uid: string) => {
     if (isGuestCheck()) {
-      const note = notesRef.current.find(n => n.uid === uid);
+      const note = await findGuestFile('notes', uid);
       if (note) {
         await localPersistence.deleteResource(note.id);
         await localPersistence.clearDraft(DraftType.NOTES, uid);
@@ -380,7 +382,7 @@ export function useNotes(isGuest: boolean = false) {
     
     if (!options?.silent) setIsItemLoading(true);
     try {
-      // Step 1: Start API fetch immediately (fire in background, don't block)
+      // Step 1: Start API fetch immediately (fire in background, don't block). A guest note is read from IndexedDB.
       const apiPromise = !isGuestCheck() ? (async () => {
         try {
           const res = await apiFetch(`/api/notes/${uid}`);
@@ -394,7 +396,7 @@ export function useNotes(isGuest: boolean = false) {
           console.error("Failed to load note content:", e);
           return null;
         }
-      })() : Promise.resolve(null);
+      })() : findGuestFile('notes', uid);
 
       // Step 2: Check if we already have content (from notes state or fallbackNote)
       const existingNote = notesRef.current.find(n => n.uid === uid) || options?.fallbackNote;

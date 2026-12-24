@@ -1,7 +1,7 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { logger } from "../../lib/logger.js";
 import { handleError } from "../../lib/utils.js";
-import { useLocalAuth, isDesktopInstall, isSsoAuthMode } from "../../lib/config.js";
+import { useLocalAuth, isDesktopInstall, isPlaygroundMode, isSsoAuthMode } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
 import * as authService from "./service.js";
 import { accountMatchFor } from "../../lib/account-match.js";
@@ -162,6 +162,12 @@ export async function logout(req: ExpressRequest, res: ExpressResponse): Promise
 }
 
 export async function me(req: ExpressRequest, res: ExpressResponse): Promise<void> {
+  // The page learns here, with its first request, that visitors are guests, so the login page never shows (ERD-012.1).
+  if (isPlaygroundMode()) {
+    res.json({ authenticated: false, playgroundMode: true });
+    return;
+  }
+
   // If database is still initializing, signal it
   const dbStatus = authService.getDbReadyStatus();
   if (dbStatus) {

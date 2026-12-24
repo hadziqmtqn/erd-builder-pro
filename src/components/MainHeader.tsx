@@ -62,7 +62,7 @@ interface MainHeaderProps {
   breadcrumbLabel?: string | null;
   noteContent?: string;
   historyAvailable?: boolean;
-  /** False for a Team file owned by someone else: hides Share (DATA-004). */
+  /** False for a Team file owned by someone else: hides Share (DATA-004). A guest has no server file to share. */
   canManage?: boolean;
   onRefresh?: () => void;
   discussionPanel?: React.ReactNode;
@@ -243,7 +243,7 @@ export const MainHeader = React.memo(({
 
             <NavActionsMenu 
               onCopyPath={!isPublicView ? () => copyFilePath(new URLSearchParams(location.search).get('feature') === 'db-client' ? 'DB Client' : ({ notes: 'Notes', erd: 'ERD Builder', flowchart: 'Flowcharts', drawings: 'Drawings' }[view] || featureLabel)) : undefined}
-              onShare={canManage ? () => isOnline && setIsShareModalOpen(true) : undefined}
+              onShare={canManage && !isGuest ? () => isOnline && setIsShareModalOpen(true) : undefined}
               onDelete={onDelete}
               onRename={onRename}
               onDuplicate={onDuplicate}

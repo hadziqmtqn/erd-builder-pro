@@ -7,6 +7,8 @@ type AuthContextValue = {
   isAuthenticated: boolean | null;
   user: any;
   isGuest: boolean;
+  /** Login-free public demo: every visitor is a guest and there is no account to sign in to (ERD-012.1). */
+  isPlayground: boolean;
   setUser: (user: any) => void;
   setIsAuthenticated: (auth: boolean | null) => void;
   checkAuth: () => Promise<void>;
@@ -16,6 +18,8 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+const PLAYGROUND_KEY = 'playground_mode';
 
 function normalizeLocalUser(value: any) {
   if (!value) return value;
@@ -32,16 +36,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [user, setUser] = useState<any>(null);
   const [isGuest, setIsGuest] = useState<boolean>(false);
+  const [isPlayground, setIsPlayground] = useState<boolean>(false);
   const retryRef = useRef(0);
   // Drafts follow the signed-in user (CLD-012). Set during render so editors that read drafts in their first
   // effects already see the right owner; it only assigns a module value.
   setDraftOwner(isGuest || !isAuthenticated ? null : user?.id);
 
+  const handleGuestLogin = useCallback(() => {
+    setIsAuthenticated(true);
+    setIsGuest(true);
+    setUser({ id: 'guest', email: 'guest@local', name: 'Guest User' });
+    sessionStorage.setItem('auth_mode', 'guest');
+  }, []);
+
   const checkAuth = useCallback(async () => {
     if (sessionStorage.getItem('auth_mode') === 'guest') {
-      setIsAuthenticated(true);
-      setIsGuest(true);
-      setUser({ id: 'guest', email: 'guest@local', name: 'Guest User' });
+      setIsPlayground(sessionStorage.getItem(PLAYGROUND_KEY) === 'true');
+      handleGuestLogin();
       return;
     }
 
@@ -57,6 +68,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const normalizedUser = normalizeLocalUser(data.user);
           seedActiveTeamId(normalizedUser?.activeTeamId);
           setUser(normalizedUser);
+          retryRef.current = 0;
+          return;
+        } else if (data.playground_mode) {
+          // Never signed out in between: that would flash the login page and send a deep link to the Dashboard.
+          clearAuthToken();
+          sessionStorage.setItem(PLAYGROUND_KEY, 'true');
+          setIsPlayground(true);
+          handleGuestLogin();
           retryRef.current = 0;
           return;
         } else {
@@ -109,7 +128,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setTimeout(() => checkAuth(), delay);
       }
     }
-  }, []);
+  }, [handleGuestLogin]);
 
   useEffect(() => {
     checkAuth();
@@ -142,13 +161,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (normalizedUser) setUser(normalizedUser);
   }, []);
 
-  const handleGuestLogin = useCallback(() => {
-    setIsAuthenticated(true);
-    setIsGuest(true);
-    setUser({ id: 'guest', email: 'guest@local', name: 'Guest User' });
-    sessionStorage.setItem('auth_mode', 'guest');
-  }, []);
-
   const handleLogout = useCallback(async () => {
     clearAuthToken();
     try { localStorage.removeItem(ACTIVE_TEAM_KEY); } catch { /* ignore */ }
@@ -179,6 +191,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated,
         user,
         isGuest,
+        isPlayground,
         setUser,
         setIsAuthenticated,
         checkAuth,

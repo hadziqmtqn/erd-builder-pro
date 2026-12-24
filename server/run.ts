@@ -7,7 +7,7 @@ import { backfillUids } from "./lib/startup-migration.js";
 import { applySchemaMigrations } from "./lib/startup-migration.js";
 import { prisma } from "./lib/prisma.js";
 import { logger } from "./lib/logger.js";
-import { getInstallMode, isDesktopInstall, isDesktopMode, isSsoAuthMode, useLocalAuth } from "./lib/config.js";
+import { getInstallMode, isDesktopInstall, isDesktopMode, isPlaygroundMode, isSsoAuthMode, useLocalAuth } from "./lib/config.js";
 import { MCP_CLIENT_IDS, createConnectEnv, ensureLauncherShim, getRuntimeMcpLaunch, mcpServerName } from "./mcp/client-connect.js";
 import { refreshInstalledSkills } from "./mcp/skill-install.js";
 import { startCloudAiConfigRefresh, startCloudAiUsageRetention } from "./lib/cloud-ai.js";
@@ -303,6 +303,11 @@ server.on('error', (err: NodeJS.ErrnoException) => {
 //   - frontend shows error card instead of eternal "Connecting..."
 
 async function startup(): Promise<void> {
+  if (isPlaygroundMode()) {
+    logger.info("Playground mode: visitors are guests and no database is opened");
+    return;
+  }
+
   // Desktop: single DB readiness check (no retry — ABI mismatch won't heal)
   let dbOk = false;
   if (isDesktopMode()) {

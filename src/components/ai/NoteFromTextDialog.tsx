@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import { findGuestFile } from '@/lib/guest-files';
 import {
   Dialog, DialogContent, DialogOverlay,
   DialogHeader, DialogTitle, DialogDescription,
@@ -38,6 +40,7 @@ export function NoteFromTextDialog({
   handleNoteSelect,
   activeNoteContent,
 }: NoteFromTextDialogProps) {
+  const { isGuest } = useAuth();
   const notes = useProjectFiles('notes', targetProjectId, workspaceNotes);
   const isOnNotesPage = window.location.pathname.startsWith('/notes/');
 
@@ -84,8 +87,7 @@ export function NoteFromTextDialog({
     }
     let cancelled = false;
     setFetchingExisting(true);
-    apiFetch(`/api/notes/${updateUid}`)
-      .then(res => res.ok ? res.json() : null)
+    (isGuest ? findGuestFile('notes', updateUid) : apiFetch(`/api/notes/${updateUid}`).then(res => res.ok ? res.json() : null))
       .then(data => {
         if (cancelled) return;
         if (data?.content) {
@@ -97,7 +99,7 @@ export function NoteFromTextDialog({
       .catch(() => { if (!cancelled) setExistingHtml(null); })
       .finally(() => { if (!cancelled) setFetchingExisting(false); });
     return () => { cancelled = true; };
-  }, [updateUid, mode]);
+  }, [updateUid, mode, isGuest]);
 
   const eligibleNotes = useMemo(() => notes.filter((n: any) => {
     if (targetProjectId == null || targetProjectId === 'none') {

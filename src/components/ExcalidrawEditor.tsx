@@ -20,7 +20,7 @@ interface ExcalidrawEditorProps {
 }
 
 export default function ExcalidrawEditor({ drawing, onSave, onChange, onDelete, isReadOnly = false, compact = false, commentsEnabled = false }: ExcalidrawEditorProps) {
-  const { resolvedTheme } = useWorkspace();
+  const { resolvedTheme, isGuest } = useWorkspace();
   const [excalidrawAPI, setExcalidrawAPI] = useState<any>(null);
   const [selectedCommentElementId, setSelectedCommentElementId] = useState<string | null>(null);
   const commentMarkerContainerRef = useRef<HTMLDivElement>(null);
@@ -133,8 +133,8 @@ export default function ExcalidrawEditor({ drawing, onSave, onChange, onDelete, 
     // Guard against infinite loops - don't process if already processing or unmounted
     if (!isMountedRef.current || isProcessingFiles.current || !excalidrawAPI || !files) return;
     
-    // Desktop mode: store images as base64 natively (Excalidraw format), no R2 upload needed
-    if (isDesktopApp) return;
+    // Desktop and Guest files keep images as base64 inside the drawing (Excalidraw's own format): there is no upload.
+    if (isDesktopApp || isGuest) return;
     
     const fileIds = Object.keys(files);
     const newFilesToProcess = fileIds.filter(id => 
@@ -203,7 +203,7 @@ export default function ExcalidrawEditor({ drawing, onSave, onChange, onDelete, 
         }
       }
     }
-  }, [excalidrawAPI, emitLatestScene, isDesktopApp, scheduleFileProcessing]);
+  }, [excalidrawAPI, emitLatestScene, isDesktopApp, isGuest, scheduleFileProcessing]);
 
   useEffect(() => {
     processNewFilesRef.current = processNewFiles;

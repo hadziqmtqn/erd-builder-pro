@@ -14,6 +14,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/hooks/useAuth';
 import { exportGuestData } from '@/lib/guestExport';
 import { toast } from 'sonner';
 
@@ -24,6 +25,7 @@ export function GuestExportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { isPlayground } = useAuth();
   const [isExporting, setIsExporting] = useState(false);
 
   const handleExport = async () => {
@@ -53,8 +55,8 @@ export function GuestExportDialog({
               <User className="size-5 text-amber-500" />
             </div>
             <div>
-              <h3 className="font-semibold text-base">Guest Mode</h3>
-              <p className="text-xs text-muted-foreground">You are browsing as a guest</p>
+              <h3 className="font-semibold text-base">{isPlayground ? 'Playground' : 'Guest Mode'}</h3>
+              <p className="text-xs text-muted-foreground">Your files stay in this browser only</p>
             </div>
           </div>
 
@@ -64,9 +66,9 @@ export function GuestExportDialog({
               <Database className="size-4 text-muted-foreground shrink-0 mt-0.5" />
               <div className="text-xs text-muted-foreground space-y-1">
                 <p>
-                  Your data (notes, diagrams, flowcharts, drawings, and AI chats) is stored
-                  locally in your browser. Export it as a <code className="bg-muted px-1 rounded text-[11px]">.json</code>{' '}
-                  file so you can import it after signing in.
+                  Your data ({isPlayground ? 'notes, diagrams, flowcharts, and drawings' : 'notes, diagrams, flowcharts, drawings, and AI chats'}) is
+                  deleted when this browser&apos;s site data is cleared. Export it as a{' '}
+                  <code className="bg-muted px-1 rounded text-[11px]">.json</code> file to keep a copy.
                 </p>
               </div>
             </div>
@@ -75,8 +77,8 @@ export function GuestExportDialog({
               <FileJson className="size-4 text-muted-foreground shrink-0 mt-0.5" />
               <div className="text-xs text-muted-foreground space-y-1">
                 <p>
-                  The export file can be imported into any ERD Builder Pro account via
-                  <strong> Settings → Guest Data Import</strong>.
+                  Import the file in ERD Builder Pro Self-host, Desktop, or CLI from
+                  <strong> Settings → Import Data</strong>. ERD Builder Pro Cloud does not accept it.
                 </p>
               </div>
             </div>
@@ -100,23 +102,6 @@ export function GuestExportDialog({
               </>
             )}
           </Button>
-
-          {/* Divider */}
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-border/30" />
-            </div>
-            <div className="relative flex justify-center text-xs">
-              <span className="bg-background px-2 text-muted-foreground">Need an account?</span>
-            </div>
-          </div>
-
-          {/* Sign up hint */}
-          <div className="text-center space-y-2">
-            <p className="text-xs text-muted-foreground">
-              Sign up or log in from the main page to import your backup.
-            </p>
-          </div>
         </div>
       </DialogContent>
     </Dialog>

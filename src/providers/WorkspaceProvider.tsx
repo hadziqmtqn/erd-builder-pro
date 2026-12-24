@@ -553,7 +553,7 @@ export function WorkspaceProvider({
   // An editor may be mid-edit, so they are offered the latest version instead of having it swapped under them.
   const liveUid = activeDocument?.uid ?? activeDocument?.id;
   const liveVersionId = view === 'erd' ? activeDiagramId : liveUid;
-  useFileChanges(isPublicView ? null : openFileEventsPath(view, liveUid, location.pathname), () => {
+  useFileChanges(isPublicView || isGuest ? null : openFileEventsPath(view, liveUid, location.pathname), () => {
     if (isReadOnlyFile(activeDocument)) { void refreshActiveDocument(); return; }
     offerLatestVersion(view as DraftType, view === 'erd' ? activeDiagramId! : String(liveUid), {
       title: 'Someone else saved this file',
@@ -969,9 +969,10 @@ export function WorkspaceProvider({
           toast.success('Note duplicated successfully');
         }
       } else if (view === 'drawings') {
-        const newDrawing = await duplicateDrawing(activeDocument.uid, duplicateName);
+        // A guest drawing has only an id.
+        const newDrawing = await duplicateDrawing(activeDocument.uid ?? String(activeDocument.id), duplicateName);
         if (newDrawing) {
-          await handleDrawingSelect(newDrawing.uid);
+          await handleDrawingSelect(newDrawing.uid ?? String(newDrawing.id));
           fetchProjects(false, debouncedSearchQuery);
           toast.success('Drawing duplicated successfully');
         }

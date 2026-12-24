@@ -33,6 +33,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { useWorkspace } from "../providers/WorkspaceContext"
+import { useAuth } from "@/hooks/useAuth"
 import { AppView } from "../types"
 import { GuestExportDialog } from "@/components/settings/GuestExportDialog"
 import { AboutDialog } from "@/components/modals/AboutDialog"
@@ -56,17 +57,22 @@ export function NavUser({
   const { isMobile } = useSidebar()
   const { isGuest, setIsSettingsOpen, setSettingsTab,
     hasUpdate, latestVersion, isCheckingUpdate, isDownloadingUpdate,
-    isWebOutdated, showOutdatedBadge,
+    isWebOutdated: webOutdated, showOutdatedBadge: outdatedBadge,
     checkForUpdates, downloadUpdate } = useWorkspace();
+  // The Playground has no account: the menu keeps Settings, Backup Data and Trash, without a name or Log out, and
+  // its visitors cannot update the server (ERD-012.1).
+  const { isPlayground } = useAuth();
+  const isWebOutdated = webOutdated && !isPlayground;
+  const showOutdatedBadge = outdatedBadge && !isPlayground;
   const isDesktop = typeof window !== 'undefined' &&
     !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__);
 
   if (!user) return null;
 
-  const email = user.email || "";
-  const name = user.name || user.user_metadata?.full_name || user.user_metadata?.name || email.split('@')[0] || "User";
+  const email = isPlayground ? "Settings, backup and Trash" : user.email || "";
+  const name = isPlayground ? "Menu" : user.name || user.user_metadata?.full_name || user.user_metadata?.name || email.split('@')[0] || "User";
   const avatar = user.user_metadata?.avatar_url || "";
-  const initials = name.substring(0, 2).toUpperCase();
+  const initials = isPlayground ? <Settings className="size-4" /> : name.substring(0, 2).toUpperCase();
 
   const handleOpenSettings = (tab: string) => {
     setSettingsTab(tab);
@@ -126,24 +132,28 @@ export function NavUser({
               align="end"
               sideOffset={4}
             >
-              <DropdownMenuGroup>
-                <DropdownMenuLabel className="p-0 font-normal">
+              {!isPlayground && (
+                <>
                   <DropdownMenuGroup>
-                    <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                      <Avatar className="h-8 w-8 rounded-lg">
-                        <AvatarImage src={avatar} alt={name} />
-                        <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
-                      </Avatar>
-                      <div className="grid flex-1 text-left text-sm leading-tight">
-                        <span className="truncate font-semibold">{name}</span>
-                        <span className="truncate text-xs">{email}</span>
-                      </div>
-                    </div>
+                    <DropdownMenuLabel className="p-0 font-normal">
+                      <DropdownMenuGroup>
+                        <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+                          <Avatar className="h-8 w-8 rounded-lg">
+                            <AvatarImage src={avatar} alt={name} />
+                            <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
+                          </Avatar>
+                          <div className="grid flex-1 text-left text-sm leading-tight">
+                            <span className="truncate font-semibold">{name}</span>
+                            <span className="truncate text-xs">{email}</span>
+                          </div>
+                        </div>
+                      </DropdownMenuGroup>
+                    </DropdownMenuLabel>
                   </DropdownMenuGroup>
-                </DropdownMenuLabel>
-              </DropdownMenuGroup>
 
-              <DropdownMenuSeparator />
+                  <DropdownMenuSeparator />
+                </>
+              )}
 
               <DropdownMenuGroup>
                 {/* Settings - always shown */}
@@ -211,18 +221,19 @@ export function NavUser({
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               
-              <DropdownMenuSeparator />
-
-              {!isDesktop && (
-                <DropdownMenuItem 
-                  onClick={() => isOnline && onLogout()} 
-                  disabled={!isOnline}
-                  className={`cursor-pointer ${!isOnline && 'opacity-50 cursor-not-allowed'}`}
-                  title={!isOnline ? "Logging out while offline may cause data loss of unsynced changes" : ""}
-                >
-                  <LogOut className="mr-2 size-4" />
-                  Log out
-                </DropdownMenuItem>
+              {!isDesktop && !isPlayground && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => isOnline && onLogout()}
+                    disabled={!isOnline}
+                    className={`cursor-pointer ${!isOnline && 'opacity-50 cursor-not-allowed'}`}
+                    title={!isOnline ? "Logging out while offline may cause data loss of unsynced changes" : ""}
+                  >
+                    <LogOut className="mr-2 size-4" />
+                    Log out
+                  </DropdownMenuItem>
+                </>
               )}
             </DropdownMenuContent>
           </DropdownMenu>

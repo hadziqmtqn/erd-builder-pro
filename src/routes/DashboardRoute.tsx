@@ -16,6 +16,7 @@ import {
 import { useWorkspace } from '../providers/WorkspaceProvider';
 import type { TeamsState } from '../hooks/useTeams';
 import { apiFetch, isInstalledApp } from '../lib/api';
+import { loadGuestDashboard } from '../lib/guest-files';
 
 const typeConfig = [
   {
@@ -156,7 +157,8 @@ export function DashboardRoute() {
   const [recentReady, setRecentReady] = useState(false);
 
   useEffect(() => {
-    if (ctx.isGuest || !user) {
+    if (ctx.isGuest) return;
+    if (!user) {
       setServerRecentDocs(null);
       setRecentReady(true);
       return;
@@ -242,6 +244,21 @@ export function DashboardRoute() {
 
   useEffect(() => setProjectSummaries({}), [ctx.teamScopeVersion]);
 
+  // A guest's files and counts come from the browser storage: there is no server copy to ask for (ERD-012.1).
+  useEffect(() => {
+    if (!ctx.isGuest) return;
+    let cancelled = false;
+    void loadGuestDashboard()
+      .then(({ recent, summaries }) => {
+        if (cancelled) return;
+        setServerRecentDocs(recent);
+        setProjectSummaries(summaries);
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setRecentReady(true); });
+    return () => { cancelled = true; };
+  }, [ctx.isGuest, ctx.projects]);
+
   const projectsWithCounts = useMemo(() => {
     return (ctx.projects || [])
       .filter((p: any) => !p.is_deleted)
@@ -263,6 +280,7 @@ export function DashboardRoute() {
 
   // Fetch summaries for visible projects
   useEffect(() => {
+    if (ctx.isGuest) return;
     const activeProjects = (ctx.projects || []).filter((p: any) => !p.is_deleted).slice(0, 4);
     if (activeProjects.length === 0) return;
 
@@ -283,7 +301,7 @@ export function DashboardRoute() {
     };
     fetchAll();
     return () => { cancelled = true; };
-  }, [ctx.projects, showDbClient]);
+  }, [ctx.isGuest, ctx.projects, showDbClient]);
 
   const [initialLoadDone, setInitialLoadDone] = useState(false);
   const isLoading = ctx.isLoading || ctx.isProjectsLoading;

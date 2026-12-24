@@ -113,6 +113,16 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 - Applied in: `useDiagrams`, `useNotes`, `useFlowcharts`, `useDrawings`, `useProjects`, `useTrash`, `useAIChat`, `useSyncService`.
 - AI Chat functional in Guest — in-memory sessions, proxy flow via server.
 - Guest data export/import via IndexedDB `.json` file + `POST /api/guest/import` (NDJSON streaming, batched transactions).
+- **Look files up in IndexedDB, not in the lists (ERD-012.1).** `notes`, `flowcharts` and `diagrams` only hold what was opened or created since the page loaded, so after a reload they are empty. Use `src/lib/guest-files.ts`: `findGuestFile` (by `id` or `uid`), `listGuestProjectFiles`, `loadGuestDashboard`, `searchGuestFiles`, `deleteGuestProjectFiles`.
+- Every guest save writes the file itself, so when a guest file is opened the saved file wins over an older draft.
+- Guests cannot upload: `storeNoteImage` (`src/lib/note-image.ts`) keeps a note image inside the note as a data URL, and Excalidraw keeps its images in the drawing.
+- Do not mount anything that polls or calls a signed-in API for a guest (`McpApprovalPrompt`, `useFileChanges`, Project summaries).
+
+### Playground (ERD-012.1)
+- `PLAYGROUND_MODE=true` runs the public demo without login: every visitor is a guest, there is no AI, and the server opens no database. `isPlaygroundMode()` in `server/lib/config.ts` is the only check. It stays off, with one warning in the log, when `AUTH_MODE=sso`, `DATABASE_URL`, `SUPABASE_URL`/`VITE_SUPABASE_URL` or a Desktop/CLI install is present, so it can never replace a real login.
+- `isDesktopMode()` is also true there, because `DATABASE_URL` is empty. `getInstallMode()` answers `vercel` or `web`, never `desktop`.
+- The browser learns the mode from `/api/me`, its first request, and goes straight to guest. Never pass through `isAuthenticated: false`: that flashes the login page and sends a deep link to the Dashboard. `useAuth().isPlayground` hides Log out, the account name and AI, and shows `PlaygroundBanner`.
+- `api/ai-proxy.ts` is a separate Vercel function that does not go through Express, so it has its own `PLAYGROUND_MODE` check.
 
 ## ERD Architecture
 

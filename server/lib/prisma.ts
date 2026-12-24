@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import { isLocalPostgres } from "./config.js";
+import { isLocalPostgres, isPlaygroundMode } from "./config.js";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { logger } from "./logger.js";
@@ -96,12 +96,13 @@ function createPrismaClient(): PrismaClient {
 let prisma: PrismaClient | null = null;
 
 try {
-  prisma = globalThis.__prisma ?? createPrismaClient();
-  globalThis.__prisma = prisma;
+  // The Playground keeps every file in the visitor's browser, so it never opens a database (ERD-012.1).
+  if (!isPlaygroundMode()) prisma = globalThis.__prisma ?? createPrismaClient();
+  globalThis.__prisma = prisma ?? undefined;
 
   // Warm up the Prisma connection pool on startup so the first page load
   // doesn't pay the cold-start penalty of establishing connections.
-  if (!globalThis.__prismaWarmed) {
+  if (prisma && !globalThis.__prismaWarmed) {
     globalThis.__prismaWarmed = true;
     const url = resolveDatabaseUrl();
     if (prisma && !isSqliteUrl(url)) {

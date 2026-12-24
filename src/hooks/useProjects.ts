@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Project } from '../types';
 import { localPersistence } from '../lib/localPersistence';
 import { apiFetch } from '../lib/api';
+import { deleteGuestProjectFiles } from '../lib/guest-files';
 
 /** Sends a Project request and says why it was refused, so a refusal never looks like a success (BUG-139). */
 async function requestProject(path: string, method: 'POST' | 'DELETE', fallback: string): Promise<boolean> {
@@ -241,6 +242,7 @@ export function useProjects(isGuest: boolean = false) {
 
   const deleteProjectPermanent = async (id: number | string) => {
     if (isGuestCheck()) {
+      await deleteGuestProjectFiles(id);
       await localPersistence.deleteResource(id);
       setProjects(prev => prev.filter(p => p.id !== id));
       toast.success('Project permanently deleted from local');

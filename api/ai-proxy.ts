@@ -9,6 +9,11 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
+  // The Playground has no AI (ERD-012.1). This function does not go through the main API, so it refuses on its own.
+  if (process.env.PLAYGROUND_MODE?.trim().toLowerCase() === "true") {
+    return res.status(403).json({ error: "AI is not available in the Playground." });
+  }
+
   // Parse JSON body manually (no Express middleware)
   let body: any;
   try {

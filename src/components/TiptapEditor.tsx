@@ -52,12 +52,15 @@ import { LinkDialog } from './editor/dialogs/LinkDialog';
 import { FileMentionMenu, FileMentionMenuRef, FileMentionOption } from './editor/FileMentionMenu';
 import { useNavigate } from 'react-router-dom';
 import { localPersistence } from '@/lib/localPersistence';
+import { findGuestFile } from '@/lib/guest-files';
+import { storeNoteImage } from '@/lib/note-image';
 import { applyToErdContent } from '@/components/ai/actions/erdActions';
 import { loadDbmlCore } from '@/lib/dbml-core';
 import { previewFlowchartContent } from '@/components/ai/actions/flowchartActions';
 import { edgeToRelationship } from '@/lib/diagram-payload';
 import { NestedTaskList } from '../lib/tiptap/nested-task-list';
 import { useWorkspace } from '@/providers/WorkspaceContext';
+import { useAuth } from '@/hooks/useAuth';
 import { ErdFromSqlDialog } from '@/components/ai/ErdFromSqlDialog';
 import { FlowchartFromJsonDialog } from '@/components/ai/FlowchartFromJsonDialog';
 import { CODE_BLOCK_CONVERT_EVENT, type CodeBlockConversionDetail } from './editor/extensions/ExecutableCodeBlock';
@@ -139,6 +142,7 @@ interface TiptapEditorProps {
 
 export function TiptapEditor({ content, onChange, isReadOnly = false, disableAISelection = false, targetProjectId, noteTitle, compactLayout = false, onRequestCompanion, onRequestComment, commentFile = null, documentUid = null }: TiptapEditorProps) {
   const { setSelectionText } = useAIAction();
+  const { isPlayground } = useAuth();
   const {
     diagrams, flowcharts,
     handleSidebarDiagramCreate, handleSidebarFlowchartCreate,
@@ -229,37 +233,9 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     const file = event.target.files?.[0];
     if (file) {
       try {
-        const compressedFile = await compressImage(file);
-
-        const formData = new FormData();
-        formData.append('image', compressedFile);
-        formData.append('feature', 'notes');
-        if (documentUid) formData.append('document', documentUid);
-
-        const response = await apiFetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-          credentials: 'include',
-        });
-
-        const data = await response.json();
-        
-        if (!response.ok) {
-          console.error('Upload failed:', data);
-          throw new Error(data.error || 'Upload failed');
-        }
-
-        if (data.url) {
-          // Sanitize URL - remove escaped newlines
-          const cleanUrl = data.url.replace(/\\n/g, '').replace(/\\r/g, '').trim();
-          
-          editor?.chain()
-            .focus()
-            .setImage({ src: cleanUrl })
-            .run();
-
-          editor?.commands.focus('end');
-        }
+        const src = await storeNoteImage(await compressImage(file), documentUid);
+        editor?.chain().focus().setImage({ src }).run();
+        editor?.commands.focus('end');
       } catch (error) {
         console.error('Error uploading image:', error);
         toast.error(`Failed to upload image: ${error instanceof Error ? error.message : 'Upload failed'}`);
@@ -531,7 +507,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
       const entities = result.nodes.map(node => ({ ...node.data, x: node.position.x, y: node.position.y }));
       const relationships = result.edges.map(edgeToRelationship);
       if (sessionStorage.getItem('auth_mode') === 'guest') {
-        const local = await localPersistence.getResource(file.uid ?? file.id);
+        const local = await findGuestFile('erd', file.uid ?? file.id);
         if (local) await localPersistence.saveResource({ ...local, entities, relationships, data: null, dbml_source: schema });
       } else {
         const response = await apiFetch(`/api/diagrams/save/${file.uid ?? file.id}`, {
@@ -557,7 +533,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
       if (!result?.nodes.length) throw new Error('Invalid flowchart definition');
       const data = JSON.stringify({ nodes: result.nodes, edges: result.edges });
       if (sessionStorage.getItem('auth_mode') === 'guest') {
-        const local = await localPersistence.getResource(file.uid ?? file.id);
+        const local = await findGuestFile('flowchart', file.uid ?? file.id);
         if (local) await localPersistence.saveResource({ ...local, data });
       } else {
         const response = await apiFetch(`/api/flowcharts/${file.uid ?? file.id}`, {
@@ -861,7 +837,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
               <TextBubbleMenu
                 editor={editor}
                 openLinkDialog={openLinkDialog}
-                showSendToAIButton={disableAISelection}
+                showSendToAIButton={disableAISelection && !isPlayground}
                 onRequestComment={onRequestComment ? requestCommentAtSelection : undefined}
               />
               {isCoarsePointer && <TableBubbleMenu editor={editor} />}

@@ -3,6 +3,8 @@ import { Loader2, GitBranch, Plus, AlertTriangle } from 'lucide-react';
 import type { Node, Edge } from '@xyflow/react';
 import { previewFlowchartContent } from '@/components/ai/actions/flowchartActions';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import { findGuestFile } from '@/lib/guest-files';
 import { toast } from 'sonner';
 import {
   Dialog, DialogContent, DialogOverlay,
@@ -42,6 +44,7 @@ export function FlowchartFromJsonDialog({
   createSilently = false,
   onCreated,
 }: FlowchartFromJsonDialogProps) {
+  const { isGuest } = useAuth();
   const flowcharts = useProjectFiles('flowcharts', targetProjectId, workspaceFlowcharts);
   const [mode, setMode] = useState<'create' | 'update' | null>(null);
   const [updateUid, setUpdateUid] = useState<string | null>(null);
@@ -70,8 +73,7 @@ export function FlowchartFromJsonDialog({
     }
     let cancelled = false;
     setFetchingExisting(true);
-    apiFetch(`/api/flowcharts/${updateUid}`)
-      .then(res => res.ok ? res.json() : null)
+    (isGuest ? findGuestFile('flowchart', updateUid) : apiFetch(`/api/flowcharts/${updateUid}`).then(res => res.ok ? res.json() : null))
       .then(data => {
         if (cancelled) return;
         if (!data || !data.data) { setExistingData(null); return; }
@@ -102,7 +104,7 @@ export function FlowchartFromJsonDialog({
       .catch(() => { if (!cancelled) setExistingData(null); })
       .finally(() => { if (!cancelled) setFetchingExisting(false); });
     return () => { cancelled = true; };
-  }, [updateUid, mode]);
+  }, [updateUid, mode, isGuest]);
 
   const incomingCanvas = useMemo(() => ({ nodes: newNodes, edges: newEdges }), [newNodes, newEdges]);
 

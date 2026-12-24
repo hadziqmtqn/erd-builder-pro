@@ -58,4 +58,9 @@ describe('BUG-139 deleting a Project', () => {
     const purge = await MoveToTrashAlert({ ...base, mode: 'permanent-delete', itemType: 'notes', activeDocument: { id: 1, uid: 'n1', type: 'notes' } });
     expect(text(purge)).toContain('This will permanently delete the note from our servers.');
   });
+
+  it('says that a Guest file is deleted from the browser (ERD-012.1)', async () => {
+    const purge = await MoveToTrashAlert({ ...base, mode: 'permanent-delete', itemType: 'notes', storedIn: 'this browser', activeDocument: { id: 1, uid: 'n1', type: 'notes' } });
+    expect(text(purge)).toContain('This will permanently delete the note from this browser.');
+  });
 });

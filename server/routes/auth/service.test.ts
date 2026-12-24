@@ -18,6 +18,8 @@ vi.mock("../../lib/config.js", () => ({
   useLocalAuth: () => true,
   getInstallMode: () => "web",
   getSsoConfig: () => ({ configured: true }),
+  isGuestAiEnabled: () => false,
+  isPlaygroundMode: () => false,
   isSsoAuthMode: mocks.ssoMode,
 }));
 vi.mock("../../lib/prisma.js", () => ({
@@ -51,6 +53,7 @@ describe("SSO authentication capabilities", () => {
       authMode: "sso",
       supportsPasswordUpdate: false,
       needsSetup: false,
+      playgroundMode: false,
     });
   });
 

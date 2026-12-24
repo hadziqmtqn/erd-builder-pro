@@ -4,7 +4,7 @@
  */
 
 import { compressImage } from '../image-compression';
-import { apiFetch } from '../api';
+import { storeNoteImage } from '../note-image';
 import JSZip from 'jszip';
 
 export class NoteImporter {
@@ -98,26 +98,7 @@ export class NoteImporter {
               const file = new File([imageBuffer], originalFileName, { type: contentType });
 
               // Compress/Standardize the image (like TiptapEditor does)
-              const processedFile = await compressImage(file);
-              
-              const formData = new FormData();
-              formData.append('image', processedFile);
-              formData.append('feature', 'notes');
-
-              const response = await apiFetch('/api/upload', {
-                method: 'POST',
-                body: formData,
-                credentials: 'include',
-              });
-
-              if (!response.ok) throw new Error(`Upload failed with status: ${response.status}`);
-
-              const data = await response.json();
-              if (data.url) {
-                return { src: data.url };
-              }
-              
-              throw new Error('No URL returned from server');
+              return { src: await storeNoteImage(await compressImage(file)) };
             } catch (uploadError) {
               console.error("Failed to process/upload image during Word import:", uploadError);
               return {}; // Skip failed images
@@ -188,24 +169,7 @@ export class NoteImporter {
             const fileName = `imported_img_${Date.now()}.${ext}`;
             const file = new File([blob], fileName, { type });
 
-            const processedFile = await compressImage(file);
-            
-            const formData = new FormData();
-            formData.append("image", processedFile);
-            formData.append("feature", "notes");
-
-            const uploadRes = await apiFetch("/api/upload", {
-              method: "POST",
-              body: formData,
-              credentials: "include",
-            });
-
-            if (uploadRes.ok) {
-              const data = await uploadRes.json();
-              if (data.url) {
-                img.setAttribute("src", data.url);
-              }
-            }
+            img.setAttribute("src", await storeNoteImage(await compressImage(file)));
           } catch (err) {
             console.error("Failed to migrate base64 image to R2:", err);
           }

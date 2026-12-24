@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { randomUUID } from "node:crypto";
+import { isGuestAiEnabled } from "../../lib/config.js";
 import { logger } from "../../lib/logger.js";
 import { resolveRequestUserId } from "../../lib/session-user.js";
 import { safeAiBaseUrl } from "../../lib/ai-security.js";
@@ -89,7 +90,7 @@ export async function proxy(req: Request, res: Response): Promise<void> {
 
     // If still no userId, this is an unauthenticated (guest) request.
     // Block AI for guests unless explicitly enabled.
-    if (!userId && (process.env.GUEST_AI_ENABLED || "false") !== "true") {
+    if (!userId && !isGuestAiEnabled()) {
       clearTimeout(timeout);
       res.status(403).json({ error: "AI Chat is not available in guest mode. Please log in to use AI features." });
       return;

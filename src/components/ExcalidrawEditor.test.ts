@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const harness = vi.hoisted(() => ({ effects: [] as (() => unknown)[], refs: [] as any[], api: null as any, state: 0 }));
+const harness = vi.hoisted(() => ({ effects: [] as (() => unknown)[], refs: [] as any[], api: null as any, state: 0, isGuest: false }));
 vi.mock('react', async () => ({
   ...await vi.importActual<typeof import('react')>('react'),
   useState: (initial: unknown) => [harness.state++ === 0 ? harness.api : initial, vi.fn()],
@@ -10,7 +10,7 @@ vi.mock('react', async () => ({
   useEffect: (effect: () => unknown) => { harness.effects.push(effect); },
 }));
 vi.mock('@excalidraw/excalidraw', () => ({ Excalidraw: 'excalidraw', MainMenu: { Item: 'item' }, WelcomeScreen: {} }));
-vi.mock('../providers/WorkspaceContext', () => ({ useWorkspace: () => ({ resolvedTheme: 'dark' }) }));
+vi.mock('../providers/WorkspaceContext', () => ({ useWorkspace: () => ({ resolvedTheme: 'dark', isGuest: harness.isGuest }) }));
 vi.mock('@/components/diagram/DrawingCommentMarkers', () => ({ default: 'markers' }));
 vi.mock('@/components/ui/button', () => ({ Button: 'button' }));
 vi.mock('../lib/image-compression', () => ({ compressImage: vi.fn(async file => file) }));
@@ -35,6 +35,7 @@ beforeEach(() => {
   harness.effects = [];
   harness.refs = [];
   harness.state = 0;
+  harness.isGuest = false;
   vi.stubGlobal('window', {});
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
@@ -86,6 +87,14 @@ it('keeps native Desktop images inline without uploading', async () => {
   vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
   const { onChange } = await setup();
   expect(apiFetch).not.toHaveBeenCalled();
+  expect(JSON.parse(onChange.mock.lastCall![0]).files.image.dataURL).toMatch(/^data:image/);
+});
+
+it('keeps Guest images inline without uploading (ERD-012.1)', async () => {
+  harness.isGuest = true;
+  const { onChange } = await setup();
+  expect(apiFetch).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
   expect(JSON.parse(onChange.mock.lastCall![0]).files.image.dataURL).toMatch(/^data:image/);
 });
 
