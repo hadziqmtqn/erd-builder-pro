@@ -404,3 +404,76 @@ Ref: employees.user_id > users.id`;
     expect(dedupeDBMLEnumBlocks(dbml).match(/Enum users_status/g)).toHaveLength(1);
   });
 });
+
+describe('column defaults through DBML', () => {
+  /** A column, a table and a relation follow the default, so a default that cuts the schema short fails too. */
+  function erdWithDefault(defaultValue: string) {
+    const nodes = [
+      { id: 'events', data: { name: 'events', columns: [
+        { id: 'events.id', name: 'id', type: 'BIGINT', is_pk: true, is_nullable: false },
+        { id: 'events.value', name: 'value', type: 'VARCHAR', is_pk: false, is_nullable: true, default_value: defaultValue },
+        { id: 'events.position', name: 'position', type: 'INT', is_pk: false, is_nullable: false },
+      ] } },
+      { id: 'logs', data: { name: 'logs', columns: [
+        { id: 'logs.event_id', name: 'event_id', type: 'BIGINT', is_pk: false, is_nullable: false },
+      ] } },
+    ] as any;
+    const edges = [{
+      id: 'logs-events', source: 'logs', target: 'events',
+      sourceHandle: 'col-logs.event_id-source', targetHandle: 'col-events.id-target', label: '1:N',
+    }] as any;
+    return { nodes, edges };
+  }
+
+  it.each([
+    'now()', 'CURRENT_TIMESTAMP', 'gen_random_uuid()', '(1 + 1)', 'active',
+    "'pending'", '42', '-1.5', 'true', 'NULL',
+    // Numbers the parser would shorten or round.
+    '0.00', '9007199254740993',
+    // Forms a database reports or a user types that DBML does not accept as a string or a number.
+    "'active'::character varying", "'{}'::text[]", "nextval('events_id_seq'::regclass)", "'it''s'", '1e3', 'C:\\',
+    // A backtick has no escape in DBML, so the reader has to know the one the writer uses.
+    '(`price` * 2)', 'concat(`first`, `last`)',
+    // The SQL parser takes `#` and `--` for comments, also inside quotes.
+    "'#3b82f6'", "'#fff'::character varying", "concat('a -- b')",
+  ])('keeps %s and everything after it', defaultValue => {
+    const { nodes, edges } = erdWithDefault(defaultValue);
+
+    const dbml = erdToDBML(nodes, edges);
+    const result = dbmlToERD(dbml);
+
+    const columns = (table: string) => result.nodes.find(node => node.data.name === table)?.data.columns ?? [];
+    expect(columns('events').map(column => column.name)).toEqual(['id', 'value', 'position']);
+    expect(columns('logs').map(column => column.name)).toEqual(['event_id']);
+    expect(result.edges).toHaveLength(1);
+    expect(columns('events')[1].default_value).toBe(defaultValue);
+    // Saving an ERD reads its new text back onto the columns it stores.
+    expect(applyDBMLMetadata(nodes, dbml)[0].data.columns[1].default_value).toBe(defaultValue);
+  });
+
+  it.each([
+    ['now()', '`now()`'],
+    ['active', '`active`'],
+    ["'{}'::jsonb", "`'{}'::jsonb`"],
+    ['(`price` * 2)', '`(\\`price\\` * 2)`'],
+    ['`now()`', '`now()`'],
+    ["'pending'", "'pending'"],
+    ['42', '42'],
+    ['true', 'true'],
+    ['NULL', 'NULL'],
+  ])('writes %s as %s', (defaultValue, written) => {
+    const { nodes, edges } = erdWithDefault(defaultValue);
+
+    expect(erdToDBML(nodes, edges)).toContain(`  value VARCHAR [default: ${written}]\n`);
+  });
+
+  it('keeps defaults of neighbouring columns apart when one ends in a backslash', () => {
+    const { nodes, edges } = erdWithDefault('C:\\');
+    nodes[0].data.columns[2].default_value = '(`price` * 2)';
+
+    const result = dbmlToERD(erdToDBML(nodes, edges));
+
+    expect(result.nodes.find(node => node.data.name === 'events')?.data.columns.map(column => column.default_value))
+      .toEqual([null, 'C:\\', '(`price` * 2)']);
+  });
+});
