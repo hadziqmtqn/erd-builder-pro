@@ -10,6 +10,11 @@ on:
     #   - "src/**/*.js"
     #   - "src/**/*.jsx"
 
+# A new push stops the review of the previous one, so a posted result belongs to the latest push.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   claude-review:
     # Optional: Filter by PR author
@@ -18,7 +23,16 @@ jobs:
     #   github.event.pull_request.user.login == 'new-developer' ||
     #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
 
+    # A draft is reviewed once it is marked ready. Until then the check is skipped, not passed.
+    if: ${{ !github.event.pull_request.draft }}
+
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The action ends the session at Claude's first result. A subagent still running in the
+      # background is cut off there: nothing gets reviewed, yet the run succeeds. This makes
+      # subagents run in the foreground. See anthropics/claude-code-action#1499.
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
     permissions:
       contents: read
       pull-requests: read
@@ -31,6 +45,10 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Note the start time
+        id: start
+        run: echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
       - name: Run Claude Code Review
         id: claude-review
         uses: anthropics/claude-code-action@v1
@@ -38,8 +56,34 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
           plugins: 'code-review@claude-code-plugins'
-          prompt: '/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
+          prompt: |
+            /code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}
+
+            This is a CI run. These rules take priority over the steps of the command:
+            - Skip step 1. This workflow already leaves out draft and closed pull requests, and every push needs a full review, however small the change is and even if Claude has commented on this pull request before.
+            - Launch the agents that the other steps name and wait for their reports. Do not review the diff yourself in their place.
+            - Finish by posting the result on the pull request: inline comments for issues, or the "No issues found" comment.
           claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://code.claude.com/docs/en/cli-reference for available options
 
+      # The action also succeeds when Claude stops before reviewing, or when the action skips a pull
+      # request that changes this workflow. Only a result posted during this run counts as a review.
+      - name: Check that a review was posted
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          STARTED_AT: ${{ steps.start.outputs.time }}
+        run: |
+          : "${STARTED_AT:?start time missing}"
+          posted='.[] | select(.user.login == "claude[bot]" and .created_at >= env.STARTED_AT)'
+          summary=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?since=$STARTED_AT" \
+            --jq "$posted | select(.body | startswith(\"## Code review\")) | .html_url")
+          inline=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/comments?since=$STARTED_AT" \
+            --jq "$posted | .html_url")
+          if [ -z "$summary$inline" ]; then
+            echo "::error title=Not reviewed::Claude posted no review result for this push. Look for the reason in the previous step, then re-run this job or review the pull request locally with /code-review before merging."
+            exit 1
+          fi
+          printf 'Review result posted:\n%s\n%s\n' "$summary" "$inline"
