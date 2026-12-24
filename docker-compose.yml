@@ -34,12 +34,7 @@ services:
     # depends_on:
     #   - db
     #
-    # Option 2: Supabase (managed PostgreSQL + Auth)
-    # environment:
-    #   - DATABASE_URL=postgresql://postgres:[YOUR-PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres
-    #   - SUPABASE_URL=https://your-project.supabase.co
-    #
-    # Option 3: SQLite (default, zero-config — no environment needed)
+    # Option 2: SQLite (default, zero-config — no environment needed)
 
 volumes:
   erd-data:

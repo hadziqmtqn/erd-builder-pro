@@ -96,7 +96,7 @@ On first start, open the app and create the administrator account, then sign in 
 
 To use an AI provider on a private network address, such as a local model server, set `AI_ALLOW_PRIVATE_BASE_URL=true`.
 
-Keep the `erd-data` volume and `.env` backed up. Removing the volume deletes the SQLite database. PostgreSQL and Supabase deployments need additional environment settings; see [`.env.example`](./.env.example).
+Keep the `erd-data` volume and `.env` backed up. Removing the volume deletes the SQLite database. PostgreSQL deployments need additional environment settings; see [`.env.example`](./.env.example).
 
 ## MCP support (experimental)
 
