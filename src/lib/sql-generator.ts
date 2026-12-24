@@ -1,6 +1,6 @@
 import { Column, Entity } from '../types';
 import { normalizeColumnDefault, supportsColumnLength } from './column-metadata';
-import { hasNamedUniqueIndex, metadataColumns, mysqlKeyPrefix, tableMetadataSQL } from './sql-table-metadata';
+import { hasNamedUniqueIndex, metadataColumns, mysqlKeyPrefix, mysqlText, tableMetadataSQL } from './sql-table-metadata';
 
 export type SQLType = 'mysql' | 'postgresql' | 'laravel';
 
@@ -192,12 +192,12 @@ export function generateMySQL(entity: Entity, takenNames = new Set<string>()): s
     if (defaultValue && /(TEXT|BLOB|JSON)$/.test(type) && !/^(null|\(.*\))$/is.test(defaultValue)) defaultValue = `(${defaultValue})`;
     const defaultClause = defaultValue ? ` DEFAULT ${defaultValue}` : '';
     const unique = col.is_unique && !hasNamedUniqueIndex(entity, col) && !mysqlKeyPrefix(col) ? ' UNIQUE' : '';
-    const comment = col.comment ? ` COMMENT '${col.comment.replace(/'/g, "''")}'` : '';
+    const comment = col.comment ? ` COMMENT ${mysqlText(col.comment)}` : '';
       
     return `  \`${col.name}\` ${enumValues}${defaultClause} ${nullable}${unique}${pk}${comment}`;
   }).join(',\n');
 
-  const tableComment = entity.comment ? ` COMMENT='${entity.comment.replace(/'/g, "''")}'` : '';
+  const tableComment = entity.comment ? ` COMMENT=${mysqlText(entity.comment)}` : '';
   const table = `CREATE TABLE \`${tableName}\` (\n${columns}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci${tableComment};`;
   return [table, tableMetadataSQL(entity, 'mysql', takenNames)].filter(Boolean).join('\n');
 }
@@ -290,7 +290,7 @@ export function generateLaravelMigration(entity: Entity, fkConstraints?: Foreign
       let chain = `$table->${method}(${args})`;
       if (col.is_nullable && !col.is_pk) chain += '->nullable()';
       if (col.is_unique) chain += '->unique()';
-      if (col.comment) chain += `->comment('${col.comment.replace(/'/g, "\\'")}')`;
+      if (col.comment) chain += `->comment('${col.comment.replace(/[\\']/g, '\\$&')}')`;
       
       return `    ${chain};`;
     }).join('\n');

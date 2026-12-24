@@ -102,6 +102,31 @@ describe('an SQL import that is exported again (BUG-144)', () => {
     expect(Object.values(outline(dump).tables.t.columns).map(column => column.default_value)).toEqual(["'x'", '(uuid())']);
   });
 
+  it('writes a backslash in a comment the way each reader needs it', () => {
+    const mysqlDump = "CREATE TABLE `t` (`path` VARCHAR(20) COMMENT 'C:\\\\new\\\\', `tail` INT) COMMENT='D:\\\\it''s';";
+    const postgresDump = "CREATE TABLE t (path VARCHAR(20), tail INT); COMMENT ON COLUMN t.path IS 'C:\\new\\'; COMMENT ON TABLE t IS 'D:\\it''s';";
+    for (const sql of [mysqlDump, postgresDump]) {
+      const { nodes, edges } = parseSQLToERD(sql);
+      const mysql = generateAllTablesCode('mysql', nodes, edges, 'qa');
+      const postgres = generateAllTablesCode('postgresql', nodes, edges, 'qa');
+      expect(mysql).toContain("COMMENT 'C:\\\\new\\\\'");
+      expect(mysql).toContain("COMMENT='D:\\\\it''s'");
+      expect(postgres).toContain("IS 'C:\\new\\';");
+      expect(generateAllTablesCode('laravel_migration', nodes, edges, 'qa')).toContain("->comment('C:\\\\new\\\\')");
+
+      for (const exported of [mysql, postgres]) {
+        const { comment, columns } = outline(exported).tables.t;
+        expect([comment, columns.path.comment, Object.keys(columns)]).toEqual(["D:\\it's", 'C:\\new\\', ['path', 'tail']]);
+      }
+    }
+  });
+
+  it('keeps the escapes of a MySQL default in double quotes', () => {
+    const sql = 'CREATE TABLE `t` (`a` VARCHAR(20) DEFAULT "C:\\\\new", `b` VARCHAR(20) DEFAULT "it\'s ""x"" \\"y\\" \\\'z", `c` INT);';
+    expect(Object.values(outline(sql).tables.t.columns).map(column => column.default_value))
+      .toEqual(["'C:\\\\new'", "'it''s \"x\" \\\"y\\\" \\'z'", null]);
+  });
+
   it('gives a name a table prefix where the other database allows it only once', () => {
     const mysql = 'CREATE TABLE `a` (`status` INT, KEY `idx_status` (`status`)); CREATE TABLE `b` (`status` INT, KEY `idx_status` (`status`), KEY `a` (`status`));';
     expect(exportAs('postgresql', mysql).match(/INDEX "\w+"/g)).toEqual(['INDEX "idx_status"', 'INDEX "b_idx_status"', 'INDEX "b_a"']);

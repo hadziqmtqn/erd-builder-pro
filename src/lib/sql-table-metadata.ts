@@ -12,6 +12,11 @@ export function quoteIdentifier(value: string, dialect: SQLDialect): string {
   return `${quote}${value.replace(new RegExp(quote, 'g'), `${quote}${quote}`)}${quote}`;
 }
 
+/** Writes a text as a MySQL literal. MySQL reads a backslash in it as an escape; PostgreSQL does not. */
+export function mysqlText(text: string): string {
+  return `'${text.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
+}
+
 export function metadataColumns(entity: Entity, columnIds: string[]): string[] {
   return columnIds
     .map(id => entity.columns.find(column => column.id === id)?.name)
