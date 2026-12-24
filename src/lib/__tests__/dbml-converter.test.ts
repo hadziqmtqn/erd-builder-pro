@@ -367,6 +367,36 @@ Enum role_type {
     expect(() => dbmlToERD(dbml)).toThrow(/must be named "users_role"/);
   });
 
+  it('writes a composite key once, however often the ERD was saved', () => {
+    let { nodes } = dbmlToERD(`Table order_tags {
+  order_id INT [pk, not null]
+  tag VARCHAR [pk, not null]
+}`);
+    for (let save = 0; save < 3; save += 1) nodes = applyDBMLMetadata(nodes, erdToDBML(nodes, []));
+
+    expect(erdToDBML(nodes, []).match(/\[pk\]/g)).toHaveLength(1);
+    expect(nodes[0].data.constraints).toHaveLength(1);
+
+    // Older versions added the same key again with every save.
+    const [key] = nodes[0].data.constraints!;
+    nodes[0].data.constraints = [key, { ...key, id: 'second' }, { ...key, id: 'third' }];
+    expect(erdToDBML(nodes, []).match(/\[pk\]/g)).toHaveLength(1);
+  });
+
+  it('quotes the column names of keys and indexes', () => {
+    const dbml = `Table order_tags {
+  "order id" INT [pk, not null]
+  tag VARCHAR [pk, not null]
+  Indexes {
+    ("order id", tag) [pk]
+    (tag, "order id") [name: "by_tag"]
+  }
+}`;
+    const { nodes, edges } = dbmlToERD(dbml);
+
+    expect(erdToDBML(nodes, edges).trim()).toBe(dbml);
+  });
+
   it('trims standalone ref columns before validation', () => {
     const ref = parseDBMLRef('Ref "addresses_users_fk": addresses.user_id > users.id [delete: cascade]', '');
 

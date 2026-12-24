@@ -318,9 +318,12 @@ function readDBMLModelMetadata(model: any, sourceText = '') {
     const columnByFieldId = new Map(tableFields.map((field: any) => [field.id, field.name]));
     const tableIndexes: any[] = [];
     const tableConstraints: any[] = [];
+    // Two `[pk]` columns and the `(a, b) [pk]` line that repeats them are one key. Read as two, each rewrite adds more.
+    const primaryKeys = (table.indexIds || []).map((id: number) => indexes[id]).filter((index: any) => index?.pk);
+    const primaryKey = primaryKeys.find((index: any) => index.name) ?? primaryKeys[0];
     for (const indexId of table.indexIds || []) {
       const index = indexes[indexId];
-      if (!index) continue;
+      if (!index || (index.pk && index !== primaryKey)) continue;
       const columnNames = (index.columnIds || []).map((id: number) => indexColumns[id]?.value).filter(Boolean);
       const key = index.name || `${index.pk ? 'primary_key' : index.unique ? 'unique' : 'index'}:${columnNames.join(',')}`;
       if (index.pk) {
@@ -656,7 +659,7 @@ export function applyDBMLMetadata(nodes: Node<Entity>[], dbmlText: string): Node
         .sort()
         .join(',');
       const primaryColumns = parsedNode.data.columns.filter(column => column.is_pk);
-      if (primaryColumns.length > 0 && !constraints.some(constraint => (
+      if (primaryColumns.length > 0 && !parsedNode.data.constraints?.some(constraint => (
         constraint.kind === 'primary_key' && metadataColumnNames(constraint.column_ids) === primaryColumns.map(column => column.name.toLowerCase()).sort().join(',')
       ))) {
         constraints.push({
@@ -668,8 +671,8 @@ export function applyDBMLMetadata(nodes: Node<Entity>[], dbmlText: string): Node
         });
       }
       for (const column of parsedNode.data.columns.filter(item => item.is_unique)) {
-        const represented = indexes.some(index => index.is_unique && metadataColumnNames(index.column_ids) === column.name.toLowerCase())
-          || constraints.some(constraint => constraint.kind === 'unique' && metadataColumnNames(constraint.column_ids) === column.name.toLowerCase());
+        const represented = parsedNode.data.indexes?.some(index => index.is_unique && metadataColumnNames(index.column_ids) === column.name.toLowerCase())
+          || parsedNode.data.constraints?.some(constraint => constraint.kind === 'unique' && metadataColumnNames(constraint.column_ids) === column.name.toLowerCase());
         if (!represented) {
           indexes.push({
             id: metadataId('index', parsedNode.data.name, `unique:${column.name}`),
@@ -791,15 +794,15 @@ export function erdToDBML(nodes: Node<Entity>[], edges: Edge[]): string {
     });
     if (renderableKeyConstraints.length > 0 || renderableIndexes.length > 0) {
       lines.push('  Indexes {');
-      for (const constraint of renderableKeyConstraints) {
+      // ERDs saved before 3.5.10 can hold one composite key several times.
+      lines.push(...new Set(renderableKeyConstraints.map((constraint: any) => {
         const columns = (constraint.column_ids || []).map((id: string) => node.data.columns.find(column => column.id === id)?.name).filter(Boolean);
-        const key = `(${columns.join(', ')})`;
         const settings = [constraint.kind === 'primary_key' ? 'pk' : 'unique', constraint.name ? `name: \"${String(constraint.name).replace(/\"/g, '\\\"')}\"` : ''].filter(Boolean);
-        lines.push(`    ${key} [${settings.join(', ')}]`);
-      }
+        return `    (${columns.map(formatIdentifier).join(', ')}) [${settings.join(', ')}]`;
+      })));
       for (const index of renderableIndexes) {
         const columns = (index.column_ids || []).map((id: string) => node.data.columns.find(column => column.id === id)?.name).filter(Boolean);
-        const key = `(${columns.join(', ')})`;
+        const key = `(${columns.map(formatIdentifier).join(', ')})`;
         const settings = [index.is_unique ? 'unique' : '', index.algorithm ? `type: ${index.algorithm}` : '', `name: \"${String(index.name).replace(/\"/g, '\\\"')}\"`].filter(Boolean);
         lines.push(`    ${key} [${settings.join(', ')}]`);
       }
