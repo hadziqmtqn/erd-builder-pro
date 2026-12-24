@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { useWorkspace } from '@/providers/WorkspaceContext';
 import { apiFetch } from '@/lib/api';
 import { localPersistence } from '@/lib/localPersistence';
+import { findGuestFile } from '@/lib/guest-files';
 import { type Entity } from '@/types';
 import EntityNode, { NOTES_COMPANION_ENTITY_EDIT_EVENT } from '@/components/diagram/EntityNode';
 import { edgeToRelationship } from '@/lib/diagram-payload';
@@ -47,13 +48,7 @@ const FlowchartView = lazy(() => import('@/components/views/FlowchartView').then
 const ExcalidrawEditor = lazy(() => import('@/components/ExcalidrawEditor'));
 
 async function readDocument(type: CompanionPane['type'], uid: string, isGuest: boolean) {
-  if (isGuest) {
-    const resourceType = type === 'erd' ? 'erd' : type === 'flowchart' ? 'flowchart' : 'drawings';
-    const direct = await localPersistence.getResource(uid);
-    if (direct) return direct;
-    const items = await localPersistence.getAllResources(resourceType);
-    return items.find((item: any) => String(item.uid ?? item.id) === uid) ?? null;
-  }
+  if (isGuest) return findGuestFile(type === 'drawing' ? 'drawings' : type, uid);
   const endpoint = type === 'erd' ? 'diagrams' : type === 'flowchart' ? 'flowcharts' : 'drawings';
   const response = await apiFetch(`/api/${endpoint}/${uid}`);
   return response.ok ? response.json() : null;
@@ -95,7 +90,7 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
       const dbmlSource = erdToDBML(nextNodes, nextEdges);
       try {
         if (isGuest) {
-          const item = await localPersistence.getResource(document.uid ?? document.id);
+          const item = await findGuestFile('erd', document.uid ?? document.id);
           if (item) await localPersistence.saveResource({
             ...item,
             entities,

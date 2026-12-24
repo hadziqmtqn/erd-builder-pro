@@ -1,4 +1,4 @@
-import { supabase, isDesktopInstall, isDesktopMode, isLocalPostgres, useLocalAuth, getInstallMode, getSsoConfig, isSsoAuthMode } from "../../lib/config.js";
+import { supabase, isDesktopInstall, isDesktopMode, isGuestAiEnabled, isLocalPostgres, isPlaygroundMode, useLocalAuth, getInstallMode, getSsoConfig, isSsoAuthMode } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
 import {
   hashPassword,
@@ -20,7 +20,7 @@ const DESKTOP_DEFAULT_PASSWORD = "admin123";
 
 /** Password login with a first-run administrator: local PostgreSQL, or SQLite outside the Desktop and CLI apps (Docker). */
 function usesSelfHostPasswordLogin(): boolean {
-  return useLocalAuth() && !isDesktopInstall() && !isSsoAuthMode();
+  return useLocalAuth() && !isDesktopInstall() && !isSsoAuthMode() && !isPlaygroundMode();
 }
 
 function isBootstrapAdmin(user: any): boolean {
@@ -56,8 +56,9 @@ export async function getAuthConfig() {
     isLocalPostgres: isLocalPostgres(),
     supportsPasswordUpdate: usesSelfHostPasswordLogin(),
     installMode: getInstallMode(),
+    playgroundMode: isPlaygroundMode(),
     guestMode: (process.env.VITE_ENABLE_GUEST_MODE || "false") === "true",
-    guestAiEnabled: (process.env.GUEST_AI_ENABLED || "false") === "true",
+    guestAiEnabled: isGuestAiEnabled(),
     needsSetup: isSsoAuthMode() ? false : needsSetup,
     ...(getInstallMode() === "desktop"
       ? {

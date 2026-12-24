@@ -36,6 +36,33 @@ export const GITHUB_TOKEN = process.env.GITHUB_TOKEN || "";
 export const GITHUB_REPO_OWNER = process.env.GITHUB_REPO_OWNER || "";
 export const GITHUB_REPO_NAME = process.env.GITHUB_REPO_NAME || "";
 
+/** Why PLAYGROUND_MODE is ignored here. The Playground only runs where no account can exist, so any of these stops it. */
+function playgroundConflict(): string | null {
+  if (process.env.AUTH_MODE?.trim().toLowerCase() === "sso") return "AUTH_MODE=sso is set";
+  if (["desktop", "cli"].includes(process.env.ERD_INSTALL_MODE || "")) return "this is a Desktop or CLI install";
+  if (process.env.DATABASE_URL) return "DATABASE_URL is set";
+  if (SUPABASE_URL) return "SUPABASE_URL or VITE_SUPABASE_URL is set";
+  return null;
+}
+
+function playgroundRequested(): boolean {
+  return process.env.PLAYGROUND_MODE?.trim().toLowerCase() === "true";
+}
+
+/** Login-free public demo: every visitor is a guest, files stay in their browser and the server has no database (ERD-012.1). */
+export function isPlaygroundMode(): boolean {
+  return playgroundRequested() && playgroundConflict() === null;
+}
+
+/** AI Chat for visitors without an account. The Playground never offers it. */
+export function isGuestAiEnabled(): boolean {
+  return !isPlaygroundMode() && process.env.GUEST_AI_ENABLED === "true";
+}
+
+if (playgroundRequested() && playgroundConflict()) {
+  logger.warn({ reason: playgroundConflict() }, `PLAYGROUND_MODE is ignored because ${playgroundConflict()}. The normal login stays on.`);
+}
+
 /** True when the database is SQLite. The Docker image uses SQLite too, so use isDesktopInstall() for app behavior. */
 export function isDesktopMode(): boolean {
   const dbUrl = process.env.DATABASE_URL || "";
@@ -48,6 +75,8 @@ export function getInstallMode(): string {
   if (declaredMode === "cli" || declaredMode === "docker") return declaredMode;
   if (process.env.VERCEL) return "vercel";
   if (process.env.DOCKER || isInDocker()) return "docker";
+  // No DATABASE_URL means "nothing is stored here" in the Playground, not the Desktop app.
+  if (isPlaygroundMode()) return "web";
   if (isDesktopMode()) return "desktop";
   return "web";
 }

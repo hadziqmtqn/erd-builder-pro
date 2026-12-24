@@ -1,11 +1,14 @@
 import { Kbd } from "@/components/ui/kbd";
+import { useAuth } from "@/hooks/useAuth";
+
+const AI_ASSISTANT = 'Open or close AI Assistant';
 
 // macOS: modifiers in ⌃⌥⇧⌘ order without spaces; elsewhere: Ctrl+Shift+Key.
 const keymaps = [
   { title: 'General', rows: [
     ['Sync pending changes', '⌘S', 'Ctrl+S'],
     ['Focus file search', '⌘K', 'Ctrl+K'],
-    ['Open or close AI Assistant', '⌘J', 'Ctrl+J'],
+    [AI_ASSISTANT, '⌘J', 'Ctrl+J'],
     ['Open Settings (desktop)', '⌘,', 'Ctrl+,'],
   ] },
   { title: 'Notes', rows: [
@@ -49,9 +52,13 @@ export function KeymapTab() {
     !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__) ||
     (window as any).ERD_INSTALL_MODE === 'cli'
   );
-  const sections = isDbClientAvailable
-    ? [...keymaps, { title: 'DB Client', rows: dbClientKeymaps }]
+  const { isPlayground } = useAuth();
+  const available = isPlayground
+    ? keymaps.map(section => ({ ...section, rows: section.rows.filter(([name]) => name !== AI_ASSISTANT) }))
     : keymaps;
+  const sections = isDbClientAvailable
+    ? [...available, { title: 'DB Client', rows: dbClientKeymaps }]
+    : available;
 
   return (
     <div className="p-4 md:p-6 space-y-6">

@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Node, Edge, Viewport } from '@xyflow/react';
 import { Diagram, Entity, DraftType } from '../types';
 import { localPersistence } from '../lib/localPersistence';
+import { findGuestFile } from '../lib/guest-files';
 import { edgeToRelationship } from '../lib/diagram-payload';
 import { apiFetch } from '../lib/api';
 import { getCachedDiagramVersion } from '../lib/diagramVersioning';
@@ -254,12 +255,12 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
 
   const updateDiagram = async (id: number | string, name: string, options?: { silent?: boolean }) => {
     if (isGuestCheck()) {
-      const diagram = await localPersistence.getResource(id);
+      const diagram = await findGuestFile('erd', id);
       if (diagram) {
         diagram.name = name;
         diagram.updated_at = new Date().toISOString();
         await localPersistence.saveResource(diagram);
-        setDiagrams(prev => prev.map(f => f.id === id ? { ...f, name } : f));
+        setDiagrams(prev => prev.map(f => String(f.id) === String(id) || String(f.uid) === String(id) ? { ...f, name } : f));
         if (!options?.silent) toast.success('Diagram renamed locally');
       }
       return;
@@ -287,13 +288,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
 
   const deleteDiagram = async (id: number | string) => {
     if (isGuestCheck()) {
-      let diagram = await localPersistence.getResource(id);
-      // In guest mode, MoveToTrashAlert passes uid (UUID), but IndexedDB key is numeric/string id.
-      // Fall back to searching all resources by uid if direct getResource fails.
-      if (!diagram) {
-        const all = await localPersistence.getAllResources('erd');
-        diagram = all.find((d: any) => String(d.uid) === String(id) || String(d.id) === String(id)) || null;
-      }
+      const diagram = await findGuestFile('erd', id);
       if (diagram) {
         diagram.is_deleted = true;
         diagram.deleted_at = new Date().toISOString();
@@ -326,11 +321,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
 
   const restoreDiagram = async (id: number | string) => {
     if (isGuestCheck()) {
-      let diagram = await localPersistence.getResource(id);
-      if (!diagram) {
-        const all = await localPersistence.getAllResources('erd');
-        diagram = all.find((d: any) => String(d.uid) === String(id) || String(d.id) === String(id)) || null;
-      }
+      const diagram = await findGuestFile('erd', id);
       if (diagram) {
         diagram.is_deleted = false;
         diagram.deleted_at = undefined;
@@ -359,15 +350,9 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
 
   const deleteDiagramPermanent = async (id: number | string) => {
     if (isGuestCheck()) {
-      // Find resource by uid or id (MoveToTrashAlert passes uid UUID, but IndexedDB key is id)
-      let diagram = await localPersistence.getResource(id);
-      if (!diagram) {
-        const all = await localPersistence.getAllResources('erd');
-        diagram = all.find((d: any) => String(d.uid) === String(id) || String(d.id) === String(id)) || null;
-      }
-      const resourceId = diagram ? diagram.id : id;
-      await localPersistence.deleteResource(resourceId);
-      await localPersistence.clearDraft(DraftType.ERD, resourceId);
+      const diagram = await findGuestFile('erd', id);
+      await localPersistence.deleteResource(diagram?.id ?? id);
+      await localPersistence.clearDraft(DraftType.ERD, diagram?.uid ?? id); // ERD drafts are kept under the uid
       setDiagrams(prev => prev.filter(f => String(f.id) !== String(id) && String(f.uid) !== String(id)));
       toast.success('Diagram permanently deleted from local storage');
       return;
@@ -392,7 +377,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
     const effectiveProjectId = (projectId === 'none' || projectId === 'uncategorized') ? null : projectId;
 
     if (isGuestCheck()) {
-      const diagram = await localPersistence.getResource(diagramId);
+      const diagram = await findGuestFile('erd', diagramId);
       if (diagram) {
         diagram.project_id = effectiveProjectId;
         await localPersistence.saveResource(diagram);

@@ -5,6 +5,8 @@ import { parseSQLToERD } from '@/lib/sqlParser';
 import { dbmlToERD } from '@/lib/dbml-converter';
 import { useDbmlCoreReady } from '@/lib/dbml-core';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import { findGuestFile } from '@/lib/guest-files';
 import { toast } from 'sonner';
 import { Entity } from '@/types';
 import {
@@ -47,6 +49,7 @@ export function ErdFromSqlDialog({
   onCreated,
   onUpdated,
 }: ErdFromSqlDialogProps) {
+  const { isGuest } = useAuth();
   const diagrams = useProjectFiles('diagrams', targetProjectId, workspaceDiagrams);
   const [erdMode, setErdMode] = useState<'create' | 'update' | null>(null);
   const [erdUpdateUid, setErdUpdateUid] = useState<string | null>(null);
@@ -148,8 +151,7 @@ export function ErdFromSqlDialog({
     }
     let cancelled = false;
     setErdFetchingExisting(true);
-    apiFetch(`/api/diagrams/${erdUpdateUid}`)
-      .then(res => res.ok ? res.json() : null)
+    (isGuest ? findGuestFile('erd', erdUpdateUid) : apiFetch(`/api/diagrams/${erdUpdateUid}`).then(res => res.ok ? res.json() : null))
       .then(data => {
         if (cancelled) return;
         if (!data || !data.entities) { setErdExistingData(null); return; }
@@ -173,7 +175,7 @@ export function ErdFromSqlDialog({
       .catch(() => { if (!cancelled) setErdExistingData(null); })
       .finally(() => { if (!cancelled) setErdFetchingExisting(false); });
     return () => { cancelled = true; };
-  }, [erdUpdateUid, erdMode]);
+  }, [erdUpdateUid, erdMode, isGuest]);
 
   const handleCreateErd = useCallback(async () => {
     if (!createSilently) localStorage.setItem('pending_create_erd_schema', normalizedSchema);

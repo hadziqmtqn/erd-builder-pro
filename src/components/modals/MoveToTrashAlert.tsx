@@ -33,6 +33,8 @@ interface MoveToTrashAlertProps {
   // For 'permanent-delete' mode: simple confirmation callback
   itemType?: string;
   onConfirm?: () => void;
+  /** Where the file is deleted from. A Guest file never reached a server. */
+  storedIn?: string;
 
   /** Called after successful action — e.g. to redirect to table view */
   onAfterDelete?: () => void;
@@ -52,6 +54,7 @@ export const MoveToTrashAlert: React.FC<MoveToTrashAlertProps> = ({
   fetchTrash,
   itemType,
   onConfirm,
+  storedIn = 'our servers',
   onAfterDelete,
 }) => {
   const handleConfirm = async () => {
@@ -104,7 +107,7 @@ export const MoveToTrashAlert: React.FC<MoveToTrashAlertProps> = ({
                 <>This action cannot be undone. Deleting the Project <strong>{activeDocument?.name}</strong> will also permanently delete all
                   <strong> notes, diagrams, drawings, and flowcharts</strong> inside it.</>
               ) : (
-                <>This action cannot be undone. This will permanently delete the <strong>{itemLabel}</strong> from our servers.</>
+                <>This action cannot be undone. This will permanently delete the <strong>{itemLabel}</strong> from {storedIn}.</>
               )}
             </AlertDialogDescription>
           </AlertDialogBody>

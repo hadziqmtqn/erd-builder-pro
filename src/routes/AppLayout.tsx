@@ -18,6 +18,7 @@ import { AppSidebar } from '@/components/app-sidebar';
 import { MainHeader } from '@/components/MainHeader';
 import { useAutoCollapseSidebar } from '@/hooks/useAutoCollapseSidebar';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
+import { PlaygroundBanner } from '@/components/PlaygroundBanner';
 import { McpApprovalPrompt } from '@/components/mcp/McpApprovalPrompt';
 import { TrialSurveyPanel } from '@/components/TrialSurveyPanel';
 import { NotificationBell } from '@/components/NotificationBell';
@@ -44,7 +45,9 @@ import {
 
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { apiFetch, isInstalledApp } from '@/lib/api';
+import { searchGuestFiles } from '@/lib/guest-files';
 import { findOrCreateProject, loadSelectableProjects } from '@/lib/project-lookup';
+import { useAuth } from '@/hooks/useAuth';
 import { useTeams, type TeamSummary } from '@/hooks/useTeams';
 
 /** Replace parser-generated column UUID inside handle string with canvas column UUID.
@@ -90,6 +93,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
   const [isExportAllOpen, setIsExportAllOpen] = useState(false);
   const [discussionTarget, setDiscussionTarget] = useState<HTMLSpanElement | null>(null);
   const [activeDbClient, setActiveDbClient] = useState<any>(null);
+  const { isPlayground } = useAuth();
   const { rightPanelMode, setRightPanelMode, pendingPrompt, clearPrompt, pendingAction, clearPendingAction } = useAIAction();
 
   // ─── Derive AI entity context from current route ─────
@@ -269,24 +273,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
       setIsGlobalSearchLoading(true);
       try {
         if (isGuest) {
-          const term = query.toLowerCase();
-          const projectMap = new Map(projects.map((project: any) => [String(project.id), project]));
-          const localDocs = [
-            ...diagrams.filter((item: any) => (item.source_type ?? item.sourceType) !== 'production_db').map((item: any) => ({
-              ...item,
-              type: 'erd',
-              name: item.name,
-            })),
-            ...notes.map((item: any) => ({ ...item, type: 'notes', name: item.title })),
-            ...drawings.map((item: any) => ({ ...item, type: 'drawings', name: item.title })),
-            ...flowcharts.map((item: any) => ({ ...item, type: 'flowchart', name: item.title })),
-          ];
-          const results = [
-            ...projects.filter((item: any) => item.name?.toLowerCase().includes(term)).map((item: any) => ({ ...item, type: 'workspace' })),
-            ...localDocs
-              .filter((item: any) => item.name?.toLowerCase().includes(term))
-              .map((item: any) => ({ ...item, workspace: projectMap.get(String(item.project_id)) })),
-          ].slice(0, 20);
+          const results = await searchGuestFiles(query);
           if (!cancelled) setGlobalSearchResults(results);
           return;
         }
@@ -305,7 +292,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [globalSearchQuery, isGuest, projects, diagrams, notes, drawings, flowcharts]);
+  }, [globalSearchQuery, isGuest, projects]);
 
   const openGlobalSearchResult = useCallback((result: any) => {
     setGlobalSearchQuery('');
@@ -392,11 +379,11 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     && (activeDiagram?.source_type ?? activeDiagram?.sourceType) === 'production_db');
   const showAIChat = useMemo(() => {
     const cloudAiIncluded = !user?.isSso || teamState.activeTeam?.capabilities?.ai_assistant === true;
-    if (!cloudAiIncluded || entityContext === null || isPublicView || !canEditActiveDocument || entityContext.entityType === 'drawing') return false;
+    if (isPlayground || !cloudAiIncluded || entityContext === null || isPublicView || !canEditActiveDocument || entityContext.entityType === 'drawing') return false;
     if (isActiveDbClient) return true;
     const resolvedTab = searchParams.get('tab') || 'erd';
     return resolvedTab === 'erd';
-  }, [entityContext, isPublicView, canEditActiveDocument, isActiveDbClient, searchParams, teamState.activeTeam, user?.isSso]);
+  }, [entityContext, isPlayground, isPublicView, canEditActiveDocument, isActiveDbClient, searchParams, teamState.activeTeam, user?.isSso]);
 
   // Derive project_id from the active entity. Discussions and Comments use the
   // same Project boundary for Cloud and licensed Self-host Teams.
@@ -653,6 +640,8 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
           aiAssistant={showAIToggle ? { open: rightPanelMode === 'chat', answering: aiAnswering, onToggle: toggleAIChat, shortcut: aiShortcut } : undefined}
         /></FileSessionContext.Provider>
 
+        {isPlayground && !isPublicView && <PlaygroundBanner />}
+
         <div className="relative flex flex-1 flex-col gap-4 p-4 pt-4 min-h-0 overflow-hidden" style={{ isolation: 'isolate' } as React.CSSProperties}>
           {isTeamScopeRefreshing ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-xl border bg-muted/10" role="status" aria-live="polite">
@@ -696,7 +685,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
 
         {user?.isSso && teamState.activeTeamId && !isPublicView && <TrialSurveyPanel teamId={teamState.activeTeamId} />}
 
-        {!isPublicView && <McpApprovalPrompt />}
+        {!isPublicView && !isGuest && <McpApprovalPrompt />}
 
         <MoveToTrashAlert
           isOpen={isPermanentDeleteConfirmOpen}
@@ -705,6 +694,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
           itemType={itemToDelete?.type || ''}
           activeDocument={itemToDelete}
           onConfirm={confirmPermanentDelete}
+          storedIn={isGuest ? 'this browser' : undefined}
           onAfterDelete={undefined}
         />
 

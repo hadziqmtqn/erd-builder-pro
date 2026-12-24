@@ -2,6 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { Flowchart, DraftType } from '../types';
 import { localPersistence } from '../lib/localPersistence';
+import { findGuestFile } from '../lib/guest-files';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
 
@@ -171,7 +172,7 @@ export function useFlowcharts(isGuest: boolean = false) {
 
   const updateFlowchart = async (uid: string, title: string, options?: { silent?: boolean }) => {
     if (isGuest) {
-      const flowchart = await localPersistence.getResource(uid);
+      const flowchart = await findGuestFile('flowchart', uid);
       if (flowchart) {
         flowchart.title = title;
         flowchart.updated_at = new Date().toISOString();
@@ -197,20 +198,14 @@ export function useFlowcharts(isGuest: boolean = false) {
 
   const deleteFlowchart = async (uid: string) => {
     if (isGuest) {
-      let flowchart = await localPersistence.getResource(uid);
-      if (!flowchart) {
-        flowchart = flowchartsRef.current.find(f => matchesFlowchartId(f, uid)) || null;
-      }
+      const flowchart = await findGuestFile('flowchart', uid);
       if (flowchart) {
         flowchart.is_deleted = true;
         flowchart.deleted_at = new Date().toISOString();
         await localPersistence.saveResource(flowchart);
-        setFlowcharts(prev => prev.filter(f => matchesFlowchartId(f, uid)));
+        setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
         setFlowchartsTotal(prev => Math.max(0, prev - 1));
-        if (activeFlowchartId !== null) {
-          const fc = flowchartsRef.current.find(f => matchesFlowchartId(f, uid));
-          if (fc && String(activeFlowchartId) === String(fc.id)) setActiveFlowchartId(null);
-        }
+        if (matchesFlowchartId(flowchart, String(activeFlowchartId))) setActiveFlowchartId(null);
         toast.success('Flowchart moved to local trash');
       }
       return;
@@ -221,12 +216,9 @@ export function useFlowcharts(isGuest: boolean = false) {
       const identifier = flowchart?.uid || uid;
       const res = await apiFetch(`/api/flowcharts/${identifier}`, { method: 'DELETE' });
       if (res.ok) {
-        setFlowcharts(prev => prev.filter(f => matchesFlowchartId(f, uid)));
+        setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
         setFlowchartsTotal(prev => Math.max(0, prev - 1));
-        if (activeFlowchartId !== null) {
-          const fc = flowchartsRef.current.find(f => matchesFlowchartId(f, uid));
-          if (fc && String(activeFlowchartId) === String(fc.id)) setActiveFlowchartId(null);
-        }
+        if (flowchart && matchesFlowchartId(flowchart, String(activeFlowchartId))) setActiveFlowchartId(null);
         toast.success('Flowchart moved to trash');
       }
     } catch (err) {}
@@ -234,7 +226,7 @@ export function useFlowcharts(isGuest: boolean = false) {
 
   const moveFlowchartToProject = async (uid: string, projectId: number | string | null, options?: { silent?: boolean }) => {
     if (isGuest) {
-      const flowchart = await localPersistence.getResource(uid);
+      const flowchart = await findGuestFile('flowchart', uid);
       if (flowchart) {
         flowchart.project_id = projectId;
         await localPersistence.saveResource(flowchart);
@@ -299,10 +291,7 @@ export function useFlowcharts(isGuest: boolean = false) {
 
   const restoreFlowchart = async (uid: string) => {
     if (isGuest) {
-      let flowchart = await localPersistence.getResource(uid);
-      if (!flowchart) {
-        flowchart = flowchartsRef.current.find(f => matchesFlowchartId(f, uid)) || null;
-      }
+      const flowchart = await findGuestFile('flowchart', uid);
       if (flowchart) {
         flowchart.is_deleted = false;
         flowchart.deleted_at = undefined;
@@ -326,15 +315,12 @@ export function useFlowcharts(isGuest: boolean = false) {
 
   const deleteFlowchartPermanent = async (uid: string) => {
     if (isGuest) {
-      let flowchart = await localPersistence.getResource(uid);
-      if (!flowchart) {
-        flowchart = flowchartsRef.current.find(f => matchesFlowchartId(f, uid)) || null;
-      }
+      const flowchart = await findGuestFile('flowchart', uid);
       const resourceId = flowchart?.id || uid;
       const draftId = flowchart?.uid || uid;
       await localPersistence.deleteResource(resourceId);
       await localPersistence.clearDraft(DraftType.FLOWCHART, draftId);
-      setFlowcharts(prev => prev.filter(f => matchesFlowchartId(f, uid)));
+      setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
       toast.success('Flowchart permanently deleted from local');
       return;
     }
@@ -344,7 +330,7 @@ export function useFlowcharts(isGuest: boolean = false) {
       const identifier = flowchart?.uid || uid;
       const res = await apiFetch(`/api/flowcharts/${identifier}/permanent`, { method: 'DELETE' });
       if (res.ok) {
-        setFlowcharts(prev => prev.filter(f => matchesFlowchartId(f, uid)));
+        setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
         toast.success('Flowchart permanently deleted');
       }
     } catch (err) {}
@@ -361,19 +347,12 @@ export function useFlowcharts(isGuest: boolean = false) {
       const draftProjectId = draftPayload?.project_id;
 
       if (isGuest) {
-        let localData = await localPersistence.getResource(uid);
-        // Fallback: Guest mode resources keyed by numeric `id`, not `uid` — search by uid in array
-        if (!localData) {
-          localData = flowchartsRef.current.find(f => matchesFlowchartId(f, uid)) || null;
-        }
+        const localData = await findGuestFile('flowchart', uid);
         if (!localData || localData.is_deleted) return;
         setFlowcharts(prev => {
           const exists = prev.some(existing => matchesFlowchartId(existing, uid));
-          const merged = {
-            ...localData,
-            ...draftPayload,
-            data: draftFlowchartData ?? localData.data ?? '',
-          };
+          // Every guest save writes this file, so an older draft must not bring back its previous title or Project.
+          const merged = { ...localData, data: localData.data ?? '' };
           return exists
             ? prev.map(existing => matchesFlowchartId(existing, uid) ? { ...existing, ...merged } : existing)
             : [...prev, merged];
