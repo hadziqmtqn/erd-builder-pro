@@ -1,4 +1,5 @@
 import { quoteIdentifier, tableSqlFor } from "./record-helpers.js";
+import { sqlTextWriter, type SqlTextWriter } from "./sql-literals.js";
 import {
   columnTypeOption,
   MYSQL_COLUMN_TYPES,
@@ -150,16 +151,15 @@ function isAutoPrimaryColumn(type: string, columnType: string, extra: any) {
     : /^(smallserial|serial|bigserial)$/i.test(columnType.trim());
 }
 
-function defaultSql(type: string, value: any, columnTypeValue = "") {
+function defaultSql(type: string, value: any, columnTypeValue: string, sqlText: SqlTextWriter) {
   if (value === undefined || value === "") return "";
   if (value === null || String(value).toUpperCase() === "NULL") return " DEFAULT NULL";
   const text = String(value).trim();
   const quoted = text.match(/^'((?:''|[^'])*)'$/);
   if (quoted) {
-    const literal = quoted[1].replace(/''/g, "'");
-    const escaped = (type === "mysql" ? literal.replace(/\\/g, "\\\\") : literal).replace(/'/g, "''");
+    const literal = sqlText(quoted[1].replace(/''/g, "'"));
     const mysqlExpression = type === "mysql" && /^(?:tiny|medium|long)?(?:text|blob)$|^(?:json|geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection)$/i.test(baseColumnType(columnTypeValue));
-    return ` DEFAULT ${mysqlExpression ? `('${escaped}')` : `'${escaped}'`}`;
+    return ` DEFAULT ${mysqlExpression ? `(${literal})` : literal}`;
   }
   if (/^-?\d+(\.\d+)?$/.test(text)) return ` DEFAULT ${text}`;
   if (/^(true|false)$/i.test(text)) return ` DEFAULT ${text.toUpperCase()}`;
@@ -172,13 +172,18 @@ function defaultSql(type: string, value: any, columnTypeValue = "") {
     return ` DEFAULT ${temporalFunction[1]}${precision === undefined ? "" : `(${precision})`}`;
   }
   if (DEFAULT_FUNCTIONS.has(upper)) return ` DEFAULT ${upper}`;
-  return ` DEFAULT '${text.replace(/'/g, "''")}'`;
+  return ` DEFAULT ${sqlText(text)}`;
 }
 
-function commentSql(type: string, value: any) {
+function commentSql(type: string, value: any, sqlText: SqlTextWriter) {
   if (type !== "mysql" || value === undefined) return "";
-  const text = String(value ?? "").replace(/'/g, "''");
-  return ` COMMENT '${text}'`;
+  return ` COMMENT ${sqlText(value ?? "")}`;
+}
+
+// The value for COMMENT ON (PostgreSQL) or a MySQL table option; an empty comment removes it.
+function commentValueSql(type: string, value: any, sqlText: SqlTextWriter) {
+  if (value) return sqlText(value);
+  return type === "postgresql" ? "NULL" : "''";
 }
 
 function assertColumnExtra(type: string, value: any) {
@@ -308,8 +313,9 @@ function indexSql(type: string, tableNameSql: string, index: NonNullable<Structu
     : `CREATE ${unique}INDEX ${quoteIdentifier(type, name)}${algorithm ? ` USING ${algorithm.toUpperCase()}` : ""} ON ${tableNameSql} (${columnSql})`;
 }
 
-export function buildStructureStatements(type: string, tableSchema: any, patch: StructurePatch, schema: any[] = []) {
+export function buildStructureStatements(type: string, tableSchema: any, patch: StructurePatch, schema: any[] = [], mysqlSqlMode = "") {
   if (type !== "postgresql" && type !== "mysql") throw new Error("Structure editing is only supported for PostgreSQL and MySQL catalogs");
+  const sqlText = sqlTextWriter(type, mysqlSqlMode);
 
   const validTables = (tableNames: string[]) => [...new Set(tableNames.map(String))].map(table => {
     const entry = schema.find((item: any) => item.table_name === table);
@@ -355,20 +361,19 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     assertColumnType(type, columnTypeSql);
     const nullableClause = column.is_nullable ? "NULL" : "NOT NULL";
     const extraClause = assertColumnExtra(type, column.extra);
-    const columnSql = `${quoteIdentifier(type, columnName)} ${columnTypeSql} ${nullableClause}${defaultSql(type, column.column_default, columnTypeSql)}${extraClause}${commentSql(type, column.comment)}`;
+    const columnSql = `${quoteIdentifier(type, columnName)} ${columnTypeSql} ${nullableClause}${defaultSql(type, column.column_default, columnTypeSql, sqlText)}${extraClause}${commentSql(type, column.comment, sqlText)}`;
     const primaryKeySql = isAutoPrimaryColumn(type, columnTypeSql, column.extra)
       ? `, PRIMARY KEY (${quoteIdentifier(type, columnName)})`
       : "";
     const statements = [`CREATE TABLE ${quoteIdentifier(type, tableName)} (${columnSql}${primaryKeySql})`];
     if (patch.createTable.comment !== undefined) {
-      const tableComment = patch.createTable.comment ? `'${String(patch.createTable.comment).replace(/'/g, "''")}'` : type === "postgresql" ? "NULL" : "''";
+      const tableComment = commentValueSql(type, patch.createTable.comment, sqlText);
       statements.push(type === "postgresql"
         ? `COMMENT ON TABLE ${quoteIdentifier(type, tableName)} IS ${tableComment}`
         : `ALTER TABLE ${quoteIdentifier(type, tableName)} COMMENT = ${tableComment}`);
     }
     if (type === "postgresql" && column.comment !== undefined) {
-      const comment = column.comment ? `'${String(column.comment).replace(/'/g, "''")}'` : "NULL";
-      statements.push(`COMMENT ON COLUMN ${quoteIdentifier(type, tableName)}.${quoteIdentifier(type, columnName)} IS ${comment}`);
+      statements.push(`COMMENT ON COLUMN ${quoteIdentifier(type, tableName)}.${quoteIdentifier(type, columnName)} IS ${commentValueSql(type, column.comment, sqlText)}`);
     }
     return statements;
   }
@@ -399,7 +404,7 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
   }
 
   if (patch.tableComment !== undefined) {
-    const comment = patch.tableComment ? `'${String(patch.tableComment).replace(/'/g, "''")}'` : type === "postgresql" ? "NULL" : "''";
+    const comment = commentValueSql(type, patch.tableComment, sqlText);
     if (type === "postgresql") statements.push(`COMMENT ON TABLE ${workingTableSql} IS ${comment}`);
     else statements.push(`ALTER TABLE ${workingTableSql} COMMENT = ${comment}`);
   }
@@ -429,7 +434,7 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
   statements.push(...addPostgresEnumValuesStatements(type, existingColumn, patch.column.enum_values));
 
   if (isNewColumn) {
-    statements.push(`ALTER TABLE ${workingTableSql} ADD COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultSql(type, patch.column.column_default, nextType)}${extraClause}${commentSql(type, patch.column.comment)}`);
+    statements.push(`ALTER TABLE ${workingTableSql} ADD COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultSql(type, patch.column.column_default, nextType, sqlText)}${extraClause}${commentSql(type, patch.column.comment, sqlText)}`);
   } else if (nextColumn !== currentColumn) {
     statements.push(`ALTER TABLE ${workingTableSql} RENAME COLUMN ${currentColumnSql} TO ${nextColumnSql}`);
   }
@@ -438,14 +443,13 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} DROP DEFAULT`);
     statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} TYPE ${nextType} USING ${nextColumnSql}::${nextType}`);
     statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} ${patch.column.is_nullable ? "DROP" : "SET"} NOT NULL`);
-    const defaultClause = defaultSql(type, patch.column.column_default, nextType).trim();
+    const defaultClause = defaultSql(type, patch.column.column_default, nextType, sqlText).trim();
     if (defaultClause) statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} SET ${defaultClause}`);
   } else if (!isNewColumn) {
-    statements.push(`ALTER TABLE ${workingTableSql} MODIFY COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultSql(type, patch.column.column_default, nextType)}${extraClause}${commentSql(type, patch.column.comment)}`);
+    statements.push(`ALTER TABLE ${workingTableSql} MODIFY COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultSql(type, patch.column.column_default, nextType, sqlText)}${extraClause}${commentSql(type, patch.column.comment, sqlText)}`);
   }
   if (type === "postgresql" && patch.column.comment !== undefined) {
-    const comment = patch.column.comment ? `'${String(patch.column.comment).replace(/'/g, "''")}'` : "NULL";
-    statements.push(`COMMENT ON COLUMN ${workingTableSql}.${nextColumnSql} IS ${comment}`);
+    statements.push(`COMMENT ON COLUMN ${workingTableSql}.${nextColumnSql} IS ${commentValueSql(type, patch.column.comment, sqlText)}`);
   }
 
   const oldFk = (tableSchema.foreign_keys || []).find((fk: any) => fk.column === currentColumn);
@@ -536,12 +540,13 @@ export function buildConstraintStatements(type: string, tableSchema: any, patch:
 export function buildCreateTableSql(type: string, tableSchema: any) {
   const tableName = baseName(tableSchema);
   assertIdentifier(tableName, "table name");
+  const sqlText = sqlTextWriter(type);
   const lines = (tableSchema.columns || []).map((column: any) => {
     const name = quoteIdentifier(type, column.name);
     const typeName = ddlColumnType(column);
     const nullable = column.is_nullable ? "" : " NOT NULL";
-    const defaultValue = defaultSql(type, column.column_default, typeName);
-    return `  ${name} ${typeName}${nullable}${defaultValue}${commentSql(type, column.comment)}`;
+    const defaultValue = defaultSql(type, column.column_default, typeName, sqlText);
+    return `  ${name} ${typeName}${nullable}${defaultValue}${commentSql(type, column.comment, sqlText)}`;
   });
   const pkColumns = (tableSchema.columns || []).filter((column: any) => column.is_pk).map((column: any) => quoteIdentifier(type, column.name));
   if (pkColumns.length) lines.push(`  PRIMARY KEY (${pkColumns.join(", ")})`);
@@ -559,7 +564,7 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
     }
   }
   const tableComment = tableSchema.comment && type === "mysql"
-    ? ` COMMENT = '${String(tableSchema.comment).replace(/'/g, "''")}'`
+    ? ` COMMENT = ${sqlText(tableSchema.comment)}`
     : "";
   const createTable = `CREATE TABLE ${tableSql(type, tableSchema.table_schema, tableName)} (\n${lines.join(",\n")}\n)${tableComment};`;
   const indexes = type === "postgresql"
@@ -573,7 +578,7 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
       }, tableSchema)};`)
     : [];
   const comment = tableSchema.comment && type === "postgresql"
-    ? `COMMENT ON TABLE ${tableSql(type, tableSchema.table_schema, tableName)} IS '${String(tableSchema.comment).replace(/'/g, "''")}'`
+    ? `COMMENT ON TABLE ${tableSql(type, tableSchema.table_schema, tableName)} IS ${sqlText(tableSchema.comment)}`
     : "";
   return [createTable, ...indexes, comment].filter(Boolean).join("\n\n");
 }
