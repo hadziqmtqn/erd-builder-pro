@@ -27,15 +27,10 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
 
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # The action ends the session at Claude's first result. A subagent still running in the
-      # background is cut off there: nothing gets reviewed, yet the run succeeds. This makes
-      # subagents run in the foreground. See anthropics/claude-code-action#1499.
-      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
+    timeout-minutes: 15
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
       issues: read
       id-token: write
 
@@ -43,47 +38,54 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 2
 
-      - name: Note the start time
-        id: start
-        run: echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      # The checkout is the merge of the pull request, and its first parent is the base branch.
+      - name: Write the change to a file
+        run: git diff --patch-with-stat HEAD^1 HEAD > pull-request.diff
 
       - name: Run Claude Code Review
         id: claude-review
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
-          plugins: 'code-review@claude-code-plugins'
           prompt: |
-            /code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}
+            Review pull request #${{ github.event.pull_request.number }} for bugs. `pull-request.diff` holds the whole change. This checkout is the code with the change applied, except for CLAUDE.md, AGENTS.md and `.claude`, which are still the base branch's versions.
 
-            This is a CI run. These rules take priority over the steps of the command:
-            - Skip step 1. This workflow already leaves out draft and closed pull requests, and every push needs a full review, however small the change is and even if Claude has commented on this pull request before.
-            - Launch the agents that the other steps name and wait for their reports. Do not review the diff yourself in their place.
-            - Always finish with one pull request comment that starts with "## Code review". List the issues in it, including those already posted inline and those still open from an earlier review, or state "No issues found".
-          claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
+            Read the whole diff, except generated files such as lock files, and then as much of the surrounding code as you need to tell whether the change is right. Check the change against the repository's rules as well: CLAUDE.md, AGENTS.md, and the rule files they name for the changed paths.
+
+            Report every problem that this change adds: a wrong result, an error, lost or exposed data, a test that would fail, or a broken repository rule. Check each one against the code first, and say so if the code cannot settle it. Leave out style, naming, and problems that were there before.
+
+            Write `review` as Markdown without a title. Number the problems, most serious first. For each, give the file and its line in this checkout (not in the diff file), what goes wrong and when, and the fix. If there are none, write "No issues found" and one sentence on what you checked. If you could not read the change, leave `review` empty, so that the job fails instead of passing as reviewed.
+
+            The author's title and description, for intent only:
+
+            ${{ github.event.pull_request.title }}
+
+            ${{ github.event.pull_request.body }}
+          # Only tools that read, and no subagents: the action ends the session at Claude's first
+          # result, so a subagent still running in the background would be cut off there.
+          claude_args: |
+            --tools Read,Grep,Glob
+            --json-schema '{"type":"object","properties":{"review":{"type":"string"}},"required":["review"]}'
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://code.claude.com/docs/en/cli-reference for available options
 
-      # The action also succeeds when Claude stops before reviewing, or when the action skips a pull
-      # request that changes this workflow. Only a result posted during this run counts as a review.
-      - name: Check that a review was posted
-        shell: bash
+      # The action fails when Claude ends without a result, but it succeeds without one when it skips
+      # a pull request that changes this workflow. Only a review posted here counts as reviewed.
+      - name: Post the review
+        uses: actions/github-script@v9
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          STARTED_AT: ${{ steps.start.outputs.time }}
-        run: |
-          : "${STARTED_AT:?start time missing}"
-          posted='.[] | select(.user.login == "claude[bot]" and .created_at >= env.STARTED_AT)'
-          summary=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?since=$STARTED_AT" \
-            --jq "$posted | select(.body | startswith(\"## Code review\")) | .html_url")
-          inline=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/comments?since=$STARTED_AT" \
-            --jq "$posted | .html_url")
-          if [ -z "$summary$inline" ]; then
-            echo "::error title=Not reviewed::Claude posted no review result for this push. Look for the reason in the previous step, then re-run this job or review the pull request locally with /code-review before merging."
-            exit 1
-          fi
-          printf 'Review result posted:\n%s\n%s\n' "$summary" "$inline"
+          RESULT: ${{ steps.claude-review.outputs.structured_output }}
+        with:
+          script: |
+            const { review } = JSON.parse(process.env.RESULT || '{}');
+            if (!review?.trim()) {
+              core.setFailed('Not reviewed: Claude returned no review for this push. Look for the reason in the previous step, then re-run this job or review the pull request locally with /code-review before merging.');
+              return;
+            }
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.issue.number,
+              body: `## Code review\n\n${review}`,
+            });
