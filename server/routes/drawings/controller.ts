@@ -1,6 +1,6 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { parseExpectedVersion } from "../../lib/versioned-write.js";
-import { supabase, s3Client, R2_BUCKET_NAME, isDesktopMode } from "../../lib/config.js";
+import { s3Client, R2_BUCKET_NAME, isDesktopMode } from "../../lib/config.js";
 import { handleError } from "../../lib/utils.js";
 import { resolveNewFileProjectId, resolveOwnedProjectId } from "../../lib/security.js";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
@@ -11,6 +11,7 @@ import { generateSignedUrl, getStorageClientForUser } from "../../lib/storage.js
 import { privateStorageKeysFromDrawingData, replacePrivateStorageUrlsInDrawingData } from "../../lib/storage-access.js";
 import { resolveStorage } from "../common/controller.js";
 import { fileAccessRole } from "../../lib/project-access.js";
+import { isShareOwner } from "../../lib/share-access.js";
 
 async function signDrawingAssets(drawing: any): Promise<any> {
   if (!drawing.data || !drawing.userId) return drawing;
@@ -164,14 +165,7 @@ export async function getPublic(req: ExpressRequest, res: ExpressResponse): Prom
       res.status(403).json({ error: "This document is private" }); return;
     }
 
-    let isOwner = false;
-    const sessionToken = req.cookies.token;
-    if (sessionToken) {
-      const { data: { user } } = await supabase.auth.getUser(sessionToken);
-      if (user && user.id === drawing.userId) isOwner = true;
-    }
-
-    if (!isOwner) {
+    if (!(await isShareOwner(req, drawing))) {
       if (drawing.expiryDate && new Date(drawing.expiryDate) < new Date()) {
         res.status(403).json({ error: "This share link has expired" }); return;
       }

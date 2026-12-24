@@ -1,11 +1,11 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { parseExpectedVersion } from "../../lib/versioned-write.js";
-import { supabase } from "../../lib/config.js";
 import { handleError } from "../../lib/utils.js";
 import { resolveNewFileProjectId, resolveOwnedProjectId } from "../../lib/security.js";
 import { prisma } from "../../lib/prisma.js";
 import * as fcService from "./service.js";
 import { fileAccessRole } from "../../lib/project-access.js";
+import { isShareOwner } from "../../lib/share-access.js";
 
 export async function list(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
@@ -122,14 +122,7 @@ export async function getPublic(req: ExpressRequest, res: ExpressResponse): Prom
       res.status(403).json({ error: "This document is private" }); return;
     }
 
-    let isOwner = false;
-    const sessionToken = req.cookies.token;
-    if (sessionToken) {
-      const { data: { user } } = await supabase.auth.getUser(sessionToken);
-      if (user && user.id === flowchart.userId) isOwner = true;
-    }
-
-    if (!isOwner) {
+    if (!(await isShareOwner(req, flowchart))) {
       if (flowchart.expiryDate && new Date(flowchart.expiryDate) < new Date()) {
         res.status(403).json({ error: "This share link has expired" }); return;
       }

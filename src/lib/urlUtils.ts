@@ -4,7 +4,7 @@
  */
 
 /** Share route info extracted from URL path */
-interface SharePathInfo {
+export interface SharePathInfo {
   type: string;
   uid: string;
 }
@@ -13,9 +13,7 @@ interface SharePathInfo {
  * Check if the current URL matches a share/view route pattern.
  * Returns null for regular routes, or { type, uid } for share routes.
  */
-export function getSharePathInfo(): SharePathInfo | null {
-  if (typeof window === 'undefined') return null;
-  const path = window.location.pathname;
+export function getSharePathInfo(path = typeof window === 'undefined' ? '' : window.location.pathname): SharePathInfo | null {
   const match = path.match(/^\/(view|share)\/(diagram|note|drawing|flowchart|erd|notes|drawings)\/([^/]+)/);
   if (match) {
     const typeMap: Record<string, string> = {

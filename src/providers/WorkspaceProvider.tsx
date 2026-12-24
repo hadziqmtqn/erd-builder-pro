@@ -32,6 +32,7 @@ import { useRealtimeSync } from '../hooks/useRealtimeSync';
 import { openFileEventsPath, useFileChanges } from '../hooks/useFileChanges';
 import { documentVersionKey, getCachedDiagramVersion } from '../lib/diagramVersioning';
 import { useERDSession } from '../hooks/useERDSession';
+import { usePublicErdCanvas } from '../hooks/usePublicErdCanvas';
 import { useSQLGenerator } from '../hooks/useSQLGenerator';
 import { useUpdateCheck } from '../hooks/useUpdateCheck';
 import { useVersionCheck } from '../hooks/useVersionCheck';
@@ -64,6 +65,8 @@ import { Entity, DraftType, AppView } from '../types';
 // View derivation from URL (replaces useState + effect)
 // ──────────────────────────────────────────────────────
 function deriveViewFromPath(pathname: string): AppView {
+  const share = getSharePathInfo(pathname);
+  if (share) return share.type as AppView;
   if (pathname === '/trash') return 'trash';
   if (pathname === '/ai-settings') return 'ai-settings';
   if (pathname === '/backups') return 'backups';
@@ -95,10 +98,6 @@ interface WorkspaceProviderProps {
   children: React.ReactNode;
   isPublicView: boolean;
   publicData: any;
-  isPublicLoading: boolean;
-  forbiddenDoc: any;
-  fetchPublicDocument: any;
-  setIsPublicView: (v: boolean) => void;
   handleLogout: () => Promise<void>;
 }
 
@@ -106,10 +105,6 @@ export function WorkspaceProvider({
   children,
   isPublicView: _isPublicView,
   publicData: _publicData,
-  isPublicLoading: _isPublicLoading,
-  forbiddenDoc: _forbiddenDoc,
-  fetchPublicDocument: _fetchPublicDocument,
-  setIsPublicView: _setIsPublicView,
   handleLogout: _handleLogout,
 }: WorkspaceProviderProps) {
   const fileSession = useFileSession();
@@ -242,8 +237,6 @@ export function WorkspaceProvider({
   // Use props instead of local hook
   const isPublicView = _isPublicView;
   const publicData = _publicData;
-  const fetchPublicDocument = _fetchPublicDocument;
-  const setIsPublicView = _setIsPublicView;
 
   const {
     diagrams, setDiagrams, activeDiagramId, setActiveDiagramId,
@@ -296,6 +289,8 @@ export function WorkspaceProvider({
     onNodeDragStop, onMoveEnd,
     extractColumnIdFromHandle, getRelationKey, dedupeEdgesByRelation,
   } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions, view === 'erd');
+
+  usePublicErdCanvas(isPublicView && view === 'erd' ? publicData : null, setNodes, setEdges, viewportRef);
 
   // Effective ID for realtime sync
   const effectiveDiagramId = isPublicView ? publicData?.id : activeDiagramId;
@@ -669,14 +664,8 @@ export function WorkspaceProvider({
   const showOutdatedBadge = (hasUpdate || isWebOutdated) && Boolean(mergedLatestVersion);
 
   // ── Side Effects ──
-  // PWA install toast + public doc detection
+  // PWA install toast
   useEffect(() => {
-    const shareInfo = getSharePathInfo();
-    if (shareInfo) {
-      setIsPublicView(true);
-      const savedToken = sessionStorage.getItem(`share_token_${shareInfo.uid}`);
-      fetchPublicDocument(shareInfo.type, shareInfo.uid, setNodes, setEdges, savedToken || undefined);
-    }
     // Not on the first visit, and in a corner so it does not cover the file tabs or the dashboard (ERD-007.6).
     if (isInstallable && shouldOfferInstall(localStorage, sessionStorage)) {
       toast('Install ERD Builder Pro', {
@@ -1135,7 +1124,6 @@ export function WorkspaceProvider({
     sidebarView,
 
     isPublicView,
-    setIsPublicView,
     publicData,
 
     diagrams, notes, drawings, flowcharts, projects, trashData, setNodes, setEdges,
@@ -1243,7 +1231,7 @@ export function WorkspaceProvider({
     stableHandlers,
     isReadOnlyFile, getFileAccessRole,
     user, isGuest, _handleLogout, view, sidebarView,
-    isPublicView, setIsPublicView, publicData,
+    isPublicView, publicData,
     diagrams, notes, drawings, flowcharts, projects, trashData, setNodes, setEdges,
     activeDiagramId, setActiveDiagramId, activeNoteUid, setActiveNoteUid,
     activeDrawingId, setActiveDrawingId, activeFlowchartId, setActiveFlowchartId,

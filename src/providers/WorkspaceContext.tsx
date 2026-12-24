@@ -29,7 +29,6 @@ export interface WorkspaceContextValue {
   isReadOnlyFile: (file: any) => boolean;
   /** The signed-in user's Project-level role on a file, or null when it is not known yet (COL-004). */
   getFileAccessRole: (file: any) => FileAccessRole | null;
-  setIsPublicView: (v: boolean) => void;
   publicData: any;
 
   // Data
