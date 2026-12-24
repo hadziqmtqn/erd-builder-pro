@@ -165,15 +165,16 @@ export function parseSqlDdl(sql: string): ParsedSchema {
 
 export function toColumn(col: ParsedColumn, isPk: boolean, sortOrder: number): Column {
   const isNullable = !isPk && col.is_nullable;
-  // SERIAL is short for a sequence default, and the export writes SERIAL for a primary key.
-  const isSerial = isPk && /^nextval\s*\(/i.test(col.default_value ?? '');
+  // The ERD has no sequences, so the export could not create the one a serial column takes its default from. It has no
+  // arrays either: the column gets the type of one item, which the default of a whole array does not fit.
+  const isUnusable = col.is_array || /^nextval\s*\(/i.test(col.default_value ?? '');
   return {
     id: crypto.randomUUID(),
     name: col.name,
     type: normalizeType(col.type),
     is_pk: isPk,
     is_nullable: isNullable,
-    default_value: isSerial ? null : normalizeColumnDefault(col.default_value, isNullable),
+    default_value: isUnusable ? null : normalizeColumnDefault(col.default_value, isNullable),
     is_unique: col.is_unique,
     enum_values: col.enum_values || '',
     comment: col.comment || '',
