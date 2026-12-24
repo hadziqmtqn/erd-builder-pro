@@ -118,6 +118,11 @@ function parseOperand(stream: SqlTokenStream): void {
   if (stream.peek()?.raw.startsWith('[')) stream.next();
 }
 
+/** Writes the MySQL string "it's" as 'it''s'. Its backslash escapes mean the same there and stay as written. */
+function inSingleQuotes(raw: string): string {
+  return `'${raw.slice(1, -1).replace(/\\.|""|'/gs, part => ({ '""': '"', "'": "''" })[part] ?? part)}'`;
+}
+
 /** Reads the value after DEFAULT as written: a literal or a call, with its casts and operators. */
 export function parseDefault(stream: SqlTokenStream): string | null {
   const start = stream.position;
@@ -139,7 +144,7 @@ export function parseDefault(stream: SqlTokenStream): string | null {
 
   const tokens = withoutOwnTypeCasts(stream.since(start));
   // MySQL also accepts "text" as a string. A column name is not allowed here in any dialect.
-  if (tokens.length === 1 && tokens[0].type === 'QUOTED') return `'${tokens[0].value.replace(/'/g, "''")}'`;
+  if (tokens.length === 1 && tokens[0].type === 'QUOTED') return inSingleQuotes(tokens[0].raw);
   const literal = wrappedLiteral(tokens);
   if (literal) return literal;
   return tokensToText(tokens).replace(LITERAL_CAST, '$1').replace(/^null$/i, 'NULL')
