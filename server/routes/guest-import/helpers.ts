@@ -56,6 +56,16 @@ export function safeDate(val: string | null | undefined, fallback: Date = now())
   return Number.isNaN(d.getTime()) ? fallback : d;
 }
 
+/** Column ids of a constraint or index: a JSON string in the database, an array in the app and in exported files. */
+export function readColumnIds(value: unknown): string[] {
+  try {
+    const ids = typeof value === "string" ? JSON.parse(value) : value;
+    return Array.isArray(ids) ? ids.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Write an NDJSON progress line to the streaming response. */
 export function sendProgress(res: ExpressResponse, data: Record<string, unknown>): void {
   try {
