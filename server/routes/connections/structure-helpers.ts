@@ -449,7 +449,10 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
   }
 
   if (!isNewColumn && type === "postgresql") {
-    statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} DROP DEFAULT`);
+    // A default that is not in the request stays as it is. PostgreSQL refuses DROP DEFAULT for an identity column, which has no default.
+    if (patch.column.column_default !== undefined && existingColumn.column_default !== null) {
+      statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} DROP DEFAULT`);
+    }
     statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} TYPE ${nextType} USING ${nextColumnSql}::${nextType}`);
     statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} ${patch.column.is_nullable ? "DROP" : "SET"} NOT NULL`);
     const defaultClause = defaultSql(type, patch.column.column_default, nextType, sqlText).trim();
@@ -562,7 +565,7 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
     const name = quoteIdentifier(type, column.name);
     const typeName = ddlColumnType(column);
     const nullable = column.is_nullable ? "" : " NOT NULL";
-    const defaultValue = defaultSql(type, column.column_default, typeName, sqlText);
+    const defaultValue = column.default_sql ? ` DEFAULT ${column.default_sql}` : defaultSql(type, column.column_default, typeName, sqlText);
     return `  ${name} ${typeName}${nullable}${defaultValue}${commentSql(type, column.comment, sqlText)}`;
   });
   const pkColumns = (tableSchema.columns || []).filter((column: any) => column.is_pk).map((column: any) => quoteIdentifier(type, column.name));

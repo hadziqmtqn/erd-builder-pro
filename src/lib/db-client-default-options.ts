@@ -9,8 +9,10 @@ export function isTextColumnType(type: string) {
   );
 }
 
+/** The text of a default to edit. PostgreSQL returns it as SQL with a cast: `'member'::text`, `NULL::character varying`. */
 export function editableTextColumnDefault(value: string) {
-  const match = value.trim().match(/^'((?:''|[^'])*)'(?:\s*::\s*(?:text|character(?: varying)?|varchar(?:\(\d+\))?))?$/i);
+  if (/^NULL::(?:character varying|bpchar)$/i.test(value)) return 'NULL';
+  const match = value.trim().match(/^'((?:''|[^'])*)'(?:\s*::\s*(?:text|bpchar|character(?: varying)?|varchar(?:\(\d+\))?))?$/i);
   return match ? match[1].replace(/''/g, "'") : value;
 }
 
@@ -21,10 +23,11 @@ export function serializeColumnDefault(type: string, value: string) {
 
 type SavedColumn = { type?: string; full_type?: string | null; column_default?: string | null; default_sql?: string | null };
 
-const baseType = (type: string) => type.replace(/\(.*/, '').trim().toLowerCase();
+// PostgreSQL writes the precision inside the name: `timestamp(3) with time zone`.
+const baseType = (type: string) => type.replace(/\(.*\)/, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
- * The default to save for a column. `undefined` keeps the one it has, which the server writes back from `default_sql`.
+ * The default to save for a column. `undefined` keeps the one it has, which the server knows from `default_sql`.
  * That SQL belongs to the type it was read from, so it is only kept for the same type or from one text type to another.
  */
 export function columnDefaultPatch(column: SavedColumn | null, type: string, value: string) {

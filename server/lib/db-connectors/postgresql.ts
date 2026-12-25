@@ -89,6 +89,7 @@ export const postgresqlConnector: DbConnector = {
                 'full_type', pg_catalog.format_type(a.atttypid, a.atttypmod),
                 'collation', c.collation_name,
                 'column_default', c.column_default,
+                'default_sql', c.column_default,
                 'extra', CASE
                   WHEN c.is_identity = 'YES' THEN 'identity'
                   WHEN c.is_generated = 'ALWAYS' THEN 'generated'
