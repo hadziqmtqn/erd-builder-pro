@@ -1,3 +1,4 @@
+import { replaceMysqlForeignKey } from "./mysql-foreign-key.js";
 import { quoteIdentifier, tableSqlFor } from "./record-helpers.js";
 import { sqlTextWriter, type SqlTextWriter } from "./sql-literals.js";
 import {
@@ -453,7 +454,8 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
   }
 
   const oldFk = (tableSchema.foreign_keys || []).find((fk: any) => fk.column === currentColumn);
-  if (!isNewColumn && oldFk?.constraint_name) {
+  const replacesMysqlFk = type === "mysql" && !isNewColumn && Boolean(oldFk?.constraint_name) && Boolean(patch.foreignKey?.enabled);
+  if (!isNewColumn && oldFk?.constraint_name && !replacesMysqlFk) {
     statements.push(type === "postgresql"
       ? `ALTER TABLE ${workingTableSql} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(type, oldFk.constraint_name)}`
       : `ALTER TABLE ${workingTableSql} DROP FOREIGN KEY ${quoteIdentifier(type, oldFk.constraint_name)}`);
@@ -471,7 +473,13 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     assertIdentifier(name, "foreign key constraint name");
     const onDelete = fkAction(patch.foreignKey.on_delete);
     const onUpdate = fkAction(patch.foreignKey.on_update);
-    statements.push(`ALTER TABLE ${workingTableSql} ADD CONSTRAINT ${quoteIdentifier(type, name)} FOREIGN KEY (${nextColumnSql}) REFERENCES ${refTableSchema ? tableSqlFor(type, refTableSchema) : quoteIdentifier(type, refTable)} (${quoteIdentifier(type, refColumn)}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`);
+    const foreignKeySql = `FOREIGN KEY (${nextColumnSql}) REFERENCES ${refTableSchema ? tableSqlFor(type, refTableSchema) : quoteIdentifier(type, refTable)} (${quoteIdentifier(type, refColumn)}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`;
+    if (replacesMysqlFk) {
+      const nextFk = { constraint_name: name, ref_table: refTable, ref_column: refColumn, on_delete: onDelete, on_update: onUpdate };
+      statements.push(...replaceMysqlForeignKey(workingTableSql, oldFk, nextFk, foreignKeySql, tableSchema, schema));
+    } else {
+      statements.push(`ALTER TABLE ${workingTableSql} ADD CONSTRAINT ${quoteIdentifier(type, name)} ${foreignKeySql}`);
+    }
   }
 
   return statements;
