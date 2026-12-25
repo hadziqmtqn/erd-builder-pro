@@ -19,6 +19,12 @@ export function serializeColumnDefault(type: string, value: string) {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
+/** The default to save for a column. `undefined` keeps the one it has, which the server writes back from `default_sql`. */
+export function columnDefaultPatch(column: { column_default?: string | null; default_sql?: string | null } | null, type: string, value: string) {
+  const isUnchanged = value === editableTextColumnDefault(column?.column_default ?? '');
+  return column?.default_sql && isUnchanged ? undefined : serializeColumnDefault(type, value);
+}
+
 export function columnDefaultOptions(type: string, nullable: boolean, current = ''): ColumnDefaultOption[] {
   const baseType = type.toLowerCase()
     .replace(/\(.*/, '')

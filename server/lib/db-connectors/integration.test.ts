@@ -6,6 +6,7 @@ import { mysqlConnector } from "./mysql.js";
 import type { ConnectionInfo, TableSchema } from "./types.js";
 import { buildRecordDelete, buildRecordInsert, buildRecordUpdate, buildRecordWhere, validateDefaultColumns, validateRecordValues } from "../../routes/connections/record-helpers.js";
 import { buildConstraintStatements, buildIndexStatements, buildStructureStatements } from "../../routes/connections/structure-helpers.js";
+import { columnDefaultPatch, editableTextColumnDefault } from "../../../src/lib/db-client-default-options.js";
 
 const enabled = process.env.DB_CLIENT_INTEGRATION === "1";
 const suite = enabled ? describe : describe.skip;
@@ -283,6 +284,96 @@ suite("DB Client real database integration", () => {
       await mysqlClient.query("SET SESSION sql_mode = ?", [initialMode]);
       await mysqlClient.query("DROP TABLE IF EXISTS integration_texts");
     }
+  });
+
+  describe("defaults of MySQL columns", () => {
+    const read = async () => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_defaults");
+    const columnOf = (current: TableSchema) => current.columns.find(column => column.name === "a")!;
+    // Saves the column with the values the panel fills in for it, like `useStructureEditor` does.
+    const save = async (change: { type?: string; shownDefault?: string; comment?: string }) => {
+      const current = await read();
+      const column = columnOf(current);
+      const type = change.type ?? column.full_type!;
+      const shown = change.shownDefault ?? editableTextColumnDefault(column.column_default ?? "");
+      const [[{ sqlMode }]] = await mysqlClient.query("SELECT @@SESSION.sql_mode AS sqlMode") as any;
+      const statements = buildStructureStatements("mysql", current, { columnName: "a", column: {
+        name: "a", type, is_nullable: column.is_nullable, column_default: columnDefaultPatch(column, type, shown), extra: column.extra, comment: change.comment ?? column.comment,
+      } }, [current], sqlMode);
+      for (const sql of statements) await mysqlClient.execute(sql);
+    };
+    const create = async (definition: string) => {
+      await mysqlClient.query("DROP TABLE IF EXISTS integration_defaults");
+      await mysqlClient.query(`CREATE TABLE integration_defaults (id INT PRIMARY KEY, a ${definition})`);
+    };
+    const definition = async () => String(((await mysqlClient.query("SHOW CREATE TABLE integration_defaults"))[0] as any[])[0]["Create Table"]).match(/`a` [^\n]*/)![0];
+    const inserted = async () => {
+      await mysqlClient.query("INSERT INTO integration_defaults (id) VALUES (1)");
+      return ((await mysqlClient.query("SELECT a FROM integration_defaults"))[0] as any[])[0].a;
+    };
+
+    afterAll(async () => { await mysqlClient.query("DROP TABLE IF EXISTS integration_defaults"); });
+
+    it.each([
+      "TEXT NOT NULL DEFAULT ('member')", "TEXT DEFAULT ('')", "TEXT DEFAULT ('é€😀')", "TEXT DEFAULT ('two\nlines')", "TEXT DEFAULT (NULL)", "TEXT DEFAULT (5)", "TEXT DEFAULT (_latin1'abc')",
+      "TEXT DEFAULT (CONCAT('a', UPPER('b')))", "VARCHAR(80) DEFAULT (UUID())", "VARCHAR(80) DEFAULT 'uuid()'", "VARCHAR(80) DEFAULT ('member')", "ENUM('a','b') DEFAULT ('b')",
+      "JSON DEFAULT (JSON_ARRAY())", "JSON DEFAULT ('{\"a\": 1}')", "BLOB DEFAULT ('x')", "INT DEFAULT (1 + 2)", "DATE DEFAULT (CURRENT_DATE)", "DATETIME DEFAULT (NOW() + INTERVAL 1 DAY)",
+      "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP", "TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)", "DATETIME DEFAULT (NOW())",
+      "VARCHAR(80) NOT NULL DEFAULT ''", "VARCHAR(80) DEFAULT 'NULL'", "VARCHAR(80) DEFAULT 'é€'", "VARCHAR(80)", "INT NOT NULL DEFAULT 5", "DECIMAL(5,2) DEFAULT -1.5", "BIT(3) DEFAULT b'101'",
+      "BINARY(3) DEFAULT 'ab'", "VARBINARY(8) DEFAULT ''", "ENUM('a','b') NOT NULL DEFAULT 'a'", "DATE DEFAULT '2026-12-25'",
+    ])("stays the same when only the comment changes: %s", async column => {
+      await create(column);
+      const before = await definition();
+      await save({ comment: "saved" });
+      expect(await definition()).toBe(before.replace(/,?$/, " COMMENT 'saved',"));
+      await save({ comment: "" });
+      expect(await definition()).toBe(before);
+    });
+
+    it.each(["default", "NO_BACKSLASH_ESCAPES"])("shows the text of a TEXT column and keeps it (sql_mode %s)", async mode => {
+      const [[{ initialMode }]] = await mysqlClient.query("SELECT @@SESSION.sql_mode AS initialMode") as any;
+      const isDefault = mode === "default";
+      await mysqlClient.query("SET SESSION sql_mode = ?", [isDefault ? initialMode : `${initialMode},${mode}`]);
+      const quoted = (text: string) => isDefault ? mysqlClient.escape(text) : `'${text.replace(/'/g, "''")}'`;
+      try {
+        // With NO_BACKSLASH_ESCAPES, MySQL refuses every expression that holds a quote.
+        for (const text of ["member", "C:\\new", "C:\\", 'say "hi"', "ctrl\x1az", "é€😀", "uuid()", ...(isDefault ? ["it's", "\\'", "_utf8mb4'a'"] : [])]) {
+          await create(`TEXT DEFAULT (${quoted(text)})`);
+          expect(columnOf(await read()).column_default).toBe(text);
+          const before = await definition();
+          await save({ comment: "saved" });
+          expect(await definition(), text).toBe(before.replace(/,?$/, " COMMENT 'saved',"));
+        }
+      } finally {
+        await mysqlClient.query("SET SESSION sql_mode = ?", [initialMode]);
+      }
+    });
+
+    it("changes to what the user enters, also together with the type", async () => {
+      await create("TEXT NOT NULL DEFAULT ('member')");
+      await save({ shownDefault: "it's C:\\new" });
+      expect(columnOf(await read()).column_default).toBe("it's C:\\new");
+      await save({ type: "varchar(40)" });
+      expect(await inserted()).toBe("it's C:\\new");
+
+      await create("VARCHAR(20) NOT NULL DEFAULT 'member'");
+      await save({ type: "text" });
+      expect(await inserted()).toBe("member");
+
+      await create("VARCHAR(36) DEFAULT (UUID())");
+      await save({ type: "varchar(64)" });
+      expect(await inserted()).toMatch(/^[0-9a-f]{8}-/);
+      await save({ shownDefault: "" });
+      expect(columnOf(await read()).column_default).toBeNull();
+    });
+
+    it("does not make a column with an expression a generated one", async () => {
+      await create("TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, b TEXT DEFAULT ('member'), c INT GENERATED ALWAYS AS (id + 1) VIRTUAL, d INT GENERATED ALWAYS AS (id + 1) STORED");
+      const { columns } = await read();
+      expect(Object.fromEntries(columns.map(column => [column.name, Boolean(column.is_generated)]))).toEqual({ id: false, a: false, b: false, c: true, d: true });
+      const byName = new Map<string, any>(columns.map(column => [column.name, column]));
+      expect(validateRecordValues("mysql", { a: "2026-12-25 10:00:00", b: "admin" }, byName)).toEqual({ a: "2026-12-25 10:00:00", b: "admin" });
+      expect(() => validateRecordValues("mysql", { c: 1 }, byName)).toThrow("Generated column");
+    });
   });
 
   // With NO_BACKSLASH_ESCAPES, MySQL reads its own stored checks wrong: it refuses one that holds a quote and enforces

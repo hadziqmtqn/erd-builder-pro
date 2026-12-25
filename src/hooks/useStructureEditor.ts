@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { editableTextColumnDefault, serializeColumnDefault } from '@/lib/db-client-default-options';
+import { columnDefaultPatch, editableTextColumnDefault, serializeColumnDefault } from '@/lib/db-client-default-options';
 import { columnTypeOption, columnTypeWithModifiers } from '../../shared/db-column-types';
 
 export type StructureTarget =
@@ -234,7 +234,7 @@ export function useStructureEditor(
           name: draft.columnName,
           type: columnTypeWithModifiers(dbType, draft.columnType, draft.characterLength, draft.numericPrecision, draft.numericScale),
           is_nullable: draft.isNullable,
-          column_default: serializeColumnDefault(draft.columnType, draft.columnDefault),
+          column_default: columnDefaultPatch(selectedColumn, draft.columnType, draft.columnDefault),
           extra: draft.columnExtra,
           comment: draft.columnComment,
           enum_values: draft.enumValues,
@@ -267,7 +267,7 @@ export function useStructureEditor(
     } finally {
       setIsSaving(false);
     }
-  }, [dbType, draft, isDirty, target, updateStructure]);
+  }, [dbType, draft, isDirty, selectedColumn, target, updateStructure]);
 
   const addTable = useCallback(() => setTarget({ kind: 'addTable' }), []);
   return {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   columnDefaultOptions,
+  columnDefaultPatch,
   CUSTOM_COLUMN_DEFAULT,
   editableTextColumnDefault,
   NO_COLUMN_DEFAULT,
@@ -21,5 +22,16 @@ describe('columnDefaultOptions', () => {
     ]);
     expect(editableTextColumnDefault("'member'::text")).toBe('member');
     expect(serializeColumnDefault('TEXT', "O'Reilly")).toBe("'O''Reilly'");
+  });
+
+  it('sends a default only when it changed or the server cannot keep it by itself', () => {
+    const text = { column_default: 'member', default_sql: "(_utf8mb4'member')" };
+    expect(columnDefaultPatch(text, 'text', 'member')).toBeUndefined();
+    expect(columnDefaultPatch(text, 'text', 'admin')).toBe("'admin'");
+    expect(columnDefaultPatch(text, 'text', '')).toBe('');
+    expect(columnDefaultPatch({ column_default: '', default_sql: "''" }, 'varchar(20)', '')).toBeUndefined();
+    expect(columnDefaultPatch({ column_default: "'member'::text" }, 'text', 'member')).toBe("'member'");
+    expect(columnDefaultPatch({ column_default: 'CURRENT_TIMESTAMP' }, 'timestamp', 'CURRENT_TIMESTAMP')).toBe('CURRENT_TIMESTAMP');
+    expect(columnDefaultPatch(null, 'text', '')).toBe('');
   });
 });
