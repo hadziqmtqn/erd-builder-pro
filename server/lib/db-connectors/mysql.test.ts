@@ -41,5 +41,6 @@ describe("check constraints from MySQL", () => {
     expect(await readCheck(raw`(${"`s`"} <> _utf8mb4\'C:\\\\new\')`, mode)).toBe(raw`(${"`s`"} <> _utf8mb4'C:\new')`);
     expect(await readCheck(raw`(${"`s`"} in (_utf8mb4\'it\\\'s\',_utf8mb4\'two\\nlines\'))`, mode)).toBe("(`s` in (_utf8mb4'it''s',_utf8mb4'two\nlines'))");
     expect(await readCheck(raw`(${"`it"}\'${"s`"} <> _utf8mb4\'a\')`, mode)).toBe("(`it's` <> _utf8mb4'a')");
+    expect(await readCheck(raw`(${"`s`"} <> _utf8mb4\'a\\Zb\')`, mode)).toBe("(`s` <> _utf8mb4'a\x1ab')");
   });
 });
