@@ -218,7 +218,7 @@ suite("DB Client real database integration", () => {
     const read = async () => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_checks");
     const stored = async () => (await mysqlClient.query("SELECT CHECK_CLAUSE AS clause FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()") as any)[0];
     try {
-      for (const text of ["a", "C:\\new", "C:\\", "two\nlines", "é€😀", 'say "hi"', ...(isDefault ? ["it's"] : [])]) {
+      for (const text of ["a", "C:\\new", "C:\\", "two\nlines", "ctrl\x1az", "é€😀", 'say "hi"', ...(isDefault ? ["it's"] : [])]) {
         await mysqlClient.query("DROP TABLE IF EXISTS integration_checks");
         await mysqlClient.query(`CREATE TABLE integration_checks (label VARCHAR(60), CONSTRAINT chk_0 CHECK (label <> ${isDefault ? mysqlClient.escape(text) : `'${text}'`}))`);
         const before = await stored();

@@ -1,7 +1,7 @@
 const NAME_OR_TEXT = /`(?:``|[^`])*`|'(?:\\.|[^'\\])*'/gs;
 
 const removeEscapes = (text: string) =>
-  text.replace(/\\(.)/gs, (_escape, char: string) => ({ n: "\n", r: "\r", 0: "\0" } as Record<string, string>)[char] ?? char);
+  text.replace(/\\(.)/gs, (_escape, char: string) => ({ n: "\n", r: "\r", 0: "\0", Z: "\x1a" } as Record<string, string>)[char] ?? char);
 
 /** Undoes UTF-8 that was read one byte per character (`Ã©` for `é`). Any other text stays as it is. */
 function decodeUtf8Bytes(text: string) {
