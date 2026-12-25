@@ -1,5 +1,6 @@
 import mysql from "mysql2/promise";
 import type { ConnectionInfo, ConnectorClient, TableSchema, DbConnector } from "./types.js";
+import { mysqlExpressionSql } from "./mysql-expression.js";
 import { tlsOptions } from "./security.js";
 
 const pools = new Map<string, mysql.Pool>();
@@ -75,6 +76,7 @@ export const mysqlConnector: DbConnector = {
         t.TABLE_NAME AS table_name,
         t.TABLE_SCHEMA AS table_schema,
         t.TABLE_COMMENT AS table_comment,
+        @@SESSION.sql_mode AS sql_mode,
         (
           SELECT JSON_ARRAYAGG(
             JSON_OBJECT(
@@ -164,7 +166,7 @@ export const mysqlConnector: DbConnector = {
       columns: row.columns || [],
       foreign_keys: row.foreign_keys || [],
       indexes: row.indexes || [],
-      checks: row.checks || [],
+      checks: (row.checks || []).map((check: any) => ({ ...check, expression: mysqlExpressionSql(check.expression, row.sql_mode) })),
     }));
   },
 };

@@ -5,7 +5,7 @@ import { postgresqlConnector } from "./postgresql.js";
 import { mysqlConnector } from "./mysql.js";
 import type { ConnectionInfo, TableSchema } from "./types.js";
 import { buildRecordDelete, buildRecordInsert, buildRecordUpdate, buildRecordWhere, validateDefaultColumns, validateRecordValues } from "../../routes/connections/record-helpers.js";
-import { buildStructureStatements } from "../../routes/connections/structure-helpers.js";
+import { buildConstraintStatements, buildIndexStatements, buildStructureStatements } from "../../routes/connections/structure-helpers.js";
 
 const enabled = process.env.DB_CLIENT_INTEGRATION === "1";
 const suite = enabled ? describe : describe.skip;
@@ -206,6 +206,56 @@ suite("DB Client real database integration", () => {
     } finally {
       await mysqlClient.query("SET SESSION sql_mode = ?", [initialMode]);
       await mysqlClient.query("DROP TABLE IF EXISTS integration_texts");
+    }
+  });
+
+  // With NO_BACKSLASH_ESCAPES, MySQL reads its own stored checks wrong: it refuses one that holds a quote and enforces
+  // another text for one that holds a backslash. There the test only asks that the stored check does not change.
+  it.each(["default", "NO_BACKSLASH_ESCAPES"])("saves a check again without changing it on MySQL (sql_mode %s)", async mode => {
+    const [[{ initialMode }]] = await mysqlClient.query("SELECT @@SESSION.sql_mode AS initialMode") as any;
+    const isDefault = mode === "default";
+    await mysqlClient.query("SET SESSION sql_mode = ?", [isDefault ? initialMode : `${initialMode},${mode}`]);
+    const read = async () => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_checks");
+    const stored = async () => (await mysqlClient.query("SELECT CHECK_CLAUSE AS clause FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()") as any)[0];
+    try {
+      for (const text of ["a", "C:\\new", "C:\\", "two\nlines", "é€😀", 'say "hi"', ...(isDefault ? ["it's"] : [])]) {
+        await mysqlClient.query("DROP TABLE IF EXISTS integration_checks");
+        await mysqlClient.query(`CREATE TABLE integration_checks (label VARCHAR(60), CONSTRAINT chk_0 CHECK (label <> ${isDefault ? mysqlClient.escape(text) : `'${text}'`}))`);
+        const before = await stored();
+        for (const [from, to] of [["chk_0", "chk_1"], ["chk_1", "chk_1"], ["chk_1", "chk_2"]]) {
+          const current = await read();
+          for (const sql of buildConstraintStatements("mysql", current, { checkName: from, check: { name: to, expression: current.checks![0].expression } })) await mysqlClient.execute(sql);
+        }
+        expect((await read()).checks).toMatchObject([{ name: "chk_2" }]);
+        expect(await stored(), text).toEqual(before);
+        if (isDefault) await expect(mysqlClient.query("INSERT INTO integration_checks VALUES (?)", [text])).rejects.toMatchObject({ code: "ER_CHECK_CONSTRAINT_VIOLATED" });
+      }
+    } finally {
+      await mysqlClient.query("SET SESSION sql_mode = ?", [initialMode]);
+      await mysqlClient.query("DROP TABLE IF EXISTS integration_checks");
+    }
+  });
+
+  it("keeps the old check and the old index when MySQL refuses the new one", async () => {
+    await mysqlClient.query("DROP TABLE IF EXISTS integration_checks");
+    await mysqlClient.query("CREATE TABLE integration_checks (n INT, label VARCHAR(20), KEY label_idx (label), CONSTRAINT chk_n CHECK (n > 0))");
+    await mysqlClient.query("INSERT INTO integration_checks VALUES (1, 'a'), (2, 'a')");
+    const read = async () => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_checks");
+    const save = async (statements: string[]) => { for (const sql of statements) await mysqlClient.execute(sql); };
+    try {
+      const before = await read();
+      for (const [expression, error] of [["n > ", "ER_PARSE_ERROR"], ["missing > 0", "ER_BAD_FIELD_ERROR"], ["n > 1", "ER_CHECK_CONSTRAINT_VIOLATED"]]) {
+        await expect(save(buildConstraintStatements("mysql", before, { checkName: "chk_n", check: { name: "chk_n", expression } }))).rejects.toMatchObject({ code: error });
+        expect((await read()).checks).toEqual([{ name: "chk_n", expression: "(`n` > 0)" }]);
+      }
+      const unique = { name: "label_key", columns: ["label"], is_unique: true, algorithm: "btree" };
+      await expect(save(buildIndexStatements("mysql", before, { indexName: "label_idx", index: unique }))).rejects.toMatchObject({ code: "ER_DUP_ENTRY" });
+      expect((await read()).indexes).toEqual(before.indexes);
+
+      await save(buildIndexStatements("mysql", before, { indexName: "label_idx", index: { ...unique, columns: ["label", "n"] } }));
+      expect((await read()).indexes).toEqual([{ name: "label_key", algorithm: "BTREE", is_unique: true, is_primary: false, column_name: "label,n" }]);
+    } finally {
+      await mysqlClient.query("DROP TABLE IF EXISTS integration_checks");
     }
   });
 
