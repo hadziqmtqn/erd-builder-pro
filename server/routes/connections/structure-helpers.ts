@@ -296,7 +296,8 @@ function indexSignature(index: any) {
   });
 }
 
-function indexSql(type: string, tableNameSql: string, index: NonNullable<StructurePatch["index"]>, tableSchema: any, excludeName = "") {
+// MySQL commits every statement on its own, so there the old index is dropped by the statement that adds the new one.
+function indexSql(type: string, tableNameSql: string, index: NonNullable<StructurePatch["index"]>, tableSchema: any, replacedName = "") {
   const name = String(index.name || "");
   assertIdentifier(name, "index name");
   const columns = assertIndexColumns(index.columns, tableSchema);
@@ -304,13 +305,13 @@ function indexSql(type: string, tableNameSql: string, index: NonNullable<Structu
   if (!INDEX_ALGORITHMS.has(algorithm)) throw new Error("Invalid index algorithm");
   const nextSignature = indexSignature({ ...index, algorithm });
   const duplicate = (tableSchema.indexes || []).find((current: any) =>
-    !current.is_primary && current.name !== index.name && current.name !== excludeName && indexSignature(current) === nextSignature);
+    !current.is_primary && current.name !== index.name && current.name !== replacedName && indexSignature(current) === nextSignature);
   if (duplicate) throw new Error(`Duplicate index definition: ${duplicate.name}`);
   const unique = index.is_unique ? "UNIQUE " : "";
   const columnSql = columns.map(column => quoteIdentifier(type, column)).join(", ");
   return type === "postgresql"
     ? `CREATE ${unique}INDEX ${quoteIdentifier(type, name)} ON ${tableNameSql}${algorithm ? ` USING ${algorithm}` : ""} (${columnSql})`
-    : `CREATE ${unique}INDEX ${quoteIdentifier(type, name)}${algorithm ? ` USING ${algorithm.toUpperCase()}` : ""} ON ${tableNameSql} (${columnSql})`;
+    : `ALTER TABLE ${tableNameSql} ${replacedName ? `DROP INDEX ${quoteIdentifier(type, replacedName)}, ` : ""}ADD ${unique}INDEX ${quoteIdentifier(type, name)}${algorithm ? ` USING ${algorithm.toUpperCase()}` : ""} (${columnSql})`;
 }
 
 export function buildStructureStatements(type: string, tableSchema: any, patch: StructurePatch, schema: any[] = [], mysqlSqlMode = "") {
@@ -493,15 +494,14 @@ export function buildIndexStatements(type: string, tableSchema: any, patch: Stru
       : `DROP INDEX ${quoteIdentifier(type, indexName)} ON ${tableNameSql}`];
   }
   if (!patch.index) return [];
-  if (patch.indexName && patch.indexName !== "__new__") {
-    assertIdentifier(patch.indexName, "index name");
-    const current = (tableSchema.indexes || []).find((index: any) => index.name === patch.indexName);
+  const currentName = patch.indexName && patch.indexName !== "__new__" ? String(patch.indexName) : "";
+  if (currentName) {
+    assertIdentifier(currentName, "index name");
+    const current = (tableSchema.indexes || []).find((index: any) => index.name === currentName);
     if (!current || current.is_primary) throw new Error("Invalid index name");
-    statements.push(type === "postgresql"
-      ? `DROP INDEX ${tableSchema.table_schema ? `${quoteIdentifier(type, tableSchema.table_schema)}.` : ""}${quoteIdentifier(type, patch.indexName)}`
-      : `DROP INDEX ${quoteIdentifier(type, patch.indexName)} ON ${tableNameSql}`);
+    if (type === "postgresql") statements.push(`DROP INDEX ${tableSchema.table_schema ? `${quoteIdentifier(type, tableSchema.table_schema)}.` : ""}${quoteIdentifier(type, currentName)}`);
   }
-  statements.push(indexSql(type, tableNameSql, patch.index, tableSchema, patch.indexName));
+  statements.push(indexSql(type, tableNameSql, patch.index, tableSchema, currentName));
   return statements;
 }
 
@@ -528,13 +528,12 @@ export function buildConstraintStatements(type: string, tableSchema: any, patch:
     if (!(tableSchema.checks || []).some((check: any) => check.name === currentName)) throw new Error("Invalid check constraint name");
   }
   if ((tableSchema.checks || []).some((check: any) => check.name === name && check.name !== currentName)) throw new Error("Duplicate check constraint name");
-  const statements = currentName
-    ? [type === "postgresql"
-      ? `ALTER TABLE ${tableNameSql} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(type, currentName)}`
-      : `ALTER TABLE ${tableNameSql} DROP CHECK ${quoteIdentifier(type, currentName)}`]
-    : [];
-  statements.push(`ALTER TABLE ${tableNameSql} ADD CONSTRAINT ${quoteIdentifier(type, name)} CHECK (${expression})`);
-  return statements;
+  const addCheck = `ADD CONSTRAINT ${quoteIdentifier(type, name)} CHECK (${expression})`;
+  if (!currentName) return [`ALTER TABLE ${tableNameSql} ${addCheck}`];
+  // MySQL commits every statement on its own: a check dropped in an earlier one is lost when the new check is refused.
+  return type === "postgresql"
+    ? [`ALTER TABLE ${tableNameSql} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(type, currentName)}`, `ALTER TABLE ${tableNameSql} ${addCheck}`]
+    : [`ALTER TABLE ${tableNameSql} DROP CHECK ${quoteIdentifier(type, currentName)}, ${addCheck}`];
 }
 
 export function buildCreateTableSql(type: string, tableSchema: any) {
