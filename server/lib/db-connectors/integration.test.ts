@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import pg from "pg";
 import mysql from "mysql2/promise";
 import { postgresqlConnector } from "./postgresql.js";
@@ -166,6 +166,82 @@ suite("DB Client real database integration", () => {
       column: { name: "updated_at", type: "TIMESTAMP(3)", is_nullable: false, column_default: "CURRENT_TIMESTAMP" },
     }, schema);
     for (const statement of statements) await mysqlClient.query(statement);
+  });
+
+  describe("saving a MySQL column that has a foreign key", () => {
+    const tables = ["integration_fk_child", "integration_fk_renamed", "integration_fk_pair", "integration_fk_other", "integration_fk_parent", "integration_fk_empty", "integration_fk_plain"];
+    const dropTables = async () => { for (const name of tables) await mysqlClient.query(`DROP TABLE IF EXISTS ${name}`); };
+    const read = async (name = "integration_fk_child") => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), name);
+    /** Saves the column like the panel, which always sends the foreign key along. */
+    const save = async (change: Record<string, unknown>, { tableName = "integration_fk_child", nextTable = tableName, comment = "" } = {}) => {
+      const current = await read(tableName);
+      const { column: columnName, ...foreignKey } = current.foreign_keys!.find(key => key.column === "parent_id")!;
+      const patch = {
+        tableName: nextTable,
+        columnName,
+        column: { name: "parent_id", type: "int", is_nullable: false, comment },
+        foreignKey: { enabled: true, ...foreignKey, ...change },
+      };
+      const statements = buildStructureStatements("mysql", current, patch, await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo));
+      for (const sql of statements) await mysqlClient.execute(sql);
+    };
+
+    beforeEach(async () => {
+      await dropTables();
+      for (const sql of [
+        "CREATE TABLE integration_fk_parent (id INT PRIMARY KEY, team_id INT NOT NULL, KEY team_idx (team_id, id))",
+        "CREATE TABLE integration_fk_empty (id INT PRIMARY KEY)",
+        "CREATE TABLE integration_fk_plain (id INT)",
+        "CREATE TABLE integration_fk_child (id INT PRIMARY KEY, parent_id INT NOT NULL, CONSTRAINT child_fk FOREIGN KEY (parent_id) REFERENCES integration_fk_parent (id))",
+        "INSERT INTO integration_fk_parent VALUES (1, 7)",
+        "INSERT INTO integration_fk_child VALUES (1, 1)",
+      ]) await mysqlClient.query(sql);
+    });
+    afterAll(dropTables);
+
+    it.each(["child_fk", "CHILD_FK", "child_new_fk"])("keeps the old one when MySQL refuses the new one, named %s", async constraint_name => {
+      const before = await read();
+      for (const [change, code] of [
+        [{ ref_table: "integration_fk_empty" }, "ER_NO_REFERENCED_ROW_2"],
+        [{ ref_table: "integration_fk_plain" }, "ER_FK_NO_INDEX_PARENT"],
+        [{ on_delete: "SET NULL" }, "ER_FK_COLUMN_NOT_NULL"],
+      ] as const) {
+        await expect(save({ constraint_name, ...change })).rejects.toMatchObject({ code });
+        expect(await read()).toEqual(before);
+      }
+      await expect(mysqlClient.query("INSERT INTO integration_fk_child VALUES (2, 99)")).rejects.toMatchObject({ code: "ER_NO_REFERENCED_ROW_2" });
+    });
+
+    it.each(["child_fk", "CHILD_FK", "child_new_fk"])("replaces it with one named %s", async constraint_name => {
+      // Foreign key names are unique per database, so the temporary name must not be one that another table uses.
+      await mysqlClient.query("CREATE TABLE integration_fk_other (parent_id INT, CONSTRAINT child_fk_tmp1 FOREIGN KEY (parent_id) REFERENCES integration_fk_parent (id))");
+      await save({ constraint_name, on_delete: "CASCADE" });
+      const saved = await read();
+      expect(saved.foreign_keys).toEqual([
+        { column: "parent_id", ref_table: "integration_fk_parent", ref_column: "id", constraint_name, on_delete: "CASCADE", on_update: "NO ACTION" },
+      ]);
+      expect(saved.indexes!.filter(index => !index.is_primary)).toMatchObject([{ column_name: "parent_id" }]);
+      await mysqlClient.query("DELETE FROM integration_fk_parent");
+      expect((await mysqlClient.query("SELECT * FROM integration_fk_child"))[0]).toEqual([]);
+    });
+
+    it("does not touch one that did not change", async () => {
+      await mysqlClient.query(`CREATE TABLE integration_fk_pair (team_id INT NOT NULL, parent_id INT NOT NULL,
+        CONSTRAINT pair_fk FOREIGN KEY (team_id, parent_id) REFERENCES integration_fk_parent (team_id, id))`);
+      const pair = await read("integration_fk_pair");
+      await save({}, { tableName: "integration_fk_pair", comment: "saved" });
+      const savedPair = await read("integration_fk_pair");
+      expect(savedPair.columns.find(column => column.name === "parent_id")).toMatchObject({ comment: "saved" });
+      expect(savedPair.foreign_keys).toEqual(pair.foreign_keys);
+      // The panel shows one column of it, so a change there must not turn it into a key over that column alone.
+      await expect(save({ on_delete: "CASCADE" }, { tableName: "integration_fk_pair" })).rejects.toThrow("covers several columns");
+      expect(await read("integration_fk_pair")).toEqual(savedPair);
+
+      // MySQL renames a foreign key that it named itself together with the table.
+      await mysqlClient.query("ALTER TABLE integration_fk_child DROP FOREIGN KEY child_fk, ADD FOREIGN KEY (parent_id) REFERENCES integration_fk_parent (id)");
+      await save({}, { nextTable: "integration_fk_renamed" });
+      expect((await read("integration_fk_renamed")).foreign_keys).toMatchObject([{ constraint_name: "integration_fk_renamed_ibfk_1", ref_table: "integration_fk_parent" }]);
+    });
   });
 
   it("executes MySQL record helpers against the real driver", async () => {

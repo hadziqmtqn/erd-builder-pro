@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { buildStructureStatements } from "./structure-helpers.js";
+
+const users = { table_name: "users", columns: [{ name: "id", type: "bigint", full_type: "bigint" }, { name: "team_id", type: "bigint", full_type: "bigint" }] };
+const posts = {
+  table_name: "posts",
+  columns: [{ name: "user_id", type: "bigint", full_type: "bigint", is_nullable: false }],
+  foreign_keys: [{ column: "user_id", ref_table: "users", ref_column: "id", constraint_name: "posts_user_fk", on_delete: "CASCADE", on_update: "NO ACTION" }],
+};
+const sameKey = { enabled: true, ref_table: "users", ref_column: "id", constraint_name: "posts_user_fk", on_delete: "CASCADE", on_update: "NO ACTION" };
+const modifyColumn = "ALTER TABLE `posts` MODIFY COLUMN `user_id` bigint NOT NULL";
+const setNull = "FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE NO ACTION";
+
+/** The statements for saving the column `user_id`, as the panel sends it. */
+function save(foreignKey: Record<string, unknown>, { type = "mysql", table = posts as any, others = [] as any[], name = "user_id" } = {}) {
+  const column = { name, type: "bigint", is_nullable: false };
+  return buildStructureStatements(type, table, { columnName: "user_id", column, foreignKey: { ...sameKey, ...foreignKey } }, [users, table, ...others]);
+}
+
+// MySQL commits every ALTER TABLE on its own, so the old foreign key is only safe when one statement replaces it.
+describe("saving a MySQL column that has a foreign key", () => {
+  it("leaves a foreign key alone that did not change", () => {
+    expect(save({})).toEqual([modifyColumn]);
+    expect(save({}, { name: "author_id" })).toEqual([
+      "ALTER TABLE `posts` RENAME COLUMN `user_id` TO `author_id`",
+      "ALTER TABLE `posts` MODIFY COLUMN `author_id` bigint NOT NULL",
+    ]);
+  });
+
+  it("replaces a foreign key in one statement when its name changes", () => {
+    expect(save({ constraint_name: "posts_author_fk", on_delete: "SET NULL" })).toEqual([
+      modifyColumn,
+      `ALTER TABLE \`posts\` DROP FOREIGN KEY \`posts_user_fk\`, ADD CONSTRAINT \`posts_author_fk\` ${setNull}`,
+    ]);
+    expect(save({ constraint_name: "" }).at(-1)).toContain("DROP FOREIGN KEY `posts_user_fk`, ADD CONSTRAINT `fk_posts_user_id` FOREIGN KEY");
+  });
+
+  it("goes through a temporary name when the name stays the same", () => {
+    expect(save({ on_delete: "SET NULL" })).toEqual([
+      modifyColumn,
+      `ALTER TABLE \`posts\` DROP FOREIGN KEY \`posts_user_fk\`, ADD CONSTRAINT \`posts_user_fk_tmp1\` ${setNull}`,
+      `ALTER TABLE \`posts\` DROP FOREIGN KEY \`posts_user_fk_tmp1\`, ADD CONSTRAINT \`posts_user_fk\` ${setNull}`,
+    ]);
+  });
+
+  it("treats names that differ only in case as the same name, as MySQL does", () => {
+    expect(save({ constraint_name: "POSTS_user_fk" }).slice(1).map(sql => sql.split(" FOREIGN KEY (")[0])).toEqual([
+      "ALTER TABLE `posts` DROP FOREIGN KEY `posts_user_fk`, ADD CONSTRAINT `POSTS_user_fk_tmp1`",
+      "ALTER TABLE `posts` DROP FOREIGN KEY `POSTS_user_fk_tmp1`, ADD CONSTRAINT `POSTS_user_fk`",
+    ]);
+  });
+
+  it("picks a temporary name that is free in the database and not longer than 64 characters", () => {
+    const comments = { table_name: "comments", columns: [], foreign_keys: [{ column: "user_id", constraint_name: "POSTS_USER_FK_TMP1" }] };
+    expect(save({ on_delete: "SET NULL" }, { others: [comments] })[1]).toContain("ADD CONSTRAINT `posts_user_fk_tmp2`");
+
+    const longName = "f".repeat(64);
+    const table = { ...posts, foreign_keys: [{ ...posts.foreign_keys[0], constraint_name: longName }] };
+    const temporaryName = save({ constraint_name: longName, on_delete: "SET NULL" }, { table })[1].match(/ADD CONSTRAINT `(\w+)`/)![1];
+    expect(temporaryName).not.toBe(longName);
+    expect(temporaryName.length).toBeLessThanOrEqual(64);
+  });
+
+  it.each([
+    ["referenced table", { ref_table: "accounts" }],
+    ["referenced column", { ref_column: "team_id" }],
+    ["ON DELETE", { on_delete: "RESTRICT" }],
+    ["ON UPDATE", { on_update: "CASCADE" }],
+  ])("replaces the foreign key when only its %s changes", (_name, change) => {
+    expect(save(change, { others: [{ ...users, table_name: "accounts" }] })).toHaveLength(3);
+  });
+
+  it("does not replace a key over several columns with the one column that the panel shows", () => {
+    const table = { ...posts, foreign_keys: [{ ...posts.foreign_keys[0], column: "team_id", ref_column: "team_id" }, ...posts.foreign_keys] };
+    expect(save({}, { table })).toEqual([modifyColumn]);
+    for (const change of [{ on_delete: "SET NULL" }, { constraint_name: "posts_author_fk" }]) {
+      expect(() => save(change, { table })).toThrow('Foreign key "posts_user_fk" covers several columns and cannot be changed here');
+    }
+    expect(save({ enabled: false }, { table }).at(-1)).toBe("ALTER TABLE `posts` DROP FOREIGN KEY `posts_user_fk`");
+  });
+
+  it("only drops a foreign key that is turned off and only adds a new one", () => {
+    expect(save({ enabled: false })).toEqual([modifyColumn, "ALTER TABLE `posts` DROP FOREIGN KEY `posts_user_fk`"]);
+    expect(save({ on_delete: "SET NULL" }, { table: { ...posts, foreign_keys: [] } })).toEqual([modifyColumn, `ALTER TABLE \`posts\` ADD CONSTRAINT \`posts_user_fk\` ${setNull}`]);
+  });
+
+  it("still drops and adds the foreign key in two statements on PostgreSQL, which runs them in one transaction", () => {
+    const options = { type: "postgresql", table: { ...posts, table_schema: "public" } };
+    const drop = 'ALTER TABLE "public"."posts" DROP CONSTRAINT IF EXISTS "posts_user_fk"';
+    const add = (name: string, onDelete: string) => `ALTER TABLE "public"."posts" ADD CONSTRAINT "${name}" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE ${onDelete} ON UPDATE NO ACTION`;
+    expect(save({}, options).slice(-2)).toEqual([drop, add("posts_user_fk", "CASCADE")]);
+    expect(save({ constraint_name: "posts_author_fk", on_delete: "SET NULL" }, options).slice(-2)).toEqual([drop, add("posts_author_fk", "SET NULL")]);
+    expect(save({ enabled: false }, options).at(-1)).toBe(drop);
+  });
+});
