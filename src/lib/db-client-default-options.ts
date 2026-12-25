@@ -19,10 +19,19 @@ export function serializeColumnDefault(type: string, value: string) {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-/** The default to save for a column. `undefined` keeps the one it has, which the server writes back from `default_sql`. */
-export function columnDefaultPatch(column: { column_default?: string | null; default_sql?: string | null } | null, type: string, value: string) {
+type SavedColumn = { type?: string; full_type?: string | null; column_default?: string | null; default_sql?: string | null };
+
+const baseType = (type: string) => type.replace(/\(.*/, '').trim().toLowerCase();
+
+/**
+ * The default to save for a column. `undefined` keeps the one it has, which the server writes back from `default_sql`.
+ * That SQL belongs to the type it was read from, so it is only kept for the same type or from one text type to another.
+ */
+export function columnDefaultPatch(column: SavedColumn | null, type: string, value: string) {
   const isUnchanged = value === editableTextColumnDefault(column?.column_default ?? '');
-  return column?.default_sql && isUnchanged ? undefined : serializeColumnDefault(type, value);
+  const savedType = column?.full_type || column?.type || '';
+  const fitsType = baseType(savedType) === baseType(type) || (isTextColumnType(savedType) && isTextColumnType(type));
+  return column?.default_sql && isUnchanged && fitsType ? undefined : serializeColumnDefault(type, value);
 }
 
 export function columnDefaultOptions(type: string, nullable: boolean, current = ''): ColumnDefaultOption[] {

@@ -25,11 +25,13 @@ describe('columnDefaultOptions', () => {
   });
 
   it('sends a default only when it changed or the server cannot keep it by itself', () => {
-    const text = { column_default: 'member', default_sql: "(_utf8mb4'member')" };
+    const text = { type: 'text', column_default: 'member', default_sql: "(_utf8mb4'member')" };
     expect(columnDefaultPatch(text, 'text', 'member')).toBeUndefined();
     expect(columnDefaultPatch(text, 'text', 'admin')).toBe("'admin'");
     expect(columnDefaultPatch(text, 'text', '')).toBe('');
-    expect(columnDefaultPatch({ column_default: '', default_sql: "''" }, 'varchar(20)', '')).toBeUndefined();
+    expect(columnDefaultPatch({ type: 'varchar', column_default: '', default_sql: "''" }, 'longtext', '')).toBeUndefined();
+    expect(columnDefaultPatch({ type: 'varbinary', column_default: '', default_sql: "''" }, 'VARBINARY(8)', '')).toBeUndefined();
+    expect(columnDefaultPatch({ type: 'varchar', full_type: 'varchar(20)', column_default: '', default_sql: "''" }, 'INT', '')).toBe('');
     expect(columnDefaultPatch({ column_default: "'member'::text" }, 'text', 'member')).toBe("'member'");
     expect(columnDefaultPatch({ column_default: 'CURRENT_TIMESTAMP' }, 'timestamp', 'CURRENT_TIMESTAMP')).toBe('CURRENT_TIMESTAMP');
     expect(columnDefaultPatch(null, 'text', '')).toBe('');
