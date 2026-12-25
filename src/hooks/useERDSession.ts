@@ -23,6 +23,7 @@ import { databaseColumnToERD } from '../lib/column-metadata';
 import { hasViewportChanged, readRememberedViewport, readSavedViewport, rememberViewport } from '../lib/erd-viewport';
 import { separateTables } from '../lib/erd-geometry';
 import { erdCanvasFromDiagram } from '../lib/erd-canvas-data';
+import { markForeignKeyColumns } from '../lib/erd-foreign-keys';
 
 export function useERDSession(
   isPublicView: boolean,
@@ -43,9 +44,6 @@ export function useERDSession(
   const [isItemLoading, setIsItemLoading] = useState(false);
   const [saveCounter, setSaveCounter] = useState(0);
   
-  // Ref for previous edges to avoid redundant node updates
-  const lastEdgesHash = useRef<string>("");
-
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -749,7 +747,6 @@ export function useERDSession(
   }, []);
 
   useEffect(() => {
-    const edgeHash = JSON.stringify(edges.map(e => ({ s: e.source, sh: e.sourceHandle, t: e.target, th: e.targetHandle })));
     const nodesById = new Map(nodes.map(node => [node.id, node]));
     
     // Only update if edges actually changed their geometry/connection
@@ -778,40 +775,9 @@ export function useERDSession(
       return deduped === eds ? eds : deduped;
     });
 
-    // Centralized FK Detection (optimized — avoids JSON.stringify)
-    if (edgeHash !== lastEdgesHash.current) {
-      lastEdgesHash.current = edgeHash;
-      
-      setNodes(nds => {
-        const fkMap: Record<string, Set<string>> = {};
-        edges.forEach(e => {
-          if (!fkMap[e.source]) fkMap[e.source] = new Set();
-          const colId = e.sourceHandle?.replace(/^col-/, '').replace(/-(source|target)(-(l|r))?$/, '');
-          if (colId) fkMap[e.source].add(colId);
-        });
-
-        let anyNodeDataChanged = false;
-        const nextNodes = nds.map(node => {
-          const nodeFks = fkMap[node.id] || new Set();
-          let nodeChanged = false;
-          const newColumns = node.data.columns.map(col => {
-            // A column cannot be both PK and FK. If it's marked as PK, force
-            // the FK status off so the FK badge disappears from the UI.
-            const isFk = !col.is_pk && nodeFks.has(col.id);
-            if (col._is_fk !== isFk) nodeChanged = true;
-            return { ...col, _is_fk: isFk };
-          });
-
-          if (nodeChanged) {
-            anyNodeDataChanged = true;
-            return { ...node, data: { ...node.data, columns: newColumns } };
-          }
-          return node;
-        });
-
-        return anyNodeDataChanged ? nextNodes : nds;
-      });
-    }
+    // Runs whenever the relationships are set, also to the same ones, because a reload or a table edit replaces the
+    // columns (BUG-169). It keeps the same nodes when no mark changes.
+    setNodes(nds => markForeignKeyColumns(nds, edges));
   }, [edges, resolveEdgeHandles, setNodes, setEdges, dedupeEdgesByRelation]);
 
   // Reconcile edge handles after a node finishes dragging.
