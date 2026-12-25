@@ -152,6 +152,14 @@ function isAutoPrimaryColumn(type: string, columnType: string, extra: any) {
     : /^(smallserial|serial|bigserial)$/i.test(columnType.trim());
 }
 
+/** MySQL takes the default of these types only as an expression, in parentheses. */
+const needsMysqlExpression = (columnTypeValue: string) =>
+  /^(?:tiny|medium|long)?(?:text|blob)$|^(?:json|geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection)$/i.test(baseColumnType(columnTypeValue));
+
+/** The clause for a default that the panel left alone, from the `default_sql` that the connector read. */
+const keptDefaultSql = (sql: string, columnTypeValue: string) =>
+  ` DEFAULT ${needsMysqlExpression(columnTypeValue) && !sql.startsWith("(") ? `(${sql})` : sql}`;
+
 function defaultSql(type: string, value: any, columnTypeValue: string, sqlText: SqlTextWriter) {
   if (value === undefined || value === "") return "";
   if (value === null || String(value).toUpperCase() === "NULL") return " DEFAULT NULL";
@@ -159,8 +167,7 @@ function defaultSql(type: string, value: any, columnTypeValue: string, sqlText: 
   const quoted = text.match(/^'((?:''|[^'])*)'$/);
   if (quoted) {
     const literal = sqlText(quoted[1].replace(/''/g, "'"));
-    const mysqlExpression = type === "mysql" && /^(?:tiny|medium|long)?(?:text|blob)$|^(?:json|geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection)$/i.test(baseColumnType(columnTypeValue));
-    return ` DEFAULT ${mysqlExpression ? `(${literal})` : literal}`;
+    return ` DEFAULT ${type === "mysql" && needsMysqlExpression(columnTypeValue) ? `(${literal})` : literal}`;
   }
   if (/^-?\d+(\.\d+)?$/.test(text)) return ` DEFAULT ${text}`;
   if (/^(true|false)$/i.test(text)) return ` DEFAULT ${text.toUpperCase()}`;
@@ -448,7 +455,10 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     const defaultClause = defaultSql(type, patch.column.column_default, nextType, sqlText).trim();
     if (defaultClause) statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} SET ${defaultClause}`);
   } else if (!isNewColumn) {
-    statements.push(`ALTER TABLE ${workingTableSql} MODIFY COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultSql(type, patch.column.column_default, nextType, sqlText)}${extraClause}${commentSql(type, patch.column.comment, sqlText)}`);
+    const defaultClause = patch.column.column_default === undefined && existingColumn.default_sql
+      ? keptDefaultSql(existingColumn.default_sql, nextType)
+      : defaultSql(type, patch.column.column_default, nextType, sqlText);
+    statements.push(`ALTER TABLE ${workingTableSql} MODIFY COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultClause}${extraClause}${commentSql(type, patch.column.comment, sqlText)}`);
   }
   if (type === "postgresql" && patch.column.comment !== undefined) {
     statements.push(`COMMENT ON COLUMN ${workingTableSql}.${nextColumnSql} IS ${commentValueSql(type, patch.column.comment, sqlText)}`);

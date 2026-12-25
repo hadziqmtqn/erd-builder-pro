@@ -1,5 +1,6 @@
 import mysql from "mysql2/promise";
 import type { ConnectionInfo, ConnectorClient, TableSchema, DbConnector } from "./types.js";
+import { readMysqlDefault } from "./mysql-default.js";
 import { mysqlExpressionSql } from "./mysql-expression.js";
 import { tlsOptions } from "./security.js";
 
@@ -94,7 +95,7 @@ export const mysqlConnector: DbConnector = {
               'max_length', c.CHARACTER_MAXIMUM_LENGTH,
               'numeric_precision', c.NUMERIC_PRECISION,
               'numeric_scale', c.NUMERIC_SCALE,
-              'is_generated', c.EXTRA LIKE '%GENERATED%',
+              'is_generated', c.GENERATION_EXPRESSION <> '',
               'enum_values', CASE
                 WHEN c.DATA_TYPE IN ('enum', 'set') THEN c.COLUMN_TYPE
                 ELSE NULL
@@ -163,7 +164,7 @@ export const mysqlConnector: DbConnector = {
       table_name: row.table_name,
       table_schema: row.table_schema,
       comment: row.table_comment || null,
-      columns: row.columns || [],
+      columns: (row.columns || []).map((column: any) => readMysqlDefault(column, row.sql_mode)),
       foreign_keys: row.foreign_keys || [],
       indexes: row.indexes || [],
       checks: (row.checks || []).map((check: any) => ({ ...check, expression: mysqlExpressionSql(check.expression, row.sql_mode) })),

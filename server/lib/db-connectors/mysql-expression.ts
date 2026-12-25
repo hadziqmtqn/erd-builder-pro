@@ -24,3 +24,9 @@ export function mysqlExpressionSql(text: string, sqlMode: string) {
   if (!sqlMode.toUpperCase().split(",").includes("NO_BACKSLASH_ESCAPES")) return sql;
   return sql.replace(NAME_OR_TEXT, token => token.startsWith("'") ? `'${removeEscapes(token.slice(1, -1)).replace(/'/g, "''")}'` : token);
 }
+
+/** The text of an expression that is nothing but one string, such as `_utf8mb4'it\'s'`. */
+export function mysqlTextOf(sql: string) {
+  const text = sql.match(/^_(?:utf8(?:mb[34])?|latin1)'((?:\\.|[^'\\])*)'$/s)?.[1];
+  return text === undefined ? null : removeEscapes(text);
+}

@@ -32,6 +32,8 @@ export interface ColumnSchema {
   character_set?: string | null;
   collation?: string | null;
   column_default?: string | null;
+  /** The SQL that gives the column the same default again, where `column_default` does not say enough for that. */
+  default_sql?: string;
   extra?: string | null;
   comment?: string | null;
   is_pk: boolean;
