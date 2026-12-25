@@ -359,6 +359,15 @@ suite("DB Client real database integration", () => {
       await save({ type: "text" });
       expect(await inserted()).toBe("member");
 
+      // The panel shows an empty default as none. It means nothing to a number, so it goes when the type changes to one.
+      for (const type of ["VARCHAR(20) DEFAULT ''", "TEXT DEFAULT ('')"]) {
+        await create(type);
+        await save({ type: "varchar(40)" });
+        expect(columnOf(await read()).column_default).toBe("");
+        await save({ type: "int" });
+        expect(columnOf(await read())).toMatchObject({ type: "int", column_default: null });
+      }
+
       await create("VARCHAR(36) DEFAULT (UUID())");
       await save({ type: "varchar(64)" });
       expect(await inserted()).toMatch(/^[0-9a-f]{8}-/);
