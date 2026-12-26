@@ -227,6 +227,8 @@ function readDBMLColumnMetadata(text: string): Map<string, { comment?: string; m
   for (const match of text.matchAll(tableBlock)) {
     const tableName = (match[1] || match[2]).toLowerCase();
     for (const line of match[3].split('\n')) {
+      // DBML has no columns below `Indexes`, and `email [unique]` there would replace the length and note of the column.
+      if (/^\s*Indexes\s*(?:[{/]|$)/i.test(line)) break;
       const column = parseColumnLine(line);
       if (!column) continue;
       const note = column.suffix.match(/note\s*:\s*(?:'((?:\\'|[^'])*)'|"((?:\\"|[^"])*)")/i);
