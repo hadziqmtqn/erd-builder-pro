@@ -6,18 +6,24 @@ import { normalizeColumnDefault, parseTypeModifiers, supportsColumnLength, suppo
 import { parseSQLToERD } from './sqlParser.js';
 import { autoLayoutERD } from './autoLayoutERD.js';
 import { alignErdHandles } from './erd-geometry.js';
+import { blankDBMLChecks, readDBMLChecks } from './dbml-checks.js';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
+  formatDBMLDefault,
+  hideDefaultBackticks,
   normalizeDBMLTypeName,
   parseDBMLColumn,
   parseDBMLRef,
   parseDBMLTableName,
   readDBMLEnumNames,
   recommendedDBMLEnumName,
+  restoreDefaultBackticks,
 } from './dbml-utils.js';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(t => t.toUpperCase()));
+// Allows no quote before the default, so text inside a note or a string is never taken for one.
+const NUMBER_DEFAULT_RE = /^(\s*\[[^'"`\]]*\bdefault\s*:\s*)(-?\d+(?:\.\d+)?)(?=\s*[,\]])/i;
 
 function parseInlineEnumValues(typeName: string): string[] | null {
   const match = typeName.trim().match(/^enum\s*\(([\s\S]*)\)$/i);
@@ -95,13 +101,12 @@ function normalizeInlineRef(line: string, currentTable: string): string | null {
 }
 
 function normalizeDBMLForParser(text: string): string {
-  const lines = normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text)).split(/\r?\n/);
+  const lines = hideDefaultBackticks(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text))).split(/\r?\n/);
   const normalizedLines: string[] = [];
   const generatedEnums: { name: string; values: string[] }[] = [];
   const generatedRefs: string[] = [];
   let currentTable = '';
   let inTable = false;
-  let checksDepth = 0;
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -109,17 +114,7 @@ function normalizeDBMLForParser(text: string): string {
     if (tableName) {
       currentTable = tableName;
       inTable = true;
-      checksDepth = 0;
       normalizedLines.push(line);
-      continue;
-    }
-
-    if (inTable && /^Checks\s*\{/i.test(trimmed)) {
-      checksDepth = 1;
-      continue;
-    }
-    if (checksDepth > 0) {
-      if (trimmed === '}') checksDepth -= 1;
       continue;
     }
 
@@ -139,17 +134,19 @@ function normalizeDBMLForParser(text: string): string {
     if (inTable && trimmed && !trimmed.startsWith('//')) {
       const column = parseColumnLine(line);
       if (column) {
+        // The parser reads `0.00` as 0 and rounds large integers. An expression stays as written.
+        const suffix = column.suffix.replace(NUMBER_DEFAULT_RE, '$1`$2`');
         const enumValues = parseInlineEnumValues(column.typeName);
         if (enumValues) {
           const enumName = normalizeGeneratedEnumName(currentTable, column.columnName);
           generatedEnums.push({ name: enumName, values: enumValues });
-          normalizedLines.push(`${column.prefix}${enumName}${column.suffix}`);
+          normalizedLines.push(`${column.prefix}${enumName}${suffix}`);
           continue;
         }
 
         const normalizedType = normalizeDBMLTypeName(column.typeName);
-        if (normalizedType !== column.typeName) {
-          normalizedLines.push(`${column.prefix}${normalizedType}${column.suffix}`);
+        if (normalizedType !== column.typeName || suffix !== column.suffix) {
+          normalizedLines.push(`${column.prefix}${normalizedType}${suffix}`);
           continue;
         }
       }
@@ -223,45 +220,6 @@ export function normalizeDBMLIndexSyntax(text: string): string {
   return normalized.join('\n');
 }
 
-function readDBMLChecks(text: string) {
-  const checks = new Map<string, { name: string | null; expression: string }[]>();
-  let currentTable = '';
-  let inChecks = false;
-
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    const tableName = parseDBMLTableName(line);
-    if (tableName) {
-      currentTable = tableName;
-      inChecks = false;
-      continue;
-    }
-    if (currentTable && /^Checks\s*\{/i.test(trimmed)) {
-      inChecks = true;
-      continue;
-    }
-    if (inChecks) {
-      if (trimmed === '}') {
-        inChecks = false;
-        continue;
-      }
-      const match = trimmed.match(/^`((?:\\`|[^`])+)`\s*(?:\[(.*)\])?$/);
-      if (!match) continue;
-      const nameMatch = match[2]?.match(/name\s*:\s*(?:'((?:\\'|[^'])*)'|"((?:\\"|[^"])*)")/i);
-      checks.set(currentTable.toLowerCase(), [
-        ...(checks.get(currentTable.toLowerCase()) || []),
-        {
-          expression: match[1].replace(/\\`/g, '`'),
-          name: nameMatch ? (nameMatch[1] || nameMatch[2] || '').replace(/\\['"]/g, match[2]?.includes('"') ? '"' : "'") : null,
-        },
-      ]);
-      continue;
-    }
-    if (trimmed === '}' || trimmed.startsWith('}')) currentTable = '';
-  }
-  return checks;
-}
-
 function readDBMLColumnMetadata(text: string): Map<string, { comment?: string; max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }> {
   const columns = new Map<string, { comment?: string; max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }>();
   const tableBlock = /^\s*Table\s+(?:"([^"]+)"|(\w+))\s*\{([\s\S]*?)^\s*\}/gim;
@@ -269,6 +227,8 @@ function readDBMLColumnMetadata(text: string): Map<string, { comment?: string; m
   for (const match of text.matchAll(tableBlock)) {
     const tableName = (match[1] || match[2]).toLowerCase();
     for (const line of match[3].split('\n')) {
+      // DBML has no columns below `Indexes`, and `email [unique]` there would replace the length and note of the column.
+      if (/^\s*Indexes\s*(?:[{/]|$)/i.test(line)) break;
       const column = parseColumnLine(line);
       if (!column) continue;
       const note = column.suffix.match(/note\s*:\s*(?:'((?:\\'|[^'])*)'|"((?:\\"|[^"])*)")/i);
@@ -289,7 +249,7 @@ function dbmlValue(value: any): string | null {
       ? value.value
       : value.name ?? value.type ?? JSON.stringify(value);
     if (raw === null) return 'NULL';
-    return value.type === 'string' ? `'${String(raw).replace(/'/g, "\\'")}'` : String(raw);
+    return value.type === 'string' ? `'${String(raw).replace(/'/g, "\\'")}'` : restoreDefaultBackticks(String(raw));
   }
   return String(value);
 }
@@ -311,9 +271,12 @@ function readDBMLModelMetadata(model: any, sourceText = '') {
     const columnByFieldId = new Map(tableFields.map((field: any) => [field.id, field.name]));
     const tableIndexes: any[] = [];
     const tableConstraints: any[] = [];
+    // Two `[pk]` columns and the `(a, b) [pk]` line that repeats them are one key. Read as two, each rewrite adds more.
+    const primaryKeys = (table.indexIds || []).map((id: number) => indexes[id]).filter((index: any) => index?.pk);
+    const primaryKey = primaryKeys.find((index: any) => index.name) ?? primaryKeys[0];
     for (const indexId of table.indexIds || []) {
       const index = indexes[indexId];
-      if (!index) continue;
+      if (!index || (index.pk && index !== primaryKey)) continue;
       const columnNames = (index.columnIds || []).map((id: number) => indexColumns[id]?.value).filter(Boolean);
       const key = index.name || `${index.pk ? 'primary_key' : index.unique ? 'unique' : 'index'}:${columnNames.join(',')}`;
       if (index.pk) {
@@ -509,7 +472,8 @@ function findRefTypeErrors(text: string): string[] {
  * Tables become Entity nodes, Refs become relationship edges.
  */
 export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edge[] } {
-  const normalizedDBML = normalizeDBMLForParser(dbmlText);
+  const withoutChecks = blankDBMLChecks(dbmlText);
+  const normalizedDBML = normalizeDBMLForParser(withoutChecks);
 
   // ── Pre-scan: find type errors ──
   const typeErrors = findTypeErrors(normalizedDBML);
@@ -526,6 +490,9 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
   try {
     const db = Parser.parse(normalizedDBML, 'dbml');
     normalizedModel = db.normalize();
+    // Defaults are read from the model, so they stay out of the SQL. There, a `#` or `--` in one could be taken for a
+    // comment and drop the columns and tables after it.
+    for (const field of db.schemas.flatMap(schema => schema.tables).flatMap(table => table.fields)) field.dbdefault = null;
     sql = ModelExporter.export(db, 'postgres');
   } catch (e: any) {
     const diags = e?.diags;
@@ -549,7 +516,7 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
   // marker and values from the authoritative DBML table definitions.
   const enums = readDBMLEnums(normalizedDBML);
   const enumColumns = readDBMLEnumColumns(normalizedDBML, enums);
-  const columnMetadata = readDBMLColumnMetadata(dbmlText);
+  const columnMetadata = readDBMLColumnMetadata(withoutChecks);
   const modelMetadata = readDBMLModelMetadata(normalizedModel, dbmlText);
   for (const node of result.nodes) {
     const tableMetadata = modelMetadata.get(node.data.name.toLowerCase());
@@ -565,6 +532,16 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
         entity_id: node.id,
         column_ids: index.column_names.map((name: string) => node.data.columns.find(column => column.name.toLowerCase() === name.toLowerCase())?.id).filter(Boolean),
       }));
+    } else {
+      // The table that DBML makes for a `<>` relation is not in the model, so its key is read from the columns.
+      const key = node.data.columns.filter(column => column.is_pk);
+      node.data.constraints = key.length < 2 ? [] : [{
+        id: metadataId('constraint', node.data.name, `primary_key:${key.map(column => column.name).join(',')}`),
+        entity_id: node.id,
+        kind: 'primary_key',
+        name: null,
+        column_ids: key.map(column => column.id),
+      }];
     }
     for (const column of node.data.columns) {
       const metadata = columnMetadata.get(`${node.data.name.toLowerCase()}\u0000${column.name.toLowerCase()}`);
@@ -646,7 +623,7 @@ export function applyDBMLMetadata(nodes: Node<Entity>[], dbmlText: string): Node
         .sort()
         .join(',');
       const primaryColumns = parsedNode.data.columns.filter(column => column.is_pk);
-      if (primaryColumns.length > 0 && !constraints.some(constraint => (
+      if (primaryColumns.length > 0 && !parsedNode.data.constraints?.some(constraint => (
         constraint.kind === 'primary_key' && metadataColumnNames(constraint.column_ids) === primaryColumns.map(column => column.name.toLowerCase()).sort().join(',')
       ))) {
         constraints.push({
@@ -658,8 +635,8 @@ export function applyDBMLMetadata(nodes: Node<Entity>[], dbmlText: string): Node
         });
       }
       for (const column of parsedNode.data.columns.filter(item => item.is_unique)) {
-        const represented = indexes.some(index => index.is_unique && metadataColumnNames(index.column_ids) === column.name.toLowerCase())
-          || constraints.some(constraint => constraint.kind === 'unique' && metadataColumnNames(constraint.column_ids) === column.name.toLowerCase());
+        const represented = parsedNode.data.indexes?.some(index => index.is_unique && metadataColumnNames(index.column_ids) === column.name.toLowerCase())
+          || parsedNode.data.constraints?.some(constraint => constraint.kind === 'unique' && metadataColumnNames(constraint.column_ids) === column.name.toLowerCase());
         if (!represented) {
           indexes.push({
             id: metadataId('index', parsedNode.data.name, `unique:${column.name}`),
@@ -745,7 +722,7 @@ export function erdToDBML(nodes: Node<Entity>[], edges: Edge[]): string {
       if (col.is_nullable === false) settings.push('not null');
       if (col.is_unique) settings.push('unique');
       const defaultValue = normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
-      if (defaultValue) settings.push(`default: ${defaultValue}`);
+      if (defaultValue) settings.push(`default: ${formatDBMLDefault(defaultValue)}`);
       if (col.comment) settings.push(`note: '${col.comment.replace(/'/g, "\\'")}'`);
       const suffix = settings.length ? ` [${settings.join(', ')}]` : '';
       const colName = needsQuote(col.name) ? `"${col.name}"` : col.name;
@@ -781,15 +758,15 @@ export function erdToDBML(nodes: Node<Entity>[], edges: Edge[]): string {
     });
     if (renderableKeyConstraints.length > 0 || renderableIndexes.length > 0) {
       lines.push('  Indexes {');
-      for (const constraint of renderableKeyConstraints) {
+      // ERDs saved before 3.5.10 can hold one composite key several times.
+      lines.push(...new Set(renderableKeyConstraints.map((constraint: any) => {
         const columns = (constraint.column_ids || []).map((id: string) => node.data.columns.find(column => column.id === id)?.name).filter(Boolean);
-        const key = `(${columns.join(', ')})`;
         const settings = [constraint.kind === 'primary_key' ? 'pk' : 'unique', constraint.name ? `name: \"${String(constraint.name).replace(/\"/g, '\\\"')}\"` : ''].filter(Boolean);
-        lines.push(`    ${key} [${settings.join(', ')}]`);
-      }
+        return `    (${columns.map(formatIdentifier).join(', ')}) [${settings.join(', ')}]`;
+      })));
       for (const index of renderableIndexes) {
         const columns = (index.column_ids || []).map((id: string) => node.data.columns.find(column => column.id === id)?.name).filter(Boolean);
-        const key = `(${columns.join(', ')})`;
+        const key = `(${columns.map(formatIdentifier).join(', ')})`;
         const settings = [index.is_unique ? 'unique' : '', index.algorithm ? `type: ${index.algorithm}` : '', `name: \"${String(index.name).replace(/\"/g, '\\\"')}\"`].filter(Boolean);
         lines.push(`    ${key} [${settings.join(', ')}]`);
       }

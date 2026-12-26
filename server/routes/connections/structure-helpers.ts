@@ -1,4 +1,6 @@
+import { replaceMysqlForeignKey } from "./mysql-foreign-key.js";
 import { quoteIdentifier, tableSqlFor } from "./record-helpers.js";
+import { sqlTextWriter, type SqlTextWriter } from "./sql-literals.js";
 import {
   columnTypeOption,
   MYSQL_COLUMN_TYPES,
@@ -150,16 +152,22 @@ function isAutoPrimaryColumn(type: string, columnType: string, extra: any) {
     : /^(smallserial|serial|bigserial)$/i.test(columnType.trim());
 }
 
-function defaultSql(type: string, value: any, columnTypeValue = "") {
+/** MySQL takes the default of these types only as an expression, in parentheses. */
+const needsMysqlExpression = (columnTypeValue: string) =>
+  /^(?:tiny|medium|long)?(?:text|blob)$|^(?:json|geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection)$/i.test(baseColumnType(columnTypeValue));
+
+/** The clause for a default that the panel left alone, from the `default_sql` that the connector read. */
+const keptDefaultSql = (sql: string, columnTypeValue: string) =>
+  ` DEFAULT ${needsMysqlExpression(columnTypeValue) && !sql.startsWith("(") ? `(${sql})` : sql}`;
+
+function defaultSql(type: string, value: any, columnTypeValue: string, sqlText: SqlTextWriter) {
   if (value === undefined || value === "") return "";
   if (value === null || String(value).toUpperCase() === "NULL") return " DEFAULT NULL";
   const text = String(value).trim();
   const quoted = text.match(/^'((?:''|[^'])*)'$/);
   if (quoted) {
-    const literal = quoted[1].replace(/''/g, "'");
-    const escaped = (type === "mysql" ? literal.replace(/\\/g, "\\\\") : literal).replace(/'/g, "''");
-    const mysqlExpression = type === "mysql" && /^(?:tiny|medium|long)?(?:text|blob)$|^(?:json|geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection)$/i.test(baseColumnType(columnTypeValue));
-    return ` DEFAULT ${mysqlExpression ? `('${escaped}')` : `'${escaped}'`}`;
+    const literal = sqlText(quoted[1].replace(/''/g, "'"));
+    return ` DEFAULT ${type === "mysql" && needsMysqlExpression(columnTypeValue) ? `(${literal})` : literal}`;
   }
   if (/^-?\d+(\.\d+)?$/.test(text)) return ` DEFAULT ${text}`;
   if (/^(true|false)$/i.test(text)) return ` DEFAULT ${text.toUpperCase()}`;
@@ -172,13 +180,18 @@ function defaultSql(type: string, value: any, columnTypeValue = "") {
     return ` DEFAULT ${temporalFunction[1]}${precision === undefined ? "" : `(${precision})`}`;
   }
   if (DEFAULT_FUNCTIONS.has(upper)) return ` DEFAULT ${upper}`;
-  return ` DEFAULT '${text.replace(/'/g, "''")}'`;
+  return ` DEFAULT ${sqlText(text)}`;
 }
 
-function commentSql(type: string, value: any) {
+function commentSql(type: string, value: any, sqlText: SqlTextWriter) {
   if (type !== "mysql" || value === undefined) return "";
-  const text = String(value ?? "").replace(/'/g, "''");
-  return ` COMMENT '${text}'`;
+  return ` COMMENT ${sqlText(value ?? "")}`;
+}
+
+// The value for COMMENT ON (PostgreSQL) or a MySQL table option; an empty comment removes it.
+function commentValueSql(type: string, value: any, sqlText: SqlTextWriter) {
+  if (value) return sqlText(value);
+  return type === "postgresql" ? "NULL" : "''";
 }
 
 function assertColumnExtra(type: string, value: any) {
@@ -291,7 +304,8 @@ function indexSignature(index: any) {
   });
 }
 
-function indexSql(type: string, tableNameSql: string, index: NonNullable<StructurePatch["index"]>, tableSchema: any, excludeName = "") {
+// MySQL commits every statement on its own, so there the old index is dropped by the statement that adds the new one.
+function indexSql(type: string, tableNameSql: string, index: NonNullable<StructurePatch["index"]>, tableSchema: any, replacedName = "") {
   const name = String(index.name || "");
   assertIdentifier(name, "index name");
   const columns = assertIndexColumns(index.columns, tableSchema);
@@ -299,17 +313,18 @@ function indexSql(type: string, tableNameSql: string, index: NonNullable<Structu
   if (!INDEX_ALGORITHMS.has(algorithm)) throw new Error("Invalid index algorithm");
   const nextSignature = indexSignature({ ...index, algorithm });
   const duplicate = (tableSchema.indexes || []).find((current: any) =>
-    !current.is_primary && current.name !== index.name && current.name !== excludeName && indexSignature(current) === nextSignature);
+    !current.is_primary && current.name !== index.name && current.name !== replacedName && indexSignature(current) === nextSignature);
   if (duplicate) throw new Error(`Duplicate index definition: ${duplicate.name}`);
   const unique = index.is_unique ? "UNIQUE " : "";
   const columnSql = columns.map(column => quoteIdentifier(type, column)).join(", ");
   return type === "postgresql"
     ? `CREATE ${unique}INDEX ${quoteIdentifier(type, name)} ON ${tableNameSql}${algorithm ? ` USING ${algorithm}` : ""} (${columnSql})`
-    : `CREATE ${unique}INDEX ${quoteIdentifier(type, name)}${algorithm ? ` USING ${algorithm.toUpperCase()}` : ""} ON ${tableNameSql} (${columnSql})`;
+    : `ALTER TABLE ${tableNameSql} ${replacedName ? `DROP INDEX ${quoteIdentifier(type, replacedName)}, ` : ""}ADD ${unique}INDEX ${quoteIdentifier(type, name)}${algorithm ? ` USING ${algorithm.toUpperCase()}` : ""} (${columnSql})`;
 }
 
-export function buildStructureStatements(type: string, tableSchema: any, patch: StructurePatch, schema: any[] = []) {
+export function buildStructureStatements(type: string, tableSchema: any, patch: StructurePatch, schema: any[] = [], mysqlSqlMode = "") {
   if (type !== "postgresql" && type !== "mysql") throw new Error("Structure editing is only supported for PostgreSQL and MySQL catalogs");
+  const sqlText = sqlTextWriter(type, mysqlSqlMode);
 
   const validTables = (tableNames: string[]) => [...new Set(tableNames.map(String))].map(table => {
     const entry = schema.find((item: any) => item.table_name === table);
@@ -355,20 +370,19 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     assertColumnType(type, columnTypeSql);
     const nullableClause = column.is_nullable ? "NULL" : "NOT NULL";
     const extraClause = assertColumnExtra(type, column.extra);
-    const columnSql = `${quoteIdentifier(type, columnName)} ${columnTypeSql} ${nullableClause}${defaultSql(type, column.column_default, columnTypeSql)}${extraClause}${commentSql(type, column.comment)}`;
+    const columnSql = `${quoteIdentifier(type, columnName)} ${columnTypeSql} ${nullableClause}${defaultSql(type, column.column_default, columnTypeSql, sqlText)}${extraClause}${commentSql(type, column.comment, sqlText)}`;
     const primaryKeySql = isAutoPrimaryColumn(type, columnTypeSql, column.extra)
       ? `, PRIMARY KEY (${quoteIdentifier(type, columnName)})`
       : "";
     const statements = [`CREATE TABLE ${quoteIdentifier(type, tableName)} (${columnSql}${primaryKeySql})`];
     if (patch.createTable.comment !== undefined) {
-      const tableComment = patch.createTable.comment ? `'${String(patch.createTable.comment).replace(/'/g, "''")}'` : type === "postgresql" ? "NULL" : "''";
+      const tableComment = commentValueSql(type, patch.createTable.comment, sqlText);
       statements.push(type === "postgresql"
         ? `COMMENT ON TABLE ${quoteIdentifier(type, tableName)} IS ${tableComment}`
         : `ALTER TABLE ${quoteIdentifier(type, tableName)} COMMENT = ${tableComment}`);
     }
     if (type === "postgresql" && column.comment !== undefined) {
-      const comment = column.comment ? `'${String(column.comment).replace(/'/g, "''")}'` : "NULL";
-      statements.push(`COMMENT ON COLUMN ${quoteIdentifier(type, tableName)}.${quoteIdentifier(type, columnName)} IS ${comment}`);
+      statements.push(`COMMENT ON COLUMN ${quoteIdentifier(type, tableName)}.${quoteIdentifier(type, columnName)} IS ${commentValueSql(type, column.comment, sqlText)}`);
     }
     return statements;
   }
@@ -399,7 +413,7 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
   }
 
   if (patch.tableComment !== undefined) {
-    const comment = patch.tableComment ? `'${String(patch.tableComment).replace(/'/g, "''")}'` : type === "postgresql" ? "NULL" : "''";
+    const comment = commentValueSql(type, patch.tableComment, sqlText);
     if (type === "postgresql") statements.push(`COMMENT ON TABLE ${workingTableSql} IS ${comment}`);
     else statements.push(`ALTER TABLE ${workingTableSql} COMMENT = ${comment}`);
   }
@@ -429,27 +443,33 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
   statements.push(...addPostgresEnumValuesStatements(type, existingColumn, patch.column.enum_values));
 
   if (isNewColumn) {
-    statements.push(`ALTER TABLE ${workingTableSql} ADD COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultSql(type, patch.column.column_default, nextType)}${extraClause}${commentSql(type, patch.column.comment)}`);
+    statements.push(`ALTER TABLE ${workingTableSql} ADD COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultSql(type, patch.column.column_default, nextType, sqlText)}${extraClause}${commentSql(type, patch.column.comment, sqlText)}`);
   } else if (nextColumn !== currentColumn) {
     statements.push(`ALTER TABLE ${workingTableSql} RENAME COLUMN ${currentColumnSql} TO ${nextColumnSql}`);
   }
 
   if (!isNewColumn && type === "postgresql") {
-    statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} DROP DEFAULT`);
+    // A default that is not in the request stays as it is. PostgreSQL refuses DROP DEFAULT for an identity column, which has no default.
+    if (patch.column.column_default !== undefined && existingColumn.column_default !== null) {
+      statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} DROP DEFAULT`);
+    }
     statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} TYPE ${nextType} USING ${nextColumnSql}::${nextType}`);
     statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} ${patch.column.is_nullable ? "DROP" : "SET"} NOT NULL`);
-    const defaultClause = defaultSql(type, patch.column.column_default, nextType).trim();
+    const defaultClause = defaultSql(type, patch.column.column_default, nextType, sqlText).trim();
     if (defaultClause) statements.push(`ALTER TABLE ${workingTableSql} ALTER COLUMN ${nextColumnSql} SET ${defaultClause}`);
   } else if (!isNewColumn) {
-    statements.push(`ALTER TABLE ${workingTableSql} MODIFY COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultSql(type, patch.column.column_default, nextType)}${extraClause}${commentSql(type, patch.column.comment)}`);
+    const defaultClause = patch.column.column_default === undefined && existingColumn.default_sql
+      ? keptDefaultSql(existingColumn.default_sql, nextType)
+      : defaultSql(type, patch.column.column_default, nextType, sqlText);
+    statements.push(`ALTER TABLE ${workingTableSql} MODIFY COLUMN ${nextColumnSql} ${nextType} ${nullableClause}${defaultClause}${extraClause}${commentSql(type, patch.column.comment, sqlText)}`);
   }
   if (type === "postgresql" && patch.column.comment !== undefined) {
-    const comment = patch.column.comment ? `'${String(patch.column.comment).replace(/'/g, "''")}'` : "NULL";
-    statements.push(`COMMENT ON COLUMN ${workingTableSql}.${nextColumnSql} IS ${comment}`);
+    statements.push(`COMMENT ON COLUMN ${workingTableSql}.${nextColumnSql} IS ${commentValueSql(type, patch.column.comment, sqlText)}`);
   }
 
   const oldFk = (tableSchema.foreign_keys || []).find((fk: any) => fk.column === currentColumn);
-  if (!isNewColumn && oldFk?.constraint_name) {
+  const replacesMysqlFk = type === "mysql" && !isNewColumn && Boolean(oldFk?.constraint_name) && Boolean(patch.foreignKey?.enabled);
+  if (!isNewColumn && oldFk?.constraint_name && !replacesMysqlFk) {
     statements.push(type === "postgresql"
       ? `ALTER TABLE ${workingTableSql} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(type, oldFk.constraint_name)}`
       : `ALTER TABLE ${workingTableSql} DROP FOREIGN KEY ${quoteIdentifier(type, oldFk.constraint_name)}`);
@@ -467,7 +487,13 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     assertIdentifier(name, "foreign key constraint name");
     const onDelete = fkAction(patch.foreignKey.on_delete);
     const onUpdate = fkAction(patch.foreignKey.on_update);
-    statements.push(`ALTER TABLE ${workingTableSql} ADD CONSTRAINT ${quoteIdentifier(type, name)} FOREIGN KEY (${nextColumnSql}) REFERENCES ${refTableSchema ? tableSqlFor(type, refTableSchema) : quoteIdentifier(type, refTable)} (${quoteIdentifier(type, refColumn)}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`);
+    const foreignKeySql = `FOREIGN KEY (${nextColumnSql}) REFERENCES ${refTableSchema ? tableSqlFor(type, refTableSchema) : quoteIdentifier(type, refTable)} (${quoteIdentifier(type, refColumn)}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`;
+    if (replacesMysqlFk) {
+      const nextFk = { constraint_name: name, ref_table: refTable, ref_column: refColumn, on_delete: onDelete, on_update: onUpdate };
+      statements.push(...replaceMysqlForeignKey(workingTableSql, oldFk, nextFk, foreignKeySql, tableSchema, schema));
+    } else {
+      statements.push(`ALTER TABLE ${workingTableSql} ADD CONSTRAINT ${quoteIdentifier(type, name)} ${foreignKeySql}`);
+    }
   }
 
   return statements;
@@ -489,15 +515,14 @@ export function buildIndexStatements(type: string, tableSchema: any, patch: Stru
       : `DROP INDEX ${quoteIdentifier(type, indexName)} ON ${tableNameSql}`];
   }
   if (!patch.index) return [];
-  if (patch.indexName && patch.indexName !== "__new__") {
-    assertIdentifier(patch.indexName, "index name");
-    const current = (tableSchema.indexes || []).find((index: any) => index.name === patch.indexName);
+  const currentName = patch.indexName && patch.indexName !== "__new__" ? String(patch.indexName) : "";
+  if (currentName) {
+    assertIdentifier(currentName, "index name");
+    const current = (tableSchema.indexes || []).find((index: any) => index.name === currentName);
     if (!current || current.is_primary) throw new Error("Invalid index name");
-    statements.push(type === "postgresql"
-      ? `DROP INDEX ${tableSchema.table_schema ? `${quoteIdentifier(type, tableSchema.table_schema)}.` : ""}${quoteIdentifier(type, patch.indexName)}`
-      : `DROP INDEX ${quoteIdentifier(type, patch.indexName)} ON ${tableNameSql}`);
+    if (type === "postgresql") statements.push(`DROP INDEX ${tableSchema.table_schema ? `${quoteIdentifier(type, tableSchema.table_schema)}.` : ""}${quoteIdentifier(type, currentName)}`);
   }
-  statements.push(indexSql(type, tableNameSql, patch.index, tableSchema, patch.indexName));
+  statements.push(indexSql(type, tableNameSql, patch.index, tableSchema, currentName));
   return statements;
 }
 
@@ -524,24 +549,24 @@ export function buildConstraintStatements(type: string, tableSchema: any, patch:
     if (!(tableSchema.checks || []).some((check: any) => check.name === currentName)) throw new Error("Invalid check constraint name");
   }
   if ((tableSchema.checks || []).some((check: any) => check.name === name && check.name !== currentName)) throw new Error("Duplicate check constraint name");
-  const statements = currentName
-    ? [type === "postgresql"
-      ? `ALTER TABLE ${tableNameSql} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(type, currentName)}`
-      : `ALTER TABLE ${tableNameSql} DROP CHECK ${quoteIdentifier(type, currentName)}`]
-    : [];
-  statements.push(`ALTER TABLE ${tableNameSql} ADD CONSTRAINT ${quoteIdentifier(type, name)} CHECK (${expression})`);
-  return statements;
+  const addCheck = `ADD CONSTRAINT ${quoteIdentifier(type, name)} CHECK (${expression})`;
+  if (!currentName) return [`ALTER TABLE ${tableNameSql} ${addCheck}`];
+  // MySQL commits every statement on its own: a check dropped in an earlier one is lost when the new check is refused.
+  return type === "postgresql"
+    ? [`ALTER TABLE ${tableNameSql} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(type, currentName)}`, `ALTER TABLE ${tableNameSql} ${addCheck}`]
+    : [`ALTER TABLE ${tableNameSql} DROP CHECK ${quoteIdentifier(type, currentName)}, ${addCheck}`];
 }
 
 export function buildCreateTableSql(type: string, tableSchema: any) {
   const tableName = baseName(tableSchema);
   assertIdentifier(tableName, "table name");
+  const sqlText = sqlTextWriter(type);
   const lines = (tableSchema.columns || []).map((column: any) => {
     const name = quoteIdentifier(type, column.name);
     const typeName = ddlColumnType(column);
     const nullable = column.is_nullable ? "" : " NOT NULL";
-    const defaultValue = defaultSql(type, column.column_default, typeName);
-    return `  ${name} ${typeName}${nullable}${defaultValue}${commentSql(type, column.comment)}`;
+    const defaultValue = column.default_sql ? ` DEFAULT ${column.default_sql}` : defaultSql(type, column.column_default, typeName, sqlText);
+    return `  ${name} ${typeName}${nullable}${defaultValue}${commentSql(type, column.comment, sqlText)}`;
   });
   const pkColumns = (tableSchema.columns || []).filter((column: any) => column.is_pk).map((column: any) => quoteIdentifier(type, column.name));
   if (pkColumns.length) lines.push(`  PRIMARY KEY (${pkColumns.join(", ")})`);
@@ -559,7 +584,7 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
     }
   }
   const tableComment = tableSchema.comment && type === "mysql"
-    ? ` COMMENT = '${String(tableSchema.comment).replace(/'/g, "''")}'`
+    ? ` COMMENT = ${sqlText(tableSchema.comment)}`
     : "";
   const createTable = `CREATE TABLE ${tableSql(type, tableSchema.table_schema, tableName)} (\n${lines.join(",\n")}\n)${tableComment};`;
   const indexes = type === "postgresql"
@@ -573,7 +598,7 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
       }, tableSchema)};`)
     : [];
   const comment = tableSchema.comment && type === "postgresql"
-    ? `COMMENT ON TABLE ${tableSql(type, tableSchema.table_schema, tableName)} IS '${String(tableSchema.comment).replace(/'/g, "''")}'`
+    ? `COMMENT ON TABLE ${tableSql(type, tableSchema.table_schema, tableName)} IS ${sqlText(tableSchema.comment)}`
     : "";
   return [createTable, ...indexes, comment].filter(Boolean).join("\n\n");
 }

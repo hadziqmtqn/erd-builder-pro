@@ -3,22 +3,26 @@ import { COLUMN_TYPES } from '@/lib/utils';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
+  hideDefaultBackticks,
   normalizeDBMLTypeName,
   parseDBMLColumn,
   parseDBMLRef,
   parseDBMLTableName,
   readDBMLEnumNames,
 } from '@/lib/dbml-utils';
+import { blankDBMLChecks } from '@/lib/dbml-checks';
 import { normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '@/lib/dbml-converter';
 import { loadDbmlCore } from '@/lib/dbml-core';
 import { DBML_ERRORS } from '@/lib/erd-plain-labels';
+import { stripDBMLQuotesAndComments } from './dbml-editor-utils';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(type => type.toUpperCase()));
 
 export function createDBMLLinter() {
   return linter(async view => {
     const doc = view.state.doc;
-    const text = doc.toString();
+    // As `dbmlToERD` reads it. Every line keeps its place, so the positions fit the document.
+    const text = blankDBMLChecks(doc.toString());
     const diagnostics: Diagnostic[] = [];
     const lines = text.split('\n');
     const enumNames = readDBMLEnumNames(lines);
@@ -154,7 +158,7 @@ async function addParserDiagnostics(
   diagnostics: Diagnostic[],
 ) {
   let depth = 0;
-  for (const character of text) {
+  for (const character of stripDBMLQuotesAndComments(text)) {
     if (character === '{') depth += 1;
     if (character === '}') depth -= 1;
   }
@@ -162,7 +166,7 @@ async function addParserDiagnostics(
 
   const { Parser } = await loadDbmlCore();
   try {
-    Parser.parse(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text)), 'dbml');
+    Parser.parse(hideDefaultBackticks(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text))), 'dbml');
   } catch (error: any) {
     for (const diagnostic of error?.diags || []) {
       const line = diagnostic.location?.start?.line;

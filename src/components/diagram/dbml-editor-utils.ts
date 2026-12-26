@@ -34,9 +34,17 @@ export function canvasFingerprint(nodes: Node<Entity>[], edges: Edge[]): string 
   return `${columns}|${metadata}|${relationMetadata}`;
 }
 
+// Only '''…''' and /*…*/ span lines, so a quote left open does not hide the braces on the lines after it.
+const QUOTE_OR_COMMENT_RE = /'''[\s\S]*?'''|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\`|[^`\n])*`|\/\/.*|\/\*[\s\S]*?\*\//g;
+
+/** Removes strings, quoted names, expressions and comments: a brace in them does not open or close a block. */
+export function stripDBMLQuotesAndComments(text: string): string {
+  return text.replace(QUOTE_OR_COMMENT_RE, '');
+}
+
 export function isStructurallyComplete(text: string): boolean {
   let depth = 0;
-  for (const character of text) {
+  for (const character of stripDBMLQuotesAndComments(text)) {
     if (character === '{') depth += 1;
     if (character === '}') depth -= 1;
     if (depth < 0) return false;

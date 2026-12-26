@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-All frontend DB access goes through `apiFetch` → Express → Prisma — no direct DB client in frontend. DB modes: pure PostgreSQL (main, web), SQLite (Desktop/CLI), and legacy Supabase. New code targets PostgreSQL and SQLite; do not add new Supabase-only behavior.
+All frontend DB access goes through `apiFetch` → Express → Prisma — no direct DB client in frontend. DB modes: pure PostgreSQL (main, web) and SQLite (Desktop/CLI). Supabase mode (`SUPABASE_URL` is set) is discontinued (DATA-007): it gets no new features, fixes or tests. Its code stays until the owner approves the removal.
 
 **Features**: Notes (Tiptap), ERD (React Flow), Flowchart (React Flow), Drawings (Excalidraw), AI Assistant.
 
@@ -161,6 +161,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 - Clicking a relationship line in an editable diagram opens its editor in the Explorer; `AppLayout`'s `RelationshipPropertiesModal` opens only for a read-only or production-database diagram; a DB Client view opens its own modal from `DbClientEditorRoute` (BUG-128).
 - **Table editor** (`ERDTablePopover`, wraps `PropertiesPanel`; its DBML tab is read-only with Copy): opened by Edit in the table menu, double-click, or ✎ in the Explorer (`useEditERDTable()` from table nodes, a stable function). Floating (384 px) next to the table on the side `choosePopoverSide` picks (away from related tables), after at most one camera move; pan, zoom and drag are locked until Esc, an empty-area click or close. Clicking another table moves it. Pin docks it beside the canvas; by default it docks when the pane is at least `DOCK_MIN_WIDTH` (1100 px) wide, and on phones.
 - **DBML drawer** (`ERDDBMLDrawer`): the full editable schema at the bottom of the canvas, height resizable (20–85 %), mounted while closed so an unapplied draft survives.
+- **DBML text belongs to the user**: after a canvas change, write saved DBML only through `syncDBMLWithCanvas(text, nodes, edges)` (`src/lib/dbml-canvas-sync.ts`), never with plain `erdToDBML()`. It writes only the changed lines again, keeps comments and blocks the canvas does not hold (`TableGroup`, `Project`), and gives the earlier text back after Undo. It never throws, so its text cannot stop a save: what it cannot update is generated from the canvas.
 - Relationship rows put the FK side first using the `is_pk` rule from `onConnect` (`src/lib/erd-relationship-list.ts`). Canvas-drawn edges are not normalized, so `edge.source` can be the PK.
 - The app-wide right panel (`rightPanelMode`: AI Chat, History, Repository) is an overlay drawer below the header; it no longer narrows the panes or collapses the sidebar. AI Chat opens from the "AI Assistant" toggle at the end of `MainHeader` or Cmd/Ctrl+J (no floating button); `AIChatPanel` has its own close button.
 
@@ -191,7 +192,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 | Official Cloud | Pure PostgreSQL + `AUTH_MODE=sso` | SSO; local password routes disabled | Int | `schema.pg.prisma` |
 | Desktop/SQLite (and CLI) | `file:` or `.db` in URL, install mode `desktop`/`cli` | Local (desktop-auth), automatic sign-in, user is admin | Int | `schema.sqlite.prisma` |
 | Docker/SQLite | `file:` URL + `ERD_INSTALL_MODE=docker` (set in `Dockerfile`) | Local password, first-run admin setup, per-user SuperAdmin | Int | `schema.sqlite.prisma` |
-| Supabase (legacy) | `postgresql://` + `SUPABASE_URL` | Supabase JWT | BigInt | `schema.prisma` |
+| Supabase (discontinued) | `postgresql://` + `SUPABASE_URL` | Supabase JWT | BigInt | `schema.prisma` |
 
 Detection: `isDesktopMode()`, `isLocalPostgres()`, `useLocalAuth()`, `isDesktopInstall()`. Supabase auth via `supabase.auth.getUser(token)`. `isDesktopMode()` only says the database is SQLite; automatic sign-in, admin for every user and other single-user allowances use `isDesktopInstall()` (BUG-104).
 
@@ -262,10 +263,12 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 | Guest `hasPendingSyncs` stuck | Save indicator shows forever | `isGuestCheck()` guard in `triggerDebouncedSync` |
 | Login second round-trip | Login page stays visible after success | Use `handleLogin(userData)` synchronous — no `checkAuth()` call |
 | Edge reconnect preserves old edge | Edge snaps back to original | Use atomic `reconnectEdge()` from `@xyflow/system`, not filter + connect |
+| DBML linter and converter read different text | Red underline in DBML that applies fine, or an error marked on the wrong line | Text that `dbmlToERD` prepares for the parser needs the same step in `DBMLEditorLinter`. Empty the lines, do not remove them. For `Checks`, `src/lib/dbml-checks.ts` finds the blocks once for both: `blankDBMLChecks` empties only what `readDBMLChecks` reads |
 | Base-UI select focus-out close | Column type dropdown closes mid-typing | `eventDetails.cancel()` on `'focus-out'` reason |
 | Right panel `fitView` in split view | A panel outside the pane moves nothing or the other pane | Keep canvas controls inside the pane (ERD-004 Explorer and table editor live in `ERDView`) |
 | `fitView()` does nothing on the ERD canvas | Canvas stays put until some other node change | React Flow 12 queues `fitView` behind a no-op nodes update that `ERDView` drops; use `getViewportForBounds` + `setViewport`/`setCenter` |
 | Selected ERD edge hidden | Orange line stays under overlapping lines | `elevateEdgesOnSelect` is off; `styleErdEdges` raises `edge.selected` (hover stays above) |
+| Cloud Teams hidden after a deploy | `/api/teams` returns no Teams until members sign in again, data intact | Cloud signs Teams with a key derived from `CLOUD_WEBHOOK_SECRET`, never with a file in the container (`server/lib/team-provisioning.ts`, BUG-170); after changing that secret, run `cloud:sync-ai-availability` in the SaaS |
 | Desktop server outlives its app | The next start opens "The local server stopped"; the new server exits with EADDRINUSE on port 3099 | The app holds the server's stdin (`ERDBPRO_EXIT_WITH_APP`), so the server exits when the app ends in any way, including the Windows updater's `exit(0)`. `src-tauri/src/leftover_server.rs` stops the server an older version left behind, only when its app is gone (BUG-141) |
 
 ## Notable Conventions

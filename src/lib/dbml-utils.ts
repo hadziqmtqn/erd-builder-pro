@@ -15,7 +15,12 @@ const ENUM_HEADER_RE = /^\s*Enum\s+(?:"([^"]+)"|(\w+))\s*\{/i;
 const COLUMN_DEF_RE = /^\s*(?:"([^"]+)"|(\w+))\s+(\[[^\]]+\]|"[^"]+"|[A-Za-z_][\w]*(?:\s*\([^)]*\))?|[^\s\[]+)/;
 const STANDALONE_REF_RE = /^\s*Ref(?:\s+(?:"[^"]+"|\w+))?\s*:\s*(?:"([^"]+)"|(\w+))\.(?:"([^"]+)"|([^\s\].]+))\s*[><-]\s*(?:"([^"]+)"|(\w+))\.(?:"([^"]+)"|([^\s\].]+))/i;
 const INLINE_REF_RE = /\[\s*ref\s*:\s*[><-]\s*(?:"([^"]+)"|(\w+))\."?([^".\]]+)"?\s*\]/i;
-const ENUM_BLOCK_RE = /^\s*Enum\s+(?:"([^"]+)"|(\w+))\s*\{[\s\S]*?^\s*\}/gim;
+// What DBML reads after `default:` without backticks. A value already in backticks stays as it is.
+const DEFAULT_LITERAL_RE = /^(?:-?\d+(?:\.\d+)?|true|false|null|'(?:[^'\\]|\\'|\\(?!'))*'|"(?:[^"\\]|\\"|\\(?!"))*"|`[^`]*`)$/i;
+// The closing backtick comes before `,` or `]`, so an expression can end in a backslash.
+const DEFAULT_EXPRESSION_RE = /(default\s*:\s*`)((?:\\`|[^`])*)(?=`\s*[,\]])/gi;
+// As long as the escaped backtick it stands for, so the parser's error positions stay right.
+const HIDDEN_BACKTICK = '\\\uE000';
 
 function cleanDBMLRefPart(value: string | undefined): string {
   return (value || '').trim();
@@ -99,18 +104,6 @@ export function findEnumNamingErrors(text: string): { line: number; table: strin
   return errors;
 }
 
-export function dedupeDBMLEnumBlocks(text: string): string {
-  const seen = new Set<string>();
-  return text
-    .replace(ENUM_BLOCK_RE, (block, quotedName, bareName) => {
-      const name = String(quotedName || bareName || '').toLowerCase();
-      if (seen.has(name)) return '';
-      seen.add(name);
-      return block;
-    })
-    .replace(/\n{3,}/g, '\n\n');
-}
-
 export function buildDBMLTableDefinitions(lines: string[]): TableParseResult {
   const tableDefs = new Map<string, Map<string, string>>();
   const lineTables = Array<string>(lines.length).fill('');
@@ -170,4 +163,19 @@ export function parseDBMLRef(line: string, currentTable: string): DBMLRef | null
     pkTable: cleanDBMLRefPart(inline[1] || inline[2]),
     pkCol: cleanDBMLRefPart(inline[3]),
   };
+}
+
+/** A column default as DBML text: `now()`, `CURRENT_TIMESTAMP`, casts and bare words are only valid in backticks. */
+export function formatDBMLDefault(value: string): string {
+  return DEFAULT_LITERAL_RE.test(value) ? value : `\`${value.replace(/`/g, '\\`')}\``;
+}
+
+/** DBML has no escape for a backtick inside an expression, so the parser gets a stand-in for the one `formatDBMLDefault` writes. */
+export function hideDefaultBackticks(text: string): string {
+  return text.replace(DEFAULT_EXPRESSION_RE, (_match, start: string, expression: string) =>
+    start + expression.replaceAll('\\`', HIDDEN_BACKTICK));
+}
+
+export function restoreDefaultBackticks(expression: string): string {
+  return expression.replaceAll(HIDDEN_BACKTICK, '`');
 }

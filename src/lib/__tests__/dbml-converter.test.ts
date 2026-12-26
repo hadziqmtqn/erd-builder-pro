@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { applyDBMLMetadata, dbmlToERD, erdToDBML, findMatchingCanvasEdge, normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '../dbml-converter';
-import { dedupeDBMLEnumBlocks, normalizeDBMLTypeName, parseDBMLColumn, parseDBMLRef } from '../dbml-utils';
+import { normalizeDBMLTypeName, parseDBMLColumn, parseDBMLRef } from '../dbml-utils';
 import { loadDbmlCore } from '@/lib/dbml-core';
 
 // The parser is ~15 MB; loading it in parallel test workers can exceed the 10 s hook default.
@@ -301,6 +301,21 @@ Ref "posts_user_id_fk": posts.user_id > users.id [delete: cascade, update: casca
     expect(reparsed.edges[0].data).toMatchObject({ constraint_name: 'posts_user_id_fk', on_delete: 'cascade', on_update: 'cascade' });
   });
 
+  it('reports the line of an error after a Checks block as it is in the text', () => {
+    const dbml = `Table users {
+  id BIGINT [pk, not null]
+  Checks {
+    \`id > 0\` [name: 'users_id_positive']
+  }
+}
+
+Table posts {
+  id unknown_type [pk]
+}`;
+
+    expect(() => dbmlToERD(dbml)).toThrow('Line 9: Invalid type "unknown_type" in table "posts" column "id"');
+  });
+
   it('round-trips a canvas relation after changing only on delete', () => {
     const nodes = [
       { id: 'posts', data: { name: 'posts', columns: [{ id: 'posts.user_id', name: 'user_id', type: 'BIGINT', is_pk: false, is_nullable: false }] } },
@@ -367,6 +382,36 @@ Enum role_type {
     expect(() => dbmlToERD(dbml)).toThrow(/must be named "users_role"/);
   });
 
+  it('writes a composite key once, however often the ERD was saved', () => {
+    let { nodes } = dbmlToERD(`Table order_tags {
+  order_id INT [pk, not null]
+  tag VARCHAR [pk, not null]
+}`);
+    for (let save = 0; save < 3; save += 1) nodes = applyDBMLMetadata(nodes, erdToDBML(nodes, []));
+
+    expect(erdToDBML(nodes, []).match(/\[pk\]/g)).toHaveLength(1);
+    expect(nodes[0].data.constraints).toHaveLength(1);
+
+    // Older versions added the same key again with every save.
+    const [key] = nodes[0].data.constraints!;
+    nodes[0].data.constraints = [key, { ...key, id: 'second' }, { ...key, id: 'third' }];
+    expect(erdToDBML(nodes, []).match(/\[pk\]/g)).toHaveLength(1);
+  });
+
+  it('quotes the column names of keys and indexes', () => {
+    const dbml = `Table order_tags {
+  "order id" INT [pk, not null]
+  tag VARCHAR [pk, not null]
+  Indexes {
+    ("order id", tag) [pk]
+    (tag, "order id") [name: "by_tag"]
+  }
+}`;
+    const { nodes, edges } = dbmlToERD(dbml);
+
+    expect(erdToDBML(nodes, edges).trim()).toBe(dbml);
+  });
+
   it('trims standalone ref columns before validation', () => {
     const ref = parseDBMLRef('Ref "addresses_users_fk": addresses.user_id > users.id [delete: cascade]', '');
 
@@ -377,30 +422,77 @@ Enum role_type {
       pkCol: 'id',
     });
   });
+});
 
-  it('dedupes enum blocks added during DBML panel reverse sync', () => {
-    const dbml = `Table users {
-  id BIGINT [pk, not null]
-  name VARCHAR [not null]
-  status users_status
-}
+describe('column defaults through DBML', () => {
+  /** A column, a table and a relation follow the default, so a default that cuts the schema short fails too. */
+  function erdWithDefault(defaultValue: string) {
+    const nodes = [
+      { id: 'events', data: { name: 'events', columns: [
+        { id: 'events.id', name: 'id', type: 'BIGINT', is_pk: true, is_nullable: false },
+        { id: 'events.value', name: 'value', type: 'VARCHAR', is_pk: false, is_nullable: true, default_value: defaultValue },
+        { id: 'events.position', name: 'position', type: 'INT', is_pk: false, is_nullable: false },
+      ] } },
+      { id: 'logs', data: { name: 'logs', columns: [
+        { id: 'logs.event_id', name: 'event_id', type: 'BIGINT', is_pk: false, is_nullable: false },
+      ] } },
+    ] as any;
+    const edges = [{
+      id: 'logs-events', source: 'logs', target: 'events',
+      sourceHandle: 'col-logs.event_id-source', targetHandle: 'col-events.id-target', label: '1:N',
+    }] as any;
+    return { nodes, edges };
+  }
 
-Table employees {
-  id BIGINT [pk, not null]
-  user_id BIGINT [not null]
-}
+  it.each([
+    'now()', 'CURRENT_TIMESTAMP', 'gen_random_uuid()', '(1 + 1)', 'active',
+    "'pending'", '42', '-1.5', 'true', 'NULL',
+    // Numbers the parser would shorten or round.
+    '0.00', '9007199254740993',
+    // Forms a database reports or a user types that DBML does not accept as a string or a number.
+    "'active'::character varying", "'{}'::text[]", "nextval('events_id_seq'::regclass)", "'it''s'", '1e3', 'C:\\',
+    // A backtick has no escape in DBML, so the reader has to know the one the writer uses.
+    '(`price` * 2)', 'concat(`first`, `last`)',
+    // The SQL parser takes `#` and `--` for comments, also inside quotes.
+    "'#3b82f6'", "'#fff'::character varying", "concat('a -- b')",
+  ])('keeps %s and everything after it', defaultValue => {
+    const { nodes, edges } = erdWithDefault(defaultValue);
 
-Enum users_status {
-  active
-  notactive
-}
+    const dbml = erdToDBML(nodes, edges);
+    const result = dbmlToERD(dbml);
 
-Enum users_status {
-  active
-  notactive
-}
-Ref: employees.user_id > users.id`;
+    const columns = (table: string) => result.nodes.find(node => node.data.name === table)?.data.columns ?? [];
+    expect(columns('events').map(column => column.name)).toEqual(['id', 'value', 'position']);
+    expect(columns('logs').map(column => column.name)).toEqual(['event_id']);
+    expect(result.edges).toHaveLength(1);
+    expect(columns('events')[1].default_value).toBe(defaultValue);
+    // Saving an ERD reads its new text back onto the columns it stores.
+    expect(applyDBMLMetadata(nodes, dbml)[0].data.columns[1].default_value).toBe(defaultValue);
+  });
 
-    expect(dedupeDBMLEnumBlocks(dbml).match(/Enum users_status/g)).toHaveLength(1);
+  it.each([
+    ['now()', '`now()`'],
+    ['active', '`active`'],
+    ["'{}'::jsonb", "`'{}'::jsonb`"],
+    ['(`price` * 2)', '`(\\`price\\` * 2)`'],
+    ['`now()`', '`now()`'],
+    ["'pending'", "'pending'"],
+    ['42', '42'],
+    ['true', 'true'],
+    ['NULL', 'NULL'],
+  ])('writes %s as %s', (defaultValue, written) => {
+    const { nodes, edges } = erdWithDefault(defaultValue);
+
+    expect(erdToDBML(nodes, edges)).toContain(`  value VARCHAR [default: ${written}]\n`);
+  });
+
+  it('keeps defaults of neighbouring columns apart when one ends in a backslash', () => {
+    const { nodes, edges } = erdWithDefault('C:\\');
+    nodes[0].data.columns[2].default_value = '(`price` * 2)';
+
+    const result = dbmlToERD(erdToDBML(nodes, edges));
+
+    expect(result.nodes.find(node => node.data.name === 'events')?.data.columns.map(column => column.default_value))
+      .toEqual([null, 'C:\\', '(`price` * 2)']);
   });
 });

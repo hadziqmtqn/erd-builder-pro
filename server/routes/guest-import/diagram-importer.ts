@@ -1,10 +1,12 @@
 import { prisma } from "../../lib/prisma.js";
 import type { Response as ExpressResponse } from "express";
 import type { ImportStats } from "./helpers.js";
-import { uuid, safeDate, sendProgress, resolveProjectId, BATCH_SIZE } from "./helpers.js";
+import { uuid, safeDate, sendProgress, resolveProjectId, readColumnIds, BATCH_SIZE } from "./helpers.js";
+import { scopeMetadataId } from "../diagrams/metadata-id.js";
+import { normalizeColumnDefault } from "../../../src/lib/column-metadata.js";
 
 // ── Phase 2b: Diagrams (ERD) — the heavy phase ──
-// Unpacks entities, columns, and relationships with ID remapping
+// Unpacks entities, columns, constraints, indexes, and relationships with ID remapping
 
 export async function importDiagrams(
   items: any[],
@@ -87,6 +89,7 @@ export async function importDiagrams(
           x: Number(entity.x) || 0,
           y: Number(entity.y) || 0,
           color: entity.color || "#6366f1",
+          comment: entity.comment || null,
           createdAt: safeDate(entity.created_at),
         },
       });
@@ -118,6 +121,7 @@ export async function importDiagrams(
         if (!col || !col.name) continue;
         const oldColId = String(col.id || "");
         const newColId = uuid();
+        const isNullable = col.is_nullable ?? col.isNullable ?? true;
         if (oldColId) columnIdMap.set(oldColId, newColId);
         columnBatch.push({
           oldId: oldColId,
@@ -128,7 +132,9 @@ export async function importDiagrams(
             name: String(col.name),
             type: String(col.type || "TEXT"),
             isPk: col.is_pk ?? col.isPk ?? false,
-            isNullable: col.is_nullable ?? col.isNullable ?? true,
+            isNullable,
+            isUnique: Boolean(col.is_unique ?? col.isUnique),
+            defaultValue: normalizeColumnDefault(col.default_value ?? col.defaultValue, isNullable),
             enumValues: col.enum_values ?? col.enumValues ?? null,
             comment: col.comment ?? null,
             maxLength: col.max_length ?? col.maxLength ?? null,
@@ -155,7 +161,51 @@ export async function importDiagrams(
       });
     }
 
-    // Step 4: Batch-create relationships
+    // Step 4: Batch-create table constraints and indexes, which point at the new column ids.
+    // An id without an imported column is dropped: Team file recovery refuses an ERD that holds one.
+    const newColumnIds = (value: unknown) =>
+      JSON.stringify(readColumnIds(value).map(oldId => columnIdMap.get(oldId)).filter(Boolean));
+    const constraintBatch: any[] = [];
+    const indexBatch: any[] = [];
+    for (const entity of entities) {
+      if (!entity || !entity.name) continue;
+      const newEntityId = entityIdMap.get(String(entity.id || ""));
+      if (!newEntityId) continue;
+
+      for (const constraint of entity.constraints || []) {
+        if (!constraint?.kind) continue;
+        constraintBatch.push({
+          id: scopeMetadataId(newEntityId, uuid()),
+          entityId: newEntityId,
+          kind: String(constraint.kind),
+          name: constraint.name || null,
+          columnIds: newColumnIds(constraint.column_ids ?? constraint.columnIds),
+          expression: constraint.expression || null,
+          createdAt: safeDate(constraint.created_at),
+        });
+      }
+      for (const index of entity.indexes || []) {
+        if (!index) continue;
+        indexBatch.push({
+          id: scopeMetadataId(newEntityId, uuid()),
+          entityId: newEntityId,
+          name: String(index.name ?? ""),
+          columnIds: newColumnIds(index.column_ids ?? index.columnIds),
+          isUnique: Boolean(index.is_unique ?? index.isUnique),
+          algorithm: index.algorithm || null,
+          createdAt: safeDate(index.created_at),
+        });
+      }
+    }
+
+    for (let i = 0; i < constraintBatch.length; i += BATCH_SIZE) {
+      await prisma!.$transaction(constraintBatch.slice(i, i + BATCH_SIZE).map(data => prisma!.tableConstraint.create({ data })));
+    }
+    for (let i = 0; i < indexBatch.length; i += BATCH_SIZE) {
+      await prisma!.$transaction(indexBatch.slice(i, i + BATCH_SIZE).map(data => prisma!.tableIndex.create({ data })));
+    }
+
+    // Step 5: Batch-create relationships
     const relationships = item.relationships || [];
     const relBatch: any[] = [];
 
@@ -193,6 +243,9 @@ export async function importDiagrams(
         sourceHandle,
         targetHandle,
         label: rel.label || null,
+        onDelete: rel.on_delete || rel.onDelete || null,
+        onUpdate: rel.on_update || rel.onUpdate || null,
+        constraintName: rel.constraint_name || rel.constraintName || null,
         createdAt: safeDate(rel.created_at),
       });
     }

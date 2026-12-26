@@ -98,6 +98,16 @@ export function getInstallationIdentity(): InstallationIdentity {
   return ensureInstallationIdentity();
 }
 
+/** The stored identity, or null when there is none. Never creates one. */
+export function readInstallationIdentity(): InstallationIdentity | null {
+  try {
+    const parsed = JSON.parse(readFileSync(identityPath(), "utf8"));
+    return isIdentity(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function claimTeamProvisioningBaseline(): boolean {
   ensureInstallationIdentity();
   try {

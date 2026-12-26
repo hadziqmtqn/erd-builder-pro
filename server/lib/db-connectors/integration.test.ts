@@ -1,11 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import pg from "pg";
 import mysql from "mysql2/promise";
 import { postgresqlConnector } from "./postgresql.js";
 import { mysqlConnector } from "./mysql.js";
 import type { ConnectionInfo, TableSchema } from "./types.js";
 import { buildRecordDelete, buildRecordInsert, buildRecordUpdate, buildRecordWhere, validateDefaultColumns, validateRecordValues } from "../../routes/connections/record-helpers.js";
-import { buildStructureStatements } from "../../routes/connections/structure-helpers.js";
+import { buildConstraintStatements, buildIndexStatements, buildStructureStatements } from "../../routes/connections/structure-helpers.js";
+import { columnDefaultPatch, editableTextColumnDefault } from "../../../src/lib/db-client-default-options.js";
 
 const enabled = process.env.DB_CLIENT_INTEGRATION === "1";
 const suite = enabled ? describe : describe.skip;
@@ -168,6 +169,82 @@ suite("DB Client real database integration", () => {
     for (const statement of statements) await mysqlClient.query(statement);
   });
 
+  describe("saving a MySQL column that has a foreign key", () => {
+    const tables = ["integration_fk_child", "integration_fk_renamed", "integration_fk_pair", "integration_fk_other", "integration_fk_parent", "integration_fk_empty", "integration_fk_plain"];
+    const dropTables = async () => { for (const name of tables) await mysqlClient.query(`DROP TABLE IF EXISTS ${name}`); };
+    const read = async (name = "integration_fk_child") => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), name);
+    /** Saves the column like the panel, which always sends the foreign key along. */
+    const save = async (change: Record<string, unknown>, { tableName = "integration_fk_child", nextTable = tableName, comment = "" } = {}) => {
+      const current = await read(tableName);
+      const { column: columnName, ...foreignKey } = current.foreign_keys!.find(key => key.column === "parent_id")!;
+      const patch = {
+        tableName: nextTable,
+        columnName,
+        column: { name: "parent_id", type: "int", is_nullable: false, comment },
+        foreignKey: { enabled: true, ...foreignKey, ...change },
+      };
+      const statements = buildStructureStatements("mysql", current, patch, await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo));
+      for (const sql of statements) await mysqlClient.execute(sql);
+    };
+
+    beforeEach(async () => {
+      await dropTables();
+      for (const sql of [
+        "CREATE TABLE integration_fk_parent (id INT PRIMARY KEY, team_id INT NOT NULL, KEY team_idx (team_id, id))",
+        "CREATE TABLE integration_fk_empty (id INT PRIMARY KEY)",
+        "CREATE TABLE integration_fk_plain (id INT)",
+        "CREATE TABLE integration_fk_child (id INT PRIMARY KEY, parent_id INT NOT NULL, CONSTRAINT child_fk FOREIGN KEY (parent_id) REFERENCES integration_fk_parent (id))",
+        "INSERT INTO integration_fk_parent VALUES (1, 7)",
+        "INSERT INTO integration_fk_child VALUES (1, 1)",
+      ]) await mysqlClient.query(sql);
+    });
+    afterAll(dropTables);
+
+    it.each(["child_fk", "CHILD_FK", "child_new_fk"])("keeps the old one when MySQL refuses the new one, named %s", async constraint_name => {
+      const before = await read();
+      for (const [change, code] of [
+        [{ ref_table: "integration_fk_empty" }, "ER_NO_REFERENCED_ROW_2"],
+        [{ ref_table: "integration_fk_plain" }, "ER_FK_NO_INDEX_PARENT"],
+        [{ on_delete: "SET NULL" }, "ER_FK_COLUMN_NOT_NULL"],
+      ] as const) {
+        await expect(save({ constraint_name, ...change })).rejects.toMatchObject({ code });
+        expect(await read()).toEqual(before);
+      }
+      await expect(mysqlClient.query("INSERT INTO integration_fk_child VALUES (2, 99)")).rejects.toMatchObject({ code: "ER_NO_REFERENCED_ROW_2" });
+    });
+
+    it.each(["child_fk", "CHILD_FK", "child_new_fk"])("replaces it with one named %s", async constraint_name => {
+      // Foreign key names are unique per database, so the temporary name must not be one that another table uses.
+      await mysqlClient.query("CREATE TABLE integration_fk_other (parent_id INT, CONSTRAINT child_fk_tmp1 FOREIGN KEY (parent_id) REFERENCES integration_fk_parent (id))");
+      await save({ constraint_name, on_delete: "CASCADE" });
+      const saved = await read();
+      expect(saved.foreign_keys).toEqual([
+        { column: "parent_id", ref_table: "integration_fk_parent", ref_column: "id", constraint_name, on_delete: "CASCADE", on_update: "NO ACTION" },
+      ]);
+      expect(saved.indexes!.filter(index => !index.is_primary)).toMatchObject([{ column_name: "parent_id" }]);
+      await mysqlClient.query("DELETE FROM integration_fk_parent");
+      expect((await mysqlClient.query("SELECT * FROM integration_fk_child"))[0]).toEqual([]);
+    });
+
+    it("does not touch one that did not change", async () => {
+      await mysqlClient.query(`CREATE TABLE integration_fk_pair (team_id INT NOT NULL, parent_id INT NOT NULL,
+        CONSTRAINT pair_fk FOREIGN KEY (team_id, parent_id) REFERENCES integration_fk_parent (team_id, id))`);
+      const pair = await read("integration_fk_pair");
+      await save({}, { tableName: "integration_fk_pair", comment: "saved" });
+      const savedPair = await read("integration_fk_pair");
+      expect(savedPair.columns.find(column => column.name === "parent_id")).toMatchObject({ comment: "saved" });
+      expect(savedPair.foreign_keys).toEqual(pair.foreign_keys);
+      // The panel shows one column of it, so a change there must not turn it into a key over that column alone.
+      await expect(save({ on_delete: "CASCADE" }, { tableName: "integration_fk_pair" })).rejects.toThrow("covers several columns");
+      expect(await read("integration_fk_pair")).toEqual(savedPair);
+
+      // MySQL renames a foreign key that it named itself together with the table.
+      await mysqlClient.query("ALTER TABLE integration_fk_child DROP FOREIGN KEY child_fk, ADD FOREIGN KEY (parent_id) REFERENCES integration_fk_parent (id)");
+      await save({}, { nextTable: "integration_fk_renamed" });
+      expect((await read("integration_fk_renamed")).foreign_keys).toMatchObject([{ constraint_name: "integration_fk_renamed_ibfk_1", ref_table: "integration_fk_parent" }]);
+    });
+  });
+
   it("executes MySQL record helpers against the real driver", async () => {
     const insert = buildRecordInsert("mysql", { name: "Bob", role: "admin", active: 1 }, allowedColumns);
     const [inserted] = await mysqlClient.query(`INSERT INTO integration_users${insert.sql}`, insert.params);
@@ -180,6 +257,184 @@ suite("DB Client real database integration", () => {
     const deletion = buildRecordDelete("mysql", { id }, allowedColumns);
     await mysqlClient.query(`DELETE FROM integration_users${deletion.sql}`, deletion.params);
   });
+
+  it.each(["default", "NO_BACKSLASH_ESCAPES"])("stores comments and defaults exactly as typed on MySQL (sql_mode %s)", async mode => {
+    const [[{ initialMode }]] = await mysqlClient.query("SELECT @@SESSION.sql_mode AS initialMode") as any;
+    const sqlMode = mode === "default" ? initialMode : `${initialMode},${mode}`;
+    const run = async (tableSchema: any, patch: Parameters<typeof buildStructureStatements>[2], schema: TableSchema[] = []) => {
+      for (const sql of buildStructureStatements("mysql", tableSchema, patch, schema, sqlMode)) await mysqlClient.execute(sql);
+      return table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_texts");
+    };
+    await mysqlClient.query("SET SESSION sql_mode = ?", [sqlMode]);
+    try {
+      for (const text of ["C:\\new", "C:\\new\\", "\\'", "it's", "x\\', DROP COLUMN secret -- ", "two\nlines"]) {
+        await mysqlClient.query("DROP TABLE IF EXISTS integration_texts");
+        const quoted = `'${text.replace(/'/g, "''")}'`;
+        const title = { name: "title", type: "varchar(60)", is_nullable: false, column_default: quoted, comment: text };
+        const created = await run({}, { createTable: { name: "integration_texts", comment: text, column: title } });
+        expect(created).toMatchObject({ comment: text, columns: [{ name: "title", comment: text, column_default: text }] });
+
+        const added = await run(created, { columnName: "__new__", column: { ...title, name: "secret" } });
+        const edited = await run(added, { tableComment: text, columnName: "title", column: title });
+        expect(edited.comment).toBe(text);
+        expect(edited.columns).toHaveLength(2);
+        for (const column of edited.columns) expect(column).toMatchObject({ comment: text, column_default: text });
+      }
+    } finally {
+      await mysqlClient.query("SET SESSION sql_mode = ?", [initialMode]);
+      await mysqlClient.query("DROP TABLE IF EXISTS integration_texts");
+    }
+  });
+
+  describe("defaults of MySQL columns", () => {
+    const read = async () => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_defaults");
+    const columnOf = (current: TableSchema) => current.columns.find(column => column.name === "a")!;
+    // Saves the column with the values the panel fills in for it, like `useStructureEditor` does.
+    const save = async (change: { type?: string; shownDefault?: string; comment?: string }) => {
+      const current = await read();
+      const column = columnOf(current);
+      const type = change.type ?? column.full_type!;
+      const shown = change.shownDefault ?? editableTextColumnDefault(column.column_default ?? "");
+      const [[{ sqlMode }]] = await mysqlClient.query("SELECT @@SESSION.sql_mode AS sqlMode") as any;
+      const statements = buildStructureStatements("mysql", current, { columnName: "a", column: {
+        name: "a", type, is_nullable: column.is_nullable, column_default: columnDefaultPatch(column, type, shown), extra: column.extra, comment: change.comment ?? column.comment,
+      } }, [current], sqlMode);
+      for (const sql of statements) await mysqlClient.execute(sql);
+    };
+    const create = async (definition: string) => {
+      await mysqlClient.query("DROP TABLE IF EXISTS integration_defaults");
+      await mysqlClient.query(`CREATE TABLE integration_defaults (id INT PRIMARY KEY, a ${definition})`);
+    };
+    const definition = async () => String(((await mysqlClient.query("SHOW CREATE TABLE integration_defaults"))[0] as any[])[0]["Create Table"]).match(/`a` [^\n]*/)![0];
+    const inserted = async () => {
+      await mysqlClient.query("INSERT INTO integration_defaults (id) VALUES (1)");
+      return ((await mysqlClient.query("SELECT a FROM integration_defaults"))[0] as any[])[0].a;
+    };
+
+    afterAll(async () => { await mysqlClient.query("DROP TABLE IF EXISTS integration_defaults"); });
+
+    it.each([
+      "TEXT NOT NULL DEFAULT ('member')", "TEXT DEFAULT ('')", "TEXT DEFAULT ('é€😀')", "TEXT DEFAULT ('two\nlines')", "TEXT DEFAULT (NULL)", "TEXT DEFAULT (5)", "TEXT DEFAULT (_latin1'abc')",
+      "TEXT DEFAULT (CONCAT('a', UPPER('b')))", "VARCHAR(80) DEFAULT (UUID())", "VARCHAR(80) DEFAULT 'uuid()'", "VARCHAR(80) DEFAULT ('member')", "ENUM('a','b') DEFAULT ('b')",
+      "JSON DEFAULT (JSON_ARRAY())", "JSON DEFAULT ('{\"a\": 1}')", "BLOB DEFAULT ('x')", "INT DEFAULT (1 + 2)", "DATE DEFAULT (CURRENT_DATE)", "DATETIME DEFAULT (NOW() + INTERVAL 1 DAY)",
+      "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP", "TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)", "DATETIME DEFAULT (NOW())",
+      "VARCHAR(80) NOT NULL DEFAULT ''", "VARCHAR(80) DEFAULT 'NULL'", "VARCHAR(80) DEFAULT 'é€'", "VARCHAR(80)", "INT NOT NULL DEFAULT 5", "DECIMAL(5,2) DEFAULT -1.5", "BIT(3) DEFAULT b'101'",
+      "BINARY(3) DEFAULT 'ab'", "VARBINARY(8) DEFAULT ''", "ENUM('a','b') NOT NULL DEFAULT 'a'", "DATE DEFAULT '2026-12-25'",
+    ])("stays the same when only the comment changes: %s", async column => {
+      await create(column);
+      const before = await definition();
+      await save({ comment: "saved" });
+      expect(await definition()).toBe(before.replace(/,?$/, " COMMENT 'saved',"));
+      await save({ comment: "" });
+      expect(await definition()).toBe(before);
+    });
+
+    it.each(["default", "NO_BACKSLASH_ESCAPES"])("shows the text of a TEXT column and keeps it (sql_mode %s)", async mode => {
+      const [[{ initialMode }]] = await mysqlClient.query("SELECT @@SESSION.sql_mode AS initialMode") as any;
+      const isDefault = mode === "default";
+      await mysqlClient.query("SET SESSION sql_mode = ?", [isDefault ? initialMode : `${initialMode},${mode}`]);
+      const quoted = (text: string) => isDefault ? mysqlClient.escape(text) : `'${text.replace(/'/g, "''")}'`;
+      try {
+        // With NO_BACKSLASH_ESCAPES, MySQL refuses every expression that holds a quote.
+        for (const text of ["member", "C:\\new", "C:\\", 'say "hi"', "ctrl\x1az", "é€😀", "uuid()", ...(isDefault ? ["it's", "\\'", "_utf8mb4'a'"] : [])]) {
+          await create(`TEXT DEFAULT (${quoted(text)})`);
+          expect(columnOf(await read()).column_default).toBe(text);
+          const before = await definition();
+          await save({ comment: "saved" });
+          expect(await definition(), text).toBe(before.replace(/,?$/, " COMMENT 'saved',"));
+        }
+      } finally {
+        await mysqlClient.query("SET SESSION sql_mode = ?", [initialMode]);
+      }
+    });
+
+    it("changes to what the user enters, also together with the type", async () => {
+      await create("TEXT NOT NULL DEFAULT ('member')");
+      await save({ shownDefault: "it's C:\\new" });
+      expect(columnOf(await read()).column_default).toBe("it's C:\\new");
+      await save({ type: "varchar(40)" });
+      expect(await inserted()).toBe("it's C:\\new");
+
+      await create("VARCHAR(20) NOT NULL DEFAULT 'member'");
+      await save({ type: "text" });
+      expect(await inserted()).toBe("member");
+
+      // The panel shows an empty default as none. It means nothing to a number, so it goes when the type changes to one.
+      for (const type of ["VARCHAR(20) DEFAULT ''", "TEXT DEFAULT ('')"]) {
+        await create(type);
+        await save({ type: "varchar(40)" });
+        expect(columnOf(await read()).column_default).toBe("");
+        await save({ type: "int" });
+        expect(columnOf(await read())).toMatchObject({ type: "int", column_default: null });
+      }
+
+      await create("VARCHAR(36) DEFAULT (UUID())");
+      await save({ type: "varchar(64)" });
+      expect(await inserted()).toMatch(/^[0-9a-f]{8}-/);
+      await save({ shownDefault: "" });
+      expect(columnOf(await read()).column_default).toBeNull();
+    });
+
+    it("does not make a column with an expression a generated one", async () => {
+      await create("TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, b TEXT DEFAULT ('member'), c INT GENERATED ALWAYS AS (id + 1) VIRTUAL, d INT GENERATED ALWAYS AS (id + 1) STORED");
+      const { columns } = await read();
+      expect(Object.fromEntries(columns.map(column => [column.name, Boolean(column.is_generated)]))).toEqual({ id: false, a: false, b: false, c: true, d: true });
+      const byName = new Map<string, any>(columns.map(column => [column.name, column]));
+      expect(validateRecordValues("mysql", { a: "2026-12-25 10:00:00", b: "admin" }, byName)).toEqual({ a: "2026-12-25 10:00:00", b: "admin" });
+      expect(() => validateRecordValues("mysql", { c: 1 }, byName)).toThrow("Generated column");
+    });
+  });
+
+  // With NO_BACKSLASH_ESCAPES, MySQL reads its own stored checks wrong: it refuses one that holds a quote and enforces
+  // another text for one that holds a backslash. There the test only asks that the stored check does not change.
+  it.each(["default", "NO_BACKSLASH_ESCAPES"])("saves a check again without changing it on MySQL (sql_mode %s)", async mode => {
+    const [[{ initialMode }]] = await mysqlClient.query("SELECT @@SESSION.sql_mode AS initialMode") as any;
+    const isDefault = mode === "default";
+    await mysqlClient.query("SET SESSION sql_mode = ?", [isDefault ? initialMode : `${initialMode},${mode}`]);
+    const read = async () => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_checks");
+    const stored = async () => (await mysqlClient.query("SELECT CHECK_CLAUSE AS clause FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()") as any)[0];
+    try {
+      for (const text of ["a", "C:\\new", "C:\\", "two\nlines", "ctrl\x1az", "é€😀", 'say "hi"', ...(isDefault ? ["it's"] : [])]) {
+        await mysqlClient.query("DROP TABLE IF EXISTS integration_checks");
+        await mysqlClient.query(`CREATE TABLE integration_checks (label VARCHAR(60), CONSTRAINT chk_0 CHECK (label <> ${isDefault ? mysqlClient.escape(text) : `'${text}'`}))`);
+        const before = await stored();
+        for (const [from, to] of [["chk_0", "chk_1"], ["chk_1", "chk_1"], ["chk_1", "chk_2"]]) {
+          const current = await read();
+          for (const sql of buildConstraintStatements("mysql", current, { checkName: from, check: { name: to, expression: current.checks![0].expression } })) await mysqlClient.execute(sql);
+        }
+        expect((await read()).checks).toMatchObject([{ name: "chk_2" }]);
+        expect(await stored(), text).toEqual(before);
+        if (isDefault) await expect(mysqlClient.query("INSERT INTO integration_checks VALUES (?)", [text])).rejects.toMatchObject({ code: "ER_CHECK_CONSTRAINT_VIOLATED" });
+      }
+    } finally {
+      await mysqlClient.query("SET SESSION sql_mode = ?", [initialMode]);
+      await mysqlClient.query("DROP TABLE IF EXISTS integration_checks");
+    }
+  });
+
+  it("keeps the old check and the old index when MySQL refuses the new one", async () => {
+    await mysqlClient.query("DROP TABLE IF EXISTS integration_checks");
+    await mysqlClient.query("CREATE TABLE integration_checks (n INT, label VARCHAR(20), KEY label_idx (label), CONSTRAINT chk_n CHECK (n > 0))");
+    await mysqlClient.query("INSERT INTO integration_checks VALUES (1, 'a'), (2, 'a')");
+    const read = async () => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_checks");
+    const save = async (statements: string[]) => { for (const sql of statements) await mysqlClient.execute(sql); };
+    try {
+      const before = await read();
+      for (const [expression, error] of [["n > ", "ER_PARSE_ERROR"], ["missing > 0", "ER_BAD_FIELD_ERROR"], ["n > 1", "ER_CHECK_CONSTRAINT_VIOLATED"]]) {
+        await expect(save(buildConstraintStatements("mysql", before, { checkName: "chk_n", check: { name: "chk_n", expression } }))).rejects.toMatchObject({ code: error });
+        expect((await read()).checks).toEqual([{ name: "chk_n", expression: "(`n` > 0)" }]);
+      }
+      const unique = { name: "label_key", columns: ["label"], is_unique: true, algorithm: "btree" };
+      await expect(save(buildIndexStatements("mysql", before, { indexName: "label_idx", index: unique }))).rejects.toMatchObject({ code: "ER_DUP_ENTRY" });
+      expect((await read()).indexes).toEqual(before.indexes);
+
+      await save(buildIndexStatements("mysql", before, { indexName: "label_idx", index: { ...unique, columns: ["label", "n"] } }));
+      expect((await read()).indexes).toEqual([{ name: "label_key", algorithm: "BTREE", is_unique: true, is_primary: false, column_name: "label,n" }]);
+    } finally {
+      await mysqlClient.query("DROP TABLE IF EXISTS integration_checks");
+    }
+  });
+
   // NULL, empty string, DEFAULT, boolean, generated and primary-key columns must stay distinct end to end.
   const cellColumns = (schema: TableSchema[]) => new Map<string, any>(table(schema, "integration_cells").columns.map(column => [column.name, column]));
   const cellColumnNames = new Set(["id", "label", "tag", "active", "code"]);

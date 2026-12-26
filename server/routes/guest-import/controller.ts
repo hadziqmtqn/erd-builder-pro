@@ -1,7 +1,7 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { prisma } from "../../lib/prisma.js";
 import { logger } from "../../lib/logger.js";
-import { validatePayload, sendProgress, countWorkUnits, MAX_PAYLOAD_BYTES } from "./helpers.js";
+import { validatePayload, sendProgress, countWorkUnits, readColumnIds, MAX_PAYLOAD_BYTES } from "./helpers.js";
 import type { ImportStats } from "./helpers.js";
 import { importProjects } from "./importers.js";
 import { importNotes } from "./importers.js";
@@ -48,7 +48,7 @@ export async function exportHandler(req: ExpressRequest, res: ExpressResponse): 
         where: { userId, isDeleted: false },
         orderBy: { createdAt: "asc" },
         include: {
-          entities: { include: { columns: { orderBy: { sortOrder: "asc" } } } },
+          entities: { include: { columns: { orderBy: { sortOrder: "asc" } }, constraints: true, indexes: true } },
           relationships: true,
         },
       }),
@@ -80,10 +80,11 @@ export async function exportHandler(req: ExpressRequest, res: ExpressResponse): 
           created_at: iso(d.createdAt), updated_at: iso(d.updatedAt),
           entities: (d.entities || []).map((e: any) => ({
             id: e.id, name: e.name, x: e.x, y: e.y, color: e.color,
-            created_at: iso(e.createdAt),
+            comment: e.comment, created_at: iso(e.createdAt),
             columns: (e.columns || []).map((c: any) => ({
               id: c.id, name: c.name, type: c.type,
               is_pk: c.isPk, is_nullable: c.isNullable,
+              is_unique: c.isUnique, default_value: c.defaultValue,
               enum_values: c.enumValues, sort_order: c.sortOrder,
               comment: c.comment,
               max_length: c.maxLength,
@@ -91,12 +92,24 @@ export async function exportHandler(req: ExpressRequest, res: ExpressResponse): 
               numeric_scale: c.numericScale,
               created_at: iso(c.createdAt),
             })),
+            constraints: (e.constraints || []).map((c: any) => ({
+              id: c.id, entity_id: c.entityId, kind: c.kind, name: c.name,
+              column_ids: readColumnIds(c.columnIds), expression: c.expression,
+              created_at: iso(c.createdAt),
+            })),
+            indexes: (e.indexes || []).map((i: any) => ({
+              id: i.id, entity_id: i.entityId, name: i.name,
+              column_ids: readColumnIds(i.columnIds), is_unique: i.isUnique, algorithm: i.algorithm,
+              created_at: iso(i.createdAt),
+            })),
           })),
           relationships: (d.relationships || []).map((r: any) => ({
             id: r.id, source_entity_id: r.sourceEntityId, target_entity_id: r.targetEntityId,
             source_column_id: r.sourceColumnId, target_column_id: r.targetColumnId,
             source_handle: r.sourceHandle, target_handle: r.targetHandle,
-            type: r.type, label: r.label, created_at: iso(r.createdAt),
+            type: r.type, label: r.label,
+            on_delete: r.onDelete, on_update: r.onUpdate, constraint_name: r.constraintName,
+            created_at: iso(r.createdAt),
           })),
         };
       }),

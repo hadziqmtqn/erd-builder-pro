@@ -122,6 +122,12 @@ async function assertRemovedEnumValuesUnused(type: string, client: any, tableSch
   if (Number(rows?.[0]?.total || 0) > 0) throw new Error(`Enum value "${removed.join(", ")}" is used by records and cannot be removed`);
 }
 
+async function mysqlSqlMode(type: string, client: any) {
+  if (type !== "mysql") return "";
+  const [rows] = await client.query("SELECT @@SESSION.sql_mode AS sql_mode");
+  return String(rows?.[0]?.sql_mode ?? "");
+}
+
 export async function updateStructure(req: ExpressRequest, res: ExpressResponse) {
   const userId = (req as any).user.id;
   const { id } = req.params;
@@ -151,7 +157,7 @@ export async function updateStructure(req: ExpressRequest, res: ExpressResponse)
       if (!createTable && !tableAction) await assertRemovedEnumValuesUnused(info.type, client, tableSchema, req.body);
 
       const statements = [
-        ...buildStructureStatements(info.type, tableSchema, req.body, schema),
+        ...buildStructureStatements(info.type, tableSchema, req.body, schema, await mysqlSqlMode(info.type, client)),
         ...(createTable || tableAction ? [] : buildIndexStatements(info.type, tableSchema, req.body)),
         ...(createTable || tableAction ? [] : buildConstraintStatements(info.type, tableSchema, req.body)),
       ];

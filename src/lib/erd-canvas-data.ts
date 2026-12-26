@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { Diagram, Entity } from '../types';
+import { markForeignKeyColumns } from './erd-foreign-keys';
 
 /** Fix double "col-" prefix from buggy parseSQLToERD output.
  *  Works for any column ID format: "col-xxx", UUID, etc. */
@@ -57,5 +58,5 @@ export function erdCanvasFromDiagram(diagram: Pick<Diagram, 'entities' | 'relati
     };
   });
 
-  return { nodes: flowNodes, edges: flowEdges };
+  return { nodes: markForeignKeyColumns(flowNodes, flowEdges), edges: flowEdges };
 }
