@@ -7,6 +7,7 @@ import { parseSQLToERD } from './sqlParser.js';
 import { autoLayoutERD } from './autoLayoutERD.js';
 import { alignErdHandles } from './erd-geometry.js';
 import { blankDBMLChecks, readDBMLChecks } from './dbml-checks.js';
+import { fitTableDetails } from './table-details.js';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
@@ -731,8 +732,7 @@ export function erdToDBML(nodes: Node<Entity>[], edges: Edge[]): string {
       const colType = enumName ? formatIdentifier(enumName) : formatTypeWithModifiers(col.type, col.max_length, col.numeric_precision, col.numeric_scale);
       lines.push(`  ${colName} ${colType}${suffix}`);
     }
-    const constraints = node.data.constraints || [];
-    const indexes = node.data.indexes || [];
+    const { constraints = [], indexes = [] } = fitTableDetails(node.data, node.data.columns);
     const checkConstraints = constraints.filter((constraint: any) => constraint.kind === 'check');
     const keyConstraints = constraints.filter((constraint: any) => constraint.kind === 'primary_key' || constraint.kind === 'unique');
     if (checkConstraints.length > 0) {

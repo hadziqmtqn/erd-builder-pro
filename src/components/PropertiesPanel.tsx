@@ -16,6 +16,7 @@ import { ColumnTypeSelect } from './ColumnTypeSelect';
 import TableCodePanel from './diagram/TableCodePanel';
 import { normalizeColumnDefault, supportsColumnLength, supportsNumericPrecision } from '@/lib/column-metadata';
 import { reorderColumns } from '@/lib/reorder-columns';
+import { fitTableDetails } from '@/lib/table-details';
 
 const THEME_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#3b82f6', '#10b981', '#f59e0b', '#ef4444'];
 const DEFAULT_VARCHAR_LENGTH = 255;
@@ -289,10 +290,8 @@ export default function PropertiesPanel({
   };
 
   const deleteColumn = (colId: string) => {
-    const updated = {
-      ...editingEntity,
-      columns: editingEntity.columns.filter(c => c.id !== colId),
-    };
+    const columns = editingEntity.columns.filter(c => c.id !== colId);
+    const updated = { ...editingEntity, ...fitTableDetails(editingEntity, columns), columns };
     setEditingEntity(updated);
     syncWithParent(updated, true); // Immediate save for deletion
   };

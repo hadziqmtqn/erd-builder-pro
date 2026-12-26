@@ -1,6 +1,7 @@
 import { Column, Entity } from '../types';
 import { normalizeColumnDefault, supportsColumnLength } from './column-metadata';
 import { hasNamedUniqueIndex, metadataColumns, mysqlKeyPrefix, mysqlText, tableMetadataSQL } from './sql-table-metadata';
+import { fitTableDetails } from './table-details';
 
 export type SQLType = 'mysql' | 'postgresql' | 'laravel';
 
@@ -15,12 +16,13 @@ export interface ForeignKeyConstraint {
 
 function tableMetadataLaravel(entity: Entity): string {
   const lines: string[] = [];
+  const { constraints = [], indexes = [] } = fitTableDetails(entity, entity.columns);
   const columnUnique = new Set(entity.columns.filter(column => column.is_unique).map(column => column.name));
   const columnPrimary = new Set(entity.columns.filter(column => column.is_pk).map(column => column.name));
   const columns = (ids: string[]) => metadataColumns(entity, ids).map(name => `'${name.replace(/'/g, "\\'")}'`).join(', ');
   const named = (name: string | null | undefined) => name ? `, '${name.replace(/'/g, "\\'")}'` : '';
 
-  for (const constraint of entity.constraints || []) {
+  for (const constraint of constraints) {
     const names = metadataColumns(entity, constraint.column_ids || []);
     if (names.length === 0) continue;
     if (constraint.kind === 'primary_key' && !(names.length === 1 && columnPrimary.has(names[0]))) {
@@ -30,7 +32,7 @@ function tableMetadataLaravel(entity: Entity): string {
     }
   }
 
-  for (const index of entity.indexes || []) {
+  for (const index of indexes) {
     const names = metadataColumns(entity, index.column_ids || []);
     if (names.length === 0 || (names.length === 1 && index.is_unique && columnUnique.has(names[0]))) continue;
     const method = index.is_unique ? 'unique' : 'index';
@@ -42,12 +44,13 @@ function tableMetadataLaravel(entity: Entity): string {
 
 function tableMetadataPrisma(entity: Entity): string[] {
   const lines: string[] = [];
+  const { constraints = [], indexes = [] } = fitTableDetails(entity, entity.columns);
   const columnUnique = new Set(entity.columns.filter(column => column.is_unique).map(column => column.name));
   const columnPrimary = new Set(entity.columns.filter(column => column.is_pk).map(column => column.name));
   const columns = (ids: string[]) => metadataColumns(entity, ids).join(', ');
   const mapped = (name: string | null | undefined) => name ? `, map: "${name.replace(/"/g, '\\"')}"` : '';
 
-  for (const constraint of entity.constraints || []) {
+  for (const constraint of constraints) {
     const names = metadataColumns(entity, constraint.column_ids || []);
     if (names.length === 0) continue;
     if (constraint.kind === 'primary_key' && !(names.length === 1 && columnPrimary.has(names[0]))) {
@@ -57,7 +60,7 @@ function tableMetadataPrisma(entity: Entity): string[] {
     }
   }
 
-  for (const index of entity.indexes || []) {
+  for (const index of indexes) {
     const names = metadataColumns(entity, index.column_ids || []);
     if (names.length === 0 || (names.length === 1 && index.is_unique && columnUnique.has(names[0]))) continue;
     lines.push(`  @@${index.is_unique ? 'unique' : 'index'}([${columns(index.column_ids || [])}]${mapped(index.name)})`);
@@ -68,6 +71,7 @@ function tableMetadataPrisma(entity: Entity): string[] {
 
 function tableMetadataGoravel(entity: Entity): string[] {
   const lines: string[] = [];
+  const { constraints = [], indexes = [] } = fitTableDetails(entity, entity.columns);
   const columnUnique = new Set(entity.columns.filter(column => column.is_unique).map(column => column.name));
   const columnPrimary = new Set(entity.columns.filter(column => column.is_pk).map(column => column.name));
   const args = (names: string[]) => names.map(name => `"${name.replace(/"/g, '\\"')}"`).join(', ');
@@ -75,7 +79,7 @@ function tableMetadataGoravel(entity: Entity): string[] {
   for (const column of entity.columns) {
     if (column.is_unique && !column.is_pk) lines.push(`      table.Unique("${column.name.replace(/"/g, '\\"')}")`);
   }
-  for (const constraint of entity.constraints || []) {
+  for (const constraint of constraints) {
     const names = metadataColumns(entity, constraint.column_ids || []);
     if (names.length === 0) continue;
     if (constraint.kind === 'primary_key' && !(names.length === 1 && names[0] === 'id' && columnPrimary.has(names[0]))) {
@@ -84,7 +88,7 @@ function tableMetadataGoravel(entity: Entity): string[] {
       lines.push(`      table.Unique(${args(names)})`);
     }
   }
-  for (const index of entity.indexes || []) {
+  for (const index of indexes) {
     const names = metadataColumns(entity, index.column_ids || []);
     if (names.length === 0 || (names.length === 1 && index.is_unique && columnUnique.has(names[0]))) continue;
     lines.push(`      table.${index.is_unique ? 'Unique' : 'Index'}(${args(names)})`);

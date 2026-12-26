@@ -206,4 +206,36 @@ describe('computeSchemaDiff', () => {
     expect(merged.nodes.map(node => node.data.name)).toEqual(['users']);
     expect(merged.edges).toEqual([]);
   });
+
+  it('drops the indexes and constraints of a deleted column, also when only the column is approved (BUG-171)', () => {
+    const current = [makeNode('users', ['id', 'email', 'status'])];
+    current[0].data.constraints = [
+      { id: 'filled', entity_id: 'users', kind: 'check', column_ids: [], expression: "email <> ''" },
+      { id: 'once', entity_id: 'users', kind: 'unique', name: 'users_status_id', column_ids: ['2', '0'] },
+    ];
+    current[0].data.indexes = [
+      { id: 'pair', entity_id: 'users', name: 'users_email_status', column_ids: ['1', '2'], is_unique: true },
+      { id: 'own', entity_id: 'users', name: 'users_email', column_ids: ['1'] },
+    ];
+    const proposed = [makeNode('users', ['id', 'email'])];
+    const diff = computeSchemaDiff(current, [], proposed, []);
+    expect(diff.changes.map(change => change.id)).toEqual(['table:users', 'column:users.status']);
+
+    const { data } = mergeSchemaChanges(current, [], proposed, [], diff, ['column:users.status']).nodes[0];
+    expect(data.columns.map(column => column.name)).toEqual(['id', 'email']);
+    expect(data.constraints).toEqual([current[0].data.constraints[0]]);
+    expect(data.indexes).toEqual([current[0].data.indexes[1]]);
+  });
+
+  it('leaves the indexes alone when the deleted column is not approved (BUG-171)', () => {
+    const current = [makeNode('users', ['id', 'email', 'status'])];
+    current[0].data.indexes = [{ id: 'pair', entity_id: 'users', name: 'users_email_status', column_ids: ['1', '2'], is_unique: true }];
+    const proposed = [makeNode('users', ['id', 'email', 'nick'])];
+    const diff = computeSchemaDiff(current, [], proposed, []);
+
+    const { data } = mergeSchemaChanges(current, [], proposed, [], diff, ['column:users.nick']).nodes[0];
+    expect(data.columns.map(column => column.name)).toEqual(['id', 'email', 'status', 'nick']);
+    expect(data.indexes).toEqual(current[0].data.indexes);
+    expect(data).not.toHaveProperty('constraints');
+  });
 });
