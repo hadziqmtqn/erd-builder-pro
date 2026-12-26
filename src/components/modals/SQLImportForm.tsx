@@ -6,7 +6,7 @@ import CodeMirror from '@uiw/react-codemirror';
 import { sql as sqlLang } from '@codemirror/lang-sql';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { parseSQLToERD } from '@/lib/sqlParser';
-import { addSQLTables, mergeSQLTables, type ErdCanvas } from '@/lib/sql-import-merge';
+import { importSQLTables, mergeSQLTables, type ErdCanvas } from '@/lib/sql-import-merge';
 import { FileCode, Upload, AlertCircle, Loader2 } from 'lucide-react';
 import { DraftType } from '@/types';
 import { BroadcastMessageType } from '@/hooks/useBroadcastChannel';
@@ -97,8 +97,9 @@ export function SQLImportForm({
           return;
         }
 
-        if (mergeSQLTables(canvas, result).updated.length > 0) setReviewed(result);
-        else applyImport(addSQLTables(canvas, result), 0, result.nodes.length);
+        const imported = importSQLTables(canvas, result);
+        if (imported.updated.length > 0) setReviewed(result);
+        else applyImport(imported, 0, imported.added.length);
         setIsImporting(false);
       } catch (err) {
         console.error(err);

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Edge } from '@xyflow/react';
 import { applyDBMLMetadata, erdToDBML } from '../dbml-converter';
 import { loadDbmlCore } from '../dbml-core';
-import { addSQLTables, mergeSQLTables, type ErdCanvas } from '../sql-import-merge';
+import { addSQLTables, importSQLTables, mergeSQLTables, type ErdCanvas } from '../sql-import-merge';
 import { parseSQLToERD } from '../sqlParser';
 import { outlineErd } from './fixtures/erd-outline';
 
@@ -206,6 +206,33 @@ describe('SQL import without a review (BUG-144)', () => {
       'posts.user_id > users.id', 'posts_imported_1.user_id > users_imported_1.id', 'posts_imported_2.user_id > users_imported_2.id',
     ]);
     expect(tables.users_imported_1.indexes).toEqual(tables.users.indexes);
+  });
+
+  it('adds only the new tables when the others are on the canvas as they are', () => {
+    const canvas = addSQLTables(EMPTY, parseSQLToERD(canvasSql));
+    const next = importSQLTables(canvas, parseSQLToERD(`${canvasSql}
+      CREATE TABLE comments (id BIGINT PRIMARY KEY, post_id BIGINT NOT NULL REFERENCES posts (id));`));
+    const { tables, relations } = outlineErd(next);
+    expect(next.updated).toEqual([]);
+    expect(next.added).toEqual(['comments']);
+    expect(Object.keys(tables)).toEqual(['users', 'posts', 'comments']);
+    expect(relations.map(({ from, to }) => `${from} > ${to}`)).toEqual(['posts.user_id > users.id', 'comments.post_id > posts.id']);
+    expect(next.nodes.slice(0, 2).map(node => node.id)).toEqual(canvas.nodes.map(node => node.id));
+  });
+
+  it('adds a copy when the canvas has every table as it is', () => {
+    const canvas = addSQLTables(EMPTY, parseSQLToERD(canvasSql));
+    const next = importSQLTables(canvas, parseSQLToERD(canvasSql));
+    expect(next.updated).toEqual([]);
+    expect(next.added).toEqual(['users_imported_1', 'posts_imported_1']);
+    expect(Object.keys(outlineErd(next).tables)).toEqual(['users', 'posts', 'users_imported_1', 'posts_imported_1']);
+  });
+
+  it('places the tables of a first import as they were parsed', () => {
+    const imported = parseSQLToERD(canvasSql);
+    const { updated, added, ...next } = importSQLTables(EMPTY, imported);
+    expect({ updated, added }).toEqual({ updated: [], added: ['users', 'posts'] });
+    expect(next).toEqual(addSQLTables(EMPTY, imported));
   });
 
   it('still matches the SQL after a save filled in the metadata from DBML', () => {

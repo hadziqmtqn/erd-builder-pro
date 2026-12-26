@@ -182,7 +182,24 @@ Ref posts_user_fk: posts.user_id > users.id [delete: cascade, update: restrict]`
   it('writes a check of a MySQL import with the quotes of the other dialect', () => {
     const { nodes, edges } = parseSQLToERD("CREATE TABLE `a` (`Order` INT, `n` INT, CHECK (`Order` > 0 AND `n` <> '`n`x'));");
     expect(generateAllTablesCode('mysql', nodes, edges, 'qa')).toContain('ALTER TABLE `a` ADD CHECK (`order` > 0');
-    expect(generateAllTablesCode('postgresql', nodes, edges, 'qa')).toContain('ALTER TABLE "a" ADD CHECK ("order" > 0 AND "n" <>');
+    expect(generateAllTablesCode('postgresql', nodes, edges, 'qa')).toContain(`ALTER TABLE "a" ADD CHECK ("order" > 0 AND "n" <> '\`n\`x');`);
+  });
+
+  it.each([
+    ['PostgreSQL', `CREATE TABLE "a" ("Order" INT, "n" TEXT, CHECK ("Order" > 0 AND "n" <> 'the "Order" of "n"'));`,
+      `"order" > 0 AND "n" <> 'the "Order" of "n"'`],
+    ['PostgreSQL, after a backslash', `CREATE TABLE "a" ("Order" INT, "n" TEXT, CHECK ("n" <> 'C:\\' AND "n" <> 'my "Order"'));`,
+      `"n" <> 'C:\\' AND "n" <> 'my "Order"'`],
+    ['PostgreSQL, in an E text', `CREATE TABLE "a" ("Order" INT, "n" TEXT, CHECK ("n" <> E'it\\'s "Order"' AND "Order" > 0));`,
+      `"n" <> E'it\\'s "Order"' AND "order" > 0`],
+    ['PostgreSQL, in an array', `CREATE TABLE "a" ("Order" TEXT, "n" TEXT, CHECK ("n" = ANY (ARRAY["Order", 'my "Order"'])));`,
+      `"n" = ANY (ARRAY["order", 'my "Order"'])`],
+    ['MySQL', "CREATE TABLE `a` (`Order` INT, `n` TEXT, CHECK (`Order` > 0 AND `n` <> 'it\\'s `Order`' AND `n` <> \"Order\"));",
+      "`order` > 0 AND `n` <> 'it\\'s `Order`' AND `n` <> \"Order\""],
+  ])('keeps the text in a check as written: %s', (dialect, sql, expression) => {
+    const { nodes, edges } = parseSQLToERD(sql);
+    expect(nodes[0].data.constraints?.map(constraint => constraint.expression)).toEqual([expression]);
+    expect(generateAllTablesCode(dialect === 'MySQL' ? 'mysql' : 'postgresql', nodes, edges, 'qa')).toContain(`ADD CHECK (${expression});`);
   });
 
   it('writes defaults of a MySQL dump that PostgreSQL accepts', () => {
