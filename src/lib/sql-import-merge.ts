@@ -194,14 +194,20 @@ function mergeRelations(
 
 // ─── IMPORT ───────────────────────────────────────────────
 
-/** Adds every table of the SQL. A table whose name is taken gets a name of its own. */
+/** Adds every table of the SQL. A table whose name is taken gets a name of its own, so the canvas can hold copies. */
 export function addSQLTables(canvas: ErdCanvas, imported: ErdCanvas): ErdCanvas {
   const nodes = separateTables(imported.nodes.reduce((placed, node) => [...placed, withFreeName(node, placed)], canvas.nodes));
   return { nodes, edges: [...canvas.edges, ...alignErdHandles(nodes, imported.edges)] };
 }
 
+interface SQLImport extends ErdCanvas {
+  updated: SQLImportTable[];
+  /** The names of the new tables. */
+  added: string[];
+}
+
 /** Brings the tables of the SQL that are on the canvas up to date, and adds the others. */
-export function mergeSQLTables(canvas: ErdCanvas, imported: ErdCanvas): ErdCanvas & { updated: SQLImportTable[]; added: string[] } {
+export function mergeSQLTables(canvas: ErdCanvas, imported: ErdCanvas): SQLImport {
   const merged = [...canvas.nodes];
   const tables = new Map<string, Node<Entity>>();
   const changes = new Map(canvas.nodes.map(node => [node.id, [] as SQLImportChange[]]));
@@ -229,4 +235,12 @@ export function mergeSQLTables(canvas: ErdCanvas, imported: ErdCanvas): ErdCanva
     updated: canvas.nodes.map(node => ({ name: node.data.name, changes: changes.get(node.id)! })).filter(table => table.changes.length > 0),
     added: merged.slice(canvas.nodes.length).map(node => node.data.name),
   };
+}
+
+/** Merges the SQL. When the canvas has every table as it is, there is nothing to merge, and each table comes as a copy. */
+export function importSQLTables(canvas: ErdCanvas, imported: ErdCanvas): SQLImport {
+  const merged = mergeSQLTables(canvas, imported);
+  if (merged.updated.length > 0 || merged.added.length > 0) return merged;
+  const copies = addSQLTables(canvas, imported);
+  return { ...copies, updated: [], added: copies.nodes.slice(canvas.nodes.length).map(node => node.data.name) };
 }

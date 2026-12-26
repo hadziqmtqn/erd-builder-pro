@@ -1,5 +1,6 @@
 import type { Column, Entity, TableConstraint, TableIndex } from '../types';
 import type { ParsedSchema, ParsedTable } from './sql-clauses.js';
+import { replaceQuotedNames } from './sql-lexer.js';
 
 export interface ParsedRelation {
   sourceTable: string;
@@ -33,8 +34,8 @@ export function applyTableDetails(entity: Entity, table: ParsedTable): void {
   for (const { type, name, expression: source } of table.constraints) {
     if (type !== 'CHECK' || !source) continue;
     // Columns are imported in lower case, and a quoted name in the check has to match them.
-    const expression = source.replace(/(["`])(.+?)\1/g, quoted => (
-      entity.columns.some(column => column.name === quoted.slice(1, -1).toLowerCase()) ? quoted.toLowerCase() : quoted
+    const expression = replaceQuotedNames(source, (columnName, quoted) => (
+      entity.columns.some(column => column.name === columnName.toLowerCase()) ? quoted.toLowerCase() : quoted
     ));
     if (constraints.some(item => (name ? item.name === name : item.expression === expression))) continue;
     constraints.push({ id: metadataId('constraint', table.name, name || expression, constraints), entity_id: entity.id, kind: 'check', name, column_ids: [], expression });

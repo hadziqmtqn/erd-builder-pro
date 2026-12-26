@@ -145,6 +145,25 @@ export function tokensToText(tokens: SqlToken[]): string {
   return tokens.map((token, index) => `${token.spaced && index > 0 ? ' ' : ''}${token.raw}`).join('');
 }
 
+/**
+ * Rewrites the names in quotes and keeps everything else as written, also what looks like a name inside a text.
+ * `replace` gets a name without and with its quotes.
+ */
+export function replaceQuotedNames(sql: string, replace: (name: string, quoted: string) => string): string {
+  const mysqlEscapes = !isPostgres(sql);
+  const parts: string[] = [];
+  for (let pos = 0; pos < sql.length;) {
+    // E'…' has backslash escapes in PostgreSQL too. A `[` opens an array, which can hold names.
+    const escapes = mysqlEscapes || /(?:^|\W)e$/i.test(sql.slice(Math.max(0, pos - 2), pos));
+    const end = sql[pos] === '[' ? pos + 1 : stepOver(sql, pos, escapes).end;
+    parts.push(sql.slice(pos, end));
+    pos = end;
+  }
+  // Next to `names`, "…" is a MySQL text.
+  const quote = parts.some(part => part[0] === '`') ? '`' : '"';
+  return parts.map(part => (part[0] === quote ? replace(readQuoted(part, 0, false).value, part) : part)).join('');
+}
+
 export class SqlTokenStream {
   private tokens: SqlToken[];
   private idx = 0;

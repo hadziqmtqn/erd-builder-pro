@@ -1,4 +1,5 @@
 import type { Column, Entity } from '../types';
+import { replaceQuotedNames } from './sql-lexer';
 import { isAutomaticUniqueName } from './sql-metadata';
 
 export type SQLDialect = 'mysql' | 'postgresql';
@@ -71,8 +72,8 @@ export function tableMetadataSQL(entity: Entity, dialect: SQLDialect, taken: Set
     if (constraint.kind === 'check') {
       if (!constraint.expression) continue;
       // The expression keeps the quotes of the SQL it came from: `name` in MySQL, "name" in PostgreSQL.
-      const expression = constraint.expression.replace(/(["`])(.+?)\1/g, (quoted, _quote, name) => (
-        entity.columns.some(column => column.name === name) ? quoteIdentifier(name, dialect) : quoted
+      const expression = replaceQuotedNames(constraint.expression, (columnName, quoted) => (
+        entity.columns.some(column => column.name === columnName) ? quoteIdentifier(columnName, dialect) : quoted
       ));
       const name = constraint.name || (columns.length > 0 ? `${entity.name}_check_${columns.join('_')}` : '');
       statements.push(`ALTER TABLE ${table} ADD ${name ? `CONSTRAINT ${checkName(metadataName(name, ''))} ` : ''}CHECK (${expression});`);
