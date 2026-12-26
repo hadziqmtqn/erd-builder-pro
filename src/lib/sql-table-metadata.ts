@@ -1,6 +1,7 @@
 import type { Column, Entity } from '../types';
 import { replaceQuotedNames } from './sql-lexer';
 import { isAutomaticUniqueName } from './sql-metadata';
+import { fitTableDetails } from './table-details';
 
 export type SQLDialect = 'mysql' | 'postgresql';
 
@@ -57,6 +58,7 @@ export function mysqlKeyPrefix(column: Column): number {
 export function tableMetadataSQL(entity: Entity, dialect: SQLDialect, taken: Set<string>): string {
   const table = quoteIdentifier(entity.name.toLowerCase(), dialect);
   const statements: string[] = [];
+  const { constraints = [], indexes = [] } = fitTableDetails(entity, entity.columns);
   const columnUnique = new Set(entity.columns.filter(column => column.is_unique).map(column => column.name));
   const columnPrimary = new Set(entity.columns.filter(column => column.is_pk).map(column => column.name));
   const keyColumn = (name: string) => {
@@ -67,7 +69,7 @@ export function tableMetadataSQL(entity: Entity, dialect: SQLDialect, taken: Set
   const indexName = (name: string) => quoteIdentifier(dialect === 'postgresql' ? freeName(name, entity.name, taken) : name, dialect);
   const checkName = (name: string) => quoteIdentifier(dialect === 'mysql' ? freeName(name, entity.name, taken) : name, dialect);
 
-  for (const constraint of entity.constraints || []) {
+  for (const constraint of constraints) {
     const columns = metadataColumns(entity, constraint.column_ids || []);
     if (constraint.kind === 'check') {
       if (!constraint.expression) continue;
@@ -96,7 +98,7 @@ export function tableMetadataSQL(entity: Entity, dialect: SQLDialect, taken: Set
     statements.push(`CREATE UNIQUE INDEX ${indexName(`${entity.name}_${column.name}_unique`)} ON ${table} (${keyColumn(column.name)});`);
   }
 
-  for (const index of entity.indexes || []) {
+  for (const index of indexes) {
     const columns = metadataColumns(entity, index.column_ids || []);
     if (columns.length === 0) continue;
     if (columns.length === 1 && index.is_unique && columnUnique.has(columns[0]) && isAutomaticUniqueName(index.name, entity.name, columns[0])) continue;

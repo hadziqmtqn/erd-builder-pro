@@ -43,6 +43,17 @@ describe('DBML text after Undo', () => {
     expect(undo(text, canvas => removeTable(canvas, 'orders')).back(1)).toBe(text);
   });
 
+  it('has the index of a deleted column again, and never one on the columns that were left (BUG-171)', () => {
+    const { texts, back } = undo(sales, canvas => {
+      const { data } = tableOf(canvas, 'orders');
+      data.columns = data.columns.filter(column => column.name !== 'status');
+    });
+
+    expect(texts[1]).toContain('user_id int [ref: > U.id] // the buyer');
+    expect(texts[1]).not.toContain('by_user');
+    expect(back(1)).toBe(sales);
+  });
+
   it('has the comments again while two new columns still have the same name', () => {
     const { texts, back } = undo(sales,
       canvas => { tableOf(canvas, 'users').data.columns.push(newColumn('new_column'), { ...newColumn('new_column'), id: 'second' }); },

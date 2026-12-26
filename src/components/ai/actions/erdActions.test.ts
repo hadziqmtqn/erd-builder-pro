@@ -152,3 +152,53 @@ describe('BUG-144 AI Append keeps the details of the generated schema', () => {
     expect(computeSchemaDiff(current.nodes, current.edges, nodes, edges).changes).toEqual([]);
   });
 });
+
+describe('BUG-171 a column that AI removes takes its indexes and constraints along', () => {
+  beforeAll(async () => { await loadDbmlCore(); }, 60_000);
+
+  const canvas = () => {
+    const erd = dbmlToERD(`Table users {
+      id BIGINT [pk, not null]
+      email VARCHAR(255)
+      status VARCHAR(20)
+      Checks {
+        \`email <> ''\` [name: 'email_filled']
+      }
+      Indexes {
+        (email, status) [unique, name: 'users_email_status']
+        (status, email) [name: 'users_status_email']
+        (email, id) [name: 'users_email_id']
+      }
+    }`);
+    const { data } = erd.nodes[0];
+    data.constraints!.push({
+      id: 'once', entity_id: data.id, kind: 'unique', name: 'users_status_id', column_ids: ['status', 'id'].map(name => data.columns.find(column => column.name === name)!.id),
+    });
+    return erd;
+  };
+  const drop = (table: string, ...columns: string[]) => JSON.stringify({ [table]: { mutations: columns.map(column => ({ type: 'drop_column', column })) } });
+  const apply = ({ nodes, edges }: ReturnType<typeof canvas>, actionId: string, content: string) => (
+    outlineErd(applyToErdContent(nodes, edges, actionId, content, { selectedNodeId: nodes[0].id, selectedNodeIds: [nodes[0].id] })!).tables
+  );
+
+  it.each([
+    ['Edit Column drops', 'erd-edit-column', drop('users', 'status')],
+    ['Append leaves out of its SQL', 'erd-generate-sql', 'CREATE TABLE users (id BIGINT PRIMARY KEY, email VARCHAR(255), nick VARCHAR(20));'],
+    ['Append leaves out of its DBML', 'erd-generate-sql', 'Table users {\n  id BIGINT [pk, not null]\n  email VARCHAR(255)\n}'],
+  ])('that AI %s', (_route, actionId, content) => {
+    const { users } = apply(canvas(), actionId, content);
+
+    expect(Object.keys(users.columns)).not.toContain('status');
+    expect(users.constraints).toEqual([{ kind: 'check', name: 'email_filled', columns: [], expression: "email <> ''" }]);
+    expect(users.indexes).toMatchObject([{ name: 'users_email_id', columns: ['email', 'id'] }]);
+  });
+
+  it.each([
+    ['Edit Column', 'erd-edit-column', drop('seats', 'slot')],
+    ['Append', 'erd-generate-sql', 'CREATE TABLE seats (team_id BIGINT, user_id BIGINT, PRIMARY KEY (team_id, user_id));'],
+  ])('%s keeps the primary key on the columns that are left', (_route, actionId, content) => {
+    const seats = dbmlToERD('Table seats {\n  team_id BIGINT\n  user_id BIGINT\n  slot BIGINT\n  Indexes {\n    (team_id, user_id, slot) [pk, name: "seats_pk"]\n  }\n}');
+
+    expect(apply(seats, actionId, content).seats.constraints).toMatchObject([{ kind: 'primary_key', name: 'seats_pk', columns: ['team_id', 'user_id'] }]);
+  });
+});

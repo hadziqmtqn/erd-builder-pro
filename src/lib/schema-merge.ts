@@ -2,6 +2,7 @@ import { Edge, Node } from '@xyflow/react';
 import { Column, Entity } from '@/types';
 import { DiffResult, relationKey } from './schema-diff';
 import { separateTables } from './erd-geometry';
+import { fitTableDetails } from './table-details';
 
 const key = (value: string) => value.trim().toLowerCase();
 const columnIdFromHandle = (handle?: string | null) => handle?.replace(/^col-/, '').replace(/-(source|target)(-(l|r))?$/, '');
@@ -57,19 +58,12 @@ export function mergeSchemaChanges(
       const change = changes.get(`column:${name}.${columnName}`);
       if (change && approved.has(change.id)) columns.push(proposedColumn);
     }
-    const finalColumnIds = new Set(columns.map(column => String(column.id)));
-    const metadataFitsColumns = (columnIds: string[] = []) => columnIds.every(id => finalColumnIds.has(String(id)));
+    const details = applyTableMetadata
+      ? { comment: proposed.data.comment, constraints: proposed.data.constraints || [], indexes: proposed.data.indexes || [] }
+      : current.data;
     finalNodes.push({
       ...current,
-      data: {
-        ...current.data,
-        ...(applyTableMetadata ? {
-          comment: proposed.data.comment,
-          constraints: (proposed.data.constraints || []).filter(item => metadataFitsColumns(item.column_ids)),
-          indexes: (proposed.data.indexes || []).filter(item => metadataFitsColumns(item.column_ids)),
-        } : {}),
-        columns: columns as Column[],
-      },
+      data: { ...current.data, ...details, ...fitTableDetails(details, columns), columns: columns as Column[] },
     });
   }
   for (const [name, proposed] of proposedByName) {

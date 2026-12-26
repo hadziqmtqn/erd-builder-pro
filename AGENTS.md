@@ -131,6 +131,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 - **Edge dedup**: canonical relation key from both endpoints sorted before comparison. Name-based fallback for stale IDs.
 - **Edge handle self-heal**: after flip (drag PK→FK), recomputes suffix matching side position. Detects impossible suffix pairs (source+target) and rewrites.
 - **4 handles per column**: `-target` (left), `-source-l` (left), `-source` (right), `-target-r` (right).
+- **Deleted columns (BUG-171)**: a constraint or index that uses a deleted column goes as a whole, never onto the columns that are left, because a narrower unique rule refuses valid rows. Code that takes a column out of a table also takes its `constraints` and `indexes` from `fitTableDetails` (`src/lib/table-details.ts`). Every export does the same for ERDs that older versions saved with the id of a deleted column. Only a primary key stays, on the columns still marked as the key.
 
 ### Drag Performance
 - `styledNodes`/`styledEdges` preserve references — only create new objects for nodes whose selected state changed.

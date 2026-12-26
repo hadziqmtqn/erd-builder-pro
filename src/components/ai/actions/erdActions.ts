@@ -8,6 +8,7 @@ import { parseTypeModifiers, supportsColumnLength, supportsNumericPrecision } fr
 import { extractDBML } from '../chatUtils.js';
 import { separateTables, tableSize } from '../../../lib/erd-geometry.js';
 import { relationKey, relationKeyFor } from '../../../lib/schema-diff.js';
+import { fitTableDetails } from '../../../lib/table-details.js';
 
 function cleanIdentifier(id: string): string {
   return id.replace(/["`[\]]/g, '').trim();
@@ -82,12 +83,14 @@ function mergeIntoDiagram(
         );
         return existingCol ? { ...parsedCol, id: existingCol.id } : parsedCol;
       });
+      const details = mergeTableDetails(existing.data, mergedColumns, parsedNode.data);
       mergedNodes[mergedNodes.indexOf(existing)] = {
         ...existing,
         selected: undefined,
         data: {
           ...existing.data,
-          ...mergeTableDetails(existing.data, mergedColumns, parsedNode.data),
+          ...details,
+          ...fitTableDetails(details, mergedColumns),
           columns: mergedColumns,
         },
       };
@@ -412,6 +415,7 @@ function applySingleColumnChanges(
     selected: undefined,
     data: {
       ...node.data,
+      ...fitTableDetails(node.data, columns),
       columns,
     },
   };
