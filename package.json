@@ -193,7 +193,7 @@
     "brace-expansion": "^5.0.12",
     "effect": "^3.22.1",
     "fast-uri": "^3.1.8",
-    "hono": "^4.13.18",
+    "hono": "^4.13.28",
     "immutable": "^4.3.9",
     "ip-address": "^10.7.2",
     "katex": "^0.18.2",
