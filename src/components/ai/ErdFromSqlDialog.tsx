@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useProjectFiles } from './useProjectFiles';
 import { extractDBML, extractSQL } from './chatUtils';
+import { diffErdColumns } from './erdColumnDiff';
 
 export interface ErdFromSqlDialogProps {
   schema: string;
@@ -84,63 +85,7 @@ export function ErdFromSqlDialog({
   // ── Memoized diff lines ──
   const erdDiff = useMemo(() => {
     if (!erdParsed || !erdExistingData || erdMode !== 'update') return null;
-    const existingByName = new Map<string, any>();
-    for (const node of erdExistingData.nodes) {
-      existingByName.set(node.data.name.toLowerCase(), node.data);
-    }
-
-    const diffRows: { tableName: string; isNew: boolean; oldCols: any[]; newCols: any[] }[] = [];
-    for (const node of erdParsed.nodes) {
-      const existing = existingByName.get(node.data.name.toLowerCase());
-      diffRows.push({
-        tableName: node.data.name,
-        isNew: !existing,
-        oldCols: (existing?.columns || []).map((c: any) => ({ name: c.name, type: c.type, is_pk: !!c.is_pk, is_nullable: !!c.is_nullable })),
-        newCols: (node.data.columns || []).map((c: any) => ({ name: c.name, type: c.type, is_pk: !!c.is_pk, is_nullable: !!c.is_nullable })),
-      });
-    }
-
-    const deletedTables: string[] = [];
-    for (const node of erdExistingData.nodes) {
-      if (!erdParsed.nodes.find((n: any) => n.data.name.toLowerCase() === node.data.name.toLowerCase())) {
-        deletedTables.push(node.data.name);
-      }
-    }
-
-    if (diffRows.length === 0) return null;
-
-    type DiffLine =
-      | { type: 'header'; tableName: string; isNew?: boolean }
-      | { type: 'add' | 'remove' | 'normal'; prefix: string; col: { name: string; type: string; is_pk: boolean; is_nullable: boolean } };
-
-    const diffLines: DiffLine[] = [];
-    for (const row of diffRows) {
-      diffLines.push({ type: 'header', tableName: row.tableName, isNew: row.isNew });
-
-      const oldByName = new Map(row.oldCols.map((c: any) => [c.name.toLowerCase(), c]));
-      const newByName = new Map(row.newCols.map((c: any) => [c.name.toLowerCase(), c]));
-      const allNames = new Set([...oldByName.keys(), ...newByName.keys()]);
-
-      for (const name of allNames) {
-        const old = oldByName.get(name);
-        const nw = newByName.get(name);
-
-        if (!old && nw) {
-          diffLines.push({ type: 'add', prefix: '+', col: nw });
-        } else if (old && !nw) {
-          diffLines.push({ type: 'remove', prefix: '-', col: old });
-        } else if (old && nw) {
-          const changed = old.type !== nw.type || old.is_nullable !== nw.is_nullable;
-          if (changed) {
-            diffLines.push({ type: 'remove', prefix: '-', col: old });
-            diffLines.push({ type: 'add', prefix: '+', col: nw });
-          } else {
-            diffLines.push({ type: 'normal', prefix: ' ', col: old });
-          }
-        }
-      }
-    }
-    return { diffLines, deletedTables };
+    return diffErdColumns(erdExistingData.nodes, erdParsed.nodes);
   }, [erdParsed, erdExistingData, erdMode]);
 
   // ── Fetch existing ERD data when user selects a target file for update ──
@@ -339,7 +284,7 @@ export function ErdFromSqlDialog({
                         </label>
                         <div className="rounded-lg border border-border/40 overflow-hidden max-h-75 overflow-y-auto custom-scrollbar text-[10px] font-mono leading-relaxed bg-muted/30">
                           <div className="divide-y divide-border/10">
-                            {erdDiff.diffLines.map((line: any, li: number) => {
+                            {erdDiff.diffLines.map((line, li) => {
                               if (line.type === 'header') {
                                 return (
                                   <div key={li} className="flex items-center gap-2 px-3 py-1.5 bg-muted border-b border-border/30">
@@ -365,6 +310,8 @@ export function ErdFromSqlDialog({
                                   <span className={colNameColor}>{line.col.name}</span>
                                   <span className={typeColor}>{line.col.type}</span>
                                   {line.col.is_nullable && <span className={nulColor}>?</span>}
+                                  {line.col.is_unique && <span className={nulColor}>UNIQUE</span>}
+                                  {line.col.default_value && <span className={nulColor}>DEFAULT {line.col.default_value}</span>}
                                 </div>
                               );
                             })}

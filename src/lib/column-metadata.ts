@@ -66,11 +66,17 @@ export function normalizeColumnDefault(value: string | null | undefined, isNulla
   return !isNullable && normalized?.toUpperCase() === 'NULL' ? null : normalized;
 }
 
+/** The default as a comparison shows it. A nullable column without one has NULL after an edit, and DBML escapes a quote as \'. */
+export function displayColumnDefault(column: { default_value?: string | null; is_nullable?: boolean }): string {
+  return (normalizeColumnDefault(column.default_value, Boolean(column.is_nullable)) ?? '').replace(/^null$/i, '').replace(/\\'/g, "''");
+}
+
 export function parseTypeModifiers(type?: string): { max_length: number | null; numeric_precision: number | null; numeric_scale: number | null } {
   const text = String(type || '');
   const match = text.match(/\((\d+)(?:\s*,\s*(\d+))?\)/);
   if (!match) return { max_length: null, numeric_precision: null, numeric_scale: null };
-  if (supportsColumnLength(text)) {
+  // The ERD shows no length for BIT, but the export needs it for a default of several bits.
+  if (supportsColumnLength(text) || typeName(text) === 'bit') {
     return { max_length: Number(match[1]), numeric_precision: null, numeric_scale: null };
   }
   if (supportsNumericPrecision(text)) {

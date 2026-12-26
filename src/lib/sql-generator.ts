@@ -1,5 +1,6 @@
-import { Entity } from '../types';
+import { Column, Entity } from '../types';
 import { normalizeColumnDefault, supportsColumnLength } from './column-metadata';
+import { hasNamedUniqueIndex, metadataColumns, mysqlKeyPrefix, mysqlText, tableMetadataSQL } from './sql-table-metadata';
 
 export type SQLType = 'mysql' | 'postgresql' | 'laravel';
 
@@ -10,60 +11,6 @@ export interface ForeignKeyConstraint {
   onDelete?: string | null;
   onUpdate?: string | null;
   constraintName?: string | null;
-}
-
-type SQLDialect = 'mysql' | 'postgresql';
-
-function quoteIdentifier(value: string, dialect: SQLDialect): string {
-  const quote = dialect === 'mysql' ? '`' : '"';
-  return `${quote}${value.replace(new RegExp(quote, 'g'), `${quote}${quote}`)}${quote}`;
-}
-
-function metadataColumns(entity: Entity, columnIds: string[]): string[] {
-  return columnIds
-    .map(id => entity.columns.find(column => column.id === id)?.name)
-    .filter((name): name is string => Boolean(name));
-}
-
-function metadataName(name: string | null | undefined, fallback: string): string {
-  return (name || fallback).replace(/\s+/g, '_');
-}
-
-function tableMetadataSQL(entity: Entity, dialect: SQLDialect): string {
-  const table = quoteIdentifier(entity.name.toLowerCase(), dialect);
-  const statements: string[] = [];
-  const columnUnique = new Set(entity.columns.filter(column => column.is_unique).map(column => column.name));
-  const columnPrimary = new Set(entity.columns.filter(column => column.is_pk).map(column => column.name));
-
-  for (const constraint of entity.constraints || []) {
-    const columns = metadataColumns(entity, constraint.column_ids || []);
-    if (columns.length === 0) continue;
-    const columnList = columns.map(column => quoteIdentifier(column, dialect)).join(', ');
-    const name = quoteIdentifier(metadataName(constraint.name, `${entity.name}_${constraint.kind}_${columns.join('_')}`), dialect);
-    if (constraint.kind === 'primary_key') {
-      if (columns.length === 1 && columnPrimary.has(columns[0])) continue;
-      statements.push(`ALTER TABLE ${table} ADD CONSTRAINT ${name} PRIMARY KEY (${columnList});`);
-    } else if (constraint.kind === 'unique') {
-      if (columns.length === 1 && columnUnique.has(columns[0])) continue;
-      statements.push(`ALTER TABLE ${table} ADD CONSTRAINT ${name} UNIQUE (${columnList});`);
-    } else if (constraint.kind === 'check' && constraint.expression) {
-      statements.push(`ALTER TABLE ${table} ADD CONSTRAINT ${name} CHECK (${constraint.expression});`);
-    }
-  }
-
-  for (const index of entity.indexes || []) {
-    const columns = metadataColumns(entity, index.column_ids || []);
-    if (columns.length === 0) continue;
-    if (columns.length === 1 && index.is_unique && columnUnique.has(columns[0])) continue;
-    const name = quoteIdentifier(metadataName(index.name, `${entity.name}_${index.is_unique ? 'unique' : 'idx'}_${columns.join('_')}`), dialect);
-    const unique = index.is_unique ? 'UNIQUE ' : '';
-    const algorithm = index.algorithm ? String(index.algorithm).toUpperCase() : '';
-    const using = algorithm && dialect === 'mysql' ? ` USING ${algorithm}` : '';
-    const postgresUsing = algorithm && dialect === 'postgresql' ? ` USING ${algorithm.toLowerCase()}` : '';
-    statements.push(`CREATE ${unique}INDEX ${name}${using} ON ${table}${postgresUsing} (${columns.map(column => quoteIdentifier(column, dialect)).join(', ')});`);
-  }
-
-  return statements.join('\n');
 }
 
 function tableMetadataLaravel(entity: Entity): string {
@@ -168,6 +115,10 @@ function mapType(type: string, target: SQLType, maxLength?: number | null, preci
       case 'uuid': return 'VARCHAR(36)';
       case 'ulid': return 'CHAR(26)';
       case 'json': return 'JSON';
+      case 'char':
+      case 'bit':
+      case 'binary':
+      case 'varbinary': return maxLength ? `${t.toUpperCase()}(${maxLength})` : t.toUpperCase();
       default: return t.toUpperCase();
     }
   }
@@ -191,6 +142,8 @@ function mapType(type: string, target: SQLType, maxLength?: number | null, preci
       case 'uuid': return 'UUID';
       case 'ulid': return 'CHAR(26)';
       case 'json': return 'JSONB';
+      case 'char':
+      case 'bit': return maxLength ? `${t.toUpperCase()}(${maxLength})` : t.toUpperCase();
       default: return t.toUpperCase();
     }
   }
@@ -222,7 +175,8 @@ export function toPascalCase(str: string, shouldSingularize: boolean = false): s
     .join('');
 }
 
-export function generateMySQL(entity: Entity): string {
+/** `takenNames` holds the names other tables of the same export have used. */
+export function generateMySQL(entity: Entity, takenNames = new Set<string>()): string {
   const tableName = entity.name.toLowerCase();
   const columns = entity.columns.map(col => {
     const type = mapType(col.type, 'mysql', col.max_length, col.numeric_precision, col.numeric_scale);
@@ -231,20 +185,25 @@ export function generateMySQL(entity: Entity): string {
     const enumValues = col.type.toLowerCase() === 'enum' && col.enum_values 
       ? `ENUM(${col.enum_values.split(',').map(v => `'${v.trim()}'`).join(', ')})`
       : type;
-    const defaultValue = normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
+    // A number that counts up by itself takes no default.
+    const isAutomatic = col.is_pk && /INT$/.test(type);
+    let defaultValue = isAutomatic ? null : normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
+    // MySQL takes a default on these types only as an expression.
+    if (defaultValue && /(TEXT|BLOB|JSON)$/.test(type) && !/^(null|\(.*\))$/is.test(defaultValue)) defaultValue = `(${defaultValue})`;
     const defaultClause = defaultValue ? ` DEFAULT ${defaultValue}` : '';
-    const unique = col.is_unique ? ' UNIQUE' : '';
-    const comment = col.comment ? ` COMMENT '${col.comment.replace(/'/g, "''")}'` : '';
+    const unique = col.is_unique && !hasNamedUniqueIndex(entity, col) && !mysqlKeyPrefix(col) ? ' UNIQUE' : '';
+    const comment = col.comment ? ` COMMENT ${mysqlText(col.comment)}` : '';
       
     return `  \`${col.name}\` ${enumValues}${defaultClause} ${nullable}${unique}${pk}${comment}`;
   }).join(',\n');
 
-  const tableComment = entity.comment ? ` COMMENT='${entity.comment.replace(/'/g, "''")}'` : '';
+  const tableComment = entity.comment ? ` COMMENT=${mysqlText(entity.comment)}` : '';
   const table = `CREATE TABLE \`${tableName}\` (\n${columns}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci${tableComment};`;
-  return [table, tableMetadataSQL(entity, 'mysql')].filter(Boolean).join('\n');
+  return [table, tableMetadataSQL(entity, 'mysql', takenNames)].filter(Boolean).join('\n');
 }
 
-export function generatePostgreSQL(entity: Entity): string {
+/** `takenNames` holds the names other tables of the same export have used. */
+export function generatePostgreSQL(entity: Entity, takenNames = new Set<string>()): string {
   const tableName = entity.name.toLowerCase();
   const comments: string[] = [];
   const columns = entity.columns.map(col => {
@@ -252,14 +211,18 @@ export function generatePostgreSQL(entity: Entity): string {
     const nullable = col.is_nullable ? 'NULL' : 'NOT NULL';
     
     let columnType = type;
-    if (col.is_pk && (type === 'INTEGER' || type === 'BIGINT')) {
+    const isAutomatic = col.is_pk && (type === 'INTEGER' || type === 'BIGINT');
+    if (isAutomatic) {
       columnType = type === 'BIGINT' ? 'BIGSERIAL' : 'SERIAL';
     }
 
     const pk = col.is_pk ? ' PRIMARY KEY' : '';
-    const defaultValue = normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
+    // SERIAL is a default of its own.
+    let defaultValue = isAutomatic ? null : normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
+    // MySQL has numbers for booleans, and PostgreSQL refuses them.
+    if (type === 'BOOLEAN' && /^[01]$/.test(defaultValue || '')) defaultValue = defaultValue === '1' ? 'TRUE' : 'FALSE';
     const defaultClause = defaultValue ? ` DEFAULT ${defaultValue}` : '';
-    const unique = col.is_unique ? ' UNIQUE' : '';
+    const unique = col.is_unique && !hasNamedUniqueIndex(entity, col) ? ' UNIQUE' : '';
     
     // Handle ENUM for PG (simplified to CHECK constraint for direct SQL export)
     if (col.type.toLowerCase() === 'enum' && col.enum_values) {
@@ -274,7 +237,7 @@ export function generatePostgreSQL(entity: Entity): string {
 
   const table = `CREATE TABLE "${tableName}" (\n${columns}\n);`;
   if (entity.comment) comments.push(`COMMENT ON TABLE "${tableName}" IS '${entity.comment.replace(/'/g, "''")}';`);
-  const metadata = tableMetadataSQL(entity, 'postgresql');
+  const metadata = tableMetadataSQL(entity, 'postgresql', takenNames);
   return [table, comments.join('\n'), metadata].filter(Boolean).join('\n\n');
 }
 
@@ -327,7 +290,7 @@ export function generateLaravelMigration(entity: Entity, fkConstraints?: Foreign
       let chain = `$table->${method}(${args})`;
       if (col.is_nullable && !col.is_pk) chain += '->nullable()';
       if (col.is_unique) chain += '->unique()';
-      if (col.comment) chain += `->comment('${col.comment.replace(/'/g, "\\'")}')`;
+      if (col.comment) chain += `->comment('${col.comment.replace(/[\\']/g, '\\$&')}')`;
       
       return `    ${chain};`;
     }).join('\n');
