@@ -45,6 +45,7 @@ import { useSidebarHandlers } from '../hooks/useSidebarHandlers';
 import { useTrashHandlers } from '../hooks/useTrashHandlers';
 import { useWorkspaceCallbacks } from '../hooks/useWorkspaceCallbacks';
 import { useAutoSave } from '../hooks/useAutoSave';
+import { useReplaceActiveDocument } from '../hooks/useReplaceActiveDocument';
 import { useWaitingTableEdit } from '../hooks/useWaitingTableEdit';
 import { useDiagramNavigation } from '../hooks/useDiagramNavigation';
 import { useNoteNavigation } from '../hooks/useNoteNavigation';
@@ -329,7 +330,7 @@ export function WorkspaceProvider({
     notes, setNotes, activeNoteUid, setActiveNoteUid, bumpContentVersion, getContentVersion,
     fetchNotes, createNote, updateNote, deleteNote, moveNoteToProject, saveNote: saveNoteRaw,
     restoreNote, deleteNotePermanent,
-    notesTotal, isLoading: isNotesLoading, isItemLoading: isNoteItemLoading, selectNote, duplicateNote,
+    notesTotal, isLoading: isNotesLoading, isItemLoading: isNoteItemLoading, selectNote, showLatestNote, noteEdits, duplicateNote,
   } = useNotes(isGuest, shownDocuments);
 
   const {
@@ -352,7 +353,7 @@ export function WorkspaceProvider({
     flowcharts, setFlowcharts, activeFlowchartId, setActiveFlowchartId,
     fetchFlowcharts, createFlowchart, updateFlowchart, deleteFlowchart, moveFlowchartToProject, saveFlowchart: saveFlowchartRaw,
     restoreFlowchart, deleteFlowchartPermanent, flowchartsTotal,
-    isLoading: isFlowchartsLoading, isItemLoading: isFlowchartItemLoading, selectFlowchart,
+    isLoading: isFlowchartsLoading, isItemLoading: isFlowchartItemLoading, selectFlowchart, showLatestFlowchart, flowchartEdits,
   } = useFlowcharts(isGuest, shownDocuments);
 
   const saveNote = useCallback<typeof saveNoteRaw>(async (note, options) => (
@@ -453,17 +454,11 @@ export function WorkspaceProvider({
     }
   }, [activeDiagramId, nodes, edges, updateEntity, saveDiagram, viewportRef, syncDrafts, broadcastNodeUpdate]);
 
-  const { handleNoteChange, notesSaveTimeout, noteCloudSyncTimeoutRef } = useNoteChangeHandler({
+  const { handleNoteChange, notesSaveTimeout, cancelPendingNoteSaves } = useNoteChangeHandler({
     activeNoteUid, isIncomingSyncRef, notesRef, lastLoadedNoteIdRef,
     lastSaveCallRef, bumpContentVersion, saveNote, setNotes,
-    broadcastMessage, syncDrafts, isRefreshing, isNoteItemLoading,
+    broadcastMessage, syncDrafts, isNoteItemLoading, edits: noteEdits,
   });
-  const cancelPendingNoteSaves = useCallback(() => {
-    if (notesSaveTimeout.current) clearTimeout(notesSaveTimeout.current);
-    if (noteCloudSyncTimeoutRef.current) clearTimeout(noteCloudSyncTimeoutRef.current);
-    notesSaveTimeout.current = null;
-    noteCloudSyncTimeoutRef.current = null;
-  }, [notesSaveTimeout, noteCloudSyncTimeoutRef]);
 
   const { handleDrawingChange, saveDrawingNow } = useDrawingChangeHandler({
     activeDrawingId, drawingsRef, isDrawingSaved,
@@ -471,10 +466,10 @@ export function WorkspaceProvider({
     broadcastMessage, triggerDebouncedSync, isRefreshing,
   });
 
-  const { handleFlowchartChange, flowchartsSaveTimeoutRef } = useFlowchartChangeHandler({
+  const { handleFlowchartChange, flowchartsSaveTimeoutRef, cancelPendingFlowchartSave } = useFlowchartChangeHandler({
     activeFlowchartId, isIncomingSyncRef, flowchartsRef, lastLoadedFlowchartIdRef,
     lastSaveCallRef, setIsLocalSaving, saveFlowchart, setFlowcharts,
-    broadcastMessage, triggerDebouncedSync, isRefreshing, isFlowchartItemLoading,
+    broadcastMessage, triggerDebouncedSync, isFlowchartItemLoading, edits: flowchartEdits,
   });
 
   const { saveTimeoutRef, flushPendingSaves: flushAutoSave } = useAutoSave({
@@ -486,8 +481,7 @@ export function WorkspaceProvider({
     activeNoteUid, notes, saveNote,
     activeDrawingId, drawings, saveDrawing: saveDrawingNow,
     activeFlowchartId, flowcharts, saveFlowchart,
-    notesSaveTimeoutRef: notesSaveTimeout,
-    flowchartsSaveTimeoutRef,
+    flowchartsSaveTimeoutRef, flowchartEdits,
     syncDrafts,
   });
   const { waitingTableEditRef, updateTable, flushPendingSaves } = useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts });
@@ -559,6 +553,16 @@ export function WorkspaceProvider({
       setIsRefreshing(false);
     }
   }, [view, activeDiagramId, activeNoteUid, activeDrawingId, activeFlowchartId, selectDiagram, selectNote, selectDrawing, selectFlowchart, setActiveDiagramId, setDiagrams, getContentVersion]);
+
+  // A guest has no other editors and no version history.
+  const replaceActiveDocument = useReplaceActiveDocument(
+    !isGuest && view === 'notes' && activeNoteUid
+      ? { type: DraftType.NOTES, route: 'notes', uid: activeNoteUid, edits: noteEdits, cancelEdit: cancelPendingNoteSaves, show: showLatestNote }
+      : !isGuest && view === 'flowchart' && activeFlowchartId
+        ? { type: DraftType.FLOWCHART, route: 'flowcharts', uid: String(activeFlowchartId), edits: flowchartEdits, cancelEdit: cancelPendingFlowchartSave, show: showLatestFlowchart }
+        : null,
+    refreshActiveDocument, setIsRefreshing,
+  );
 
   useEffect(() => {
     const reload = () => { void refreshActiveDocument(); };
@@ -1119,7 +1123,7 @@ export function WorkspaceProvider({
   // These close over canvas state or are recreated on every render; fixed identities keep the context value
   // stable while dragging.
   const stableHandlers = useStableHandlers({
-    handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, handleEntityUpdate: updateTable, handleSidebarDiagramCreate,
+    handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, replaceActiveDocument, handleEntityUpdate: updateTable, handleSidebarDiagramCreate,
     handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate, handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
     handleHeaderExportSQL, executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
     addEntity, duplicateEntity, deleteEntity, deleteEdge, handleEdgeUpdate, handleEdgeFlip,

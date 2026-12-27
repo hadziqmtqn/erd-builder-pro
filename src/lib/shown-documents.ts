@@ -1,6 +1,7 @@
 import { DraftType } from '../types';
 import { localPersistence, type Draft } from './localPersistence';
 import { nextDraftTime, type DraftBase } from './draft-lineage';
+import { documentVersionKey, followRenames } from './diagramVersioning';
 
 /** The version of a loaded file; the server stores 0 as null for old files. Null when the response carries none. */
 export function documentVersion(document: { version?: unknown; _version?: unknown } | null | undefined): number | null {
@@ -62,5 +63,12 @@ export class ShownDocuments {
     if (draftAt > draft.updated_at) return;
     if (draftAt === draft.updated_at) this.shown.set(key, { version: draft.base_version ?? null, draftAt: null });
     await localPersistence.deleteDraft(type, id);
+  }
+
+  /** How many versions a loaded file is ahead of the one on screen, not counting this browser's own renames; 0 when either is unknown. */
+  async versionsAhead(type: DraftType, id: string | number, document: Parameters<typeof documentVersion>[0]): Promise<number> {
+    const loaded = documentVersion(document);
+    const onScreen = await this.version(type, id);
+    return loaded === null || onScreen === null ? 0 : loaded - await followRenames(documentVersionKey(type, id), onScreen);
   }
 }

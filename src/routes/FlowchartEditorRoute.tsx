@@ -4,7 +4,9 @@ import { useOutletContext, useParams } from 'react-router-dom';
 import { GitBranch } from 'lucide-react';
 import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { ERDCommentsProvider, type ERDCommentsConfig } from '@/components/diagram/ERDComments';
+import { useLoadLatestRequests } from '@/hooks/useReplaceActiveDocument';
 import type { TeamsState } from '@/hooks/useTeams';
+import { DraftType } from '@/types';
 
 import { FlowchartView } from '@/components/views/FlowchartView';
 
@@ -35,6 +37,8 @@ export function FlowchartEditorRoute() {
         }
       : null
   ), [commentsEnabled, ctx.user?.id, flowchartFileId, flowchartProjectId, flowchartProjectTeamId]);
+
+  useLoadLatestRequests(DraftType.FLOWCHART, activeFlowchart, ctx.replaceActiveDocument);
 
   // Safety net: URL has id but context hasn't synced yet
   const processedUrlRef = useRef(false);

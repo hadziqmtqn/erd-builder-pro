@@ -50,6 +50,7 @@ import { FlowchartExportModal } from '@/components/flowchart/FlowchartExportModa
 import { useUndoRedo } from '@/hooks/useUndoRedo';
 import { autoLayoutFlowchart } from '@/lib/autoLayoutFlowchart';
 import { isPendingFlowchartTarget, PENDING_FLOWCHART_EVENT, PENDING_FLOWCHART_TARGET } from '@/lib/pending-flowchart';
+import { onReplacedContent } from '@/lib/open-file-edits';
 import { useWorkspace } from '@/providers/WorkspaceContext';
 import type { FlowchartExportHandler } from '@/providers/WorkspaceContext';
 import { PrepareCommentAnchor, type CommentAnchor } from '@/components/diagram/ERDComments';
@@ -165,6 +166,10 @@ const FlowchartCanvas = React.memo(({
   // ── Derived (guaranteed stable number of hooks) ──
   const showLoader = isLoading && (!activeFlowchart || !activeFlowchart.data);
   useFlowchartHistoryShortcuts(!isReadOnly && !showLoader && !isAddingNode && !isClearingCanvas && !pendingDeleteIds && !selectedNodeId && !selectedEdgeId && !pendingPreview && !exportPreview, handleUndo, handleRedo);
+
+  // Applied AI content keeps the canvas from later loads, but not from a version that takes its place (BUG-191).
+  const flowchartUid = String(activeFlowchart?.uid ?? activeFlowchartId);
+  useEffect(() => onReplacedContent(flowchartUid, () => { pendingContentAppliedRef.current = false; }), [flowchartUid]);
 
   // Initialize from db or use defaults
   // Depend on activeFlowchain.data instead of just id,
