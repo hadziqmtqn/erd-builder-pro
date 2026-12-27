@@ -255,6 +255,11 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - MySQL takes a deleted column out of a composite UNIQUE index and keeps the rest, so Delete Column drops that index in the same statement and the dialog names it (`shared/db-client-indexes.ts`).
 - CI has no PostgreSQL or MySQL server. After a change to a connector or a structure statement run `npm run test:db-client:integration`; `docker-compose.integration.yml` has both servers.
 
+## DB Client Keys (BUG-187)
+
+- A PostgreSQL constraint name is unique per table only. Read keys from `pg_constraint` by table id, never by name from `information_schema`, and look them up per table: a CTE with the keys of every table is read again for each table.
+- The column form sends the foreign key of its column with every save. `foreignKeyStatements` (`structure-foreign-key.ts`) leaves one that did not change alone, refuses to change one over several columns, and keeps a replaced one `DEFERRABLE`.
+
 ## Public Share Links (BUG-142)
 
 - `/view/<kind>/<uid>` and `/share/<kind>/<uid>` open one file read-only, also for guests. `usePublicDocument` loads it in `App` before `WorkspaceProvider` mounts; the provider never fetches it, or mounting it would repeat the request.
@@ -277,7 +282,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 |---------|---------|-----|
 | Stale session list after auth | `listSessions` returns same data after login | Remove `getUserId()` guard — server extracts JWT |
 | Stale table list after delete | Empty/missing slots on page 1 | `tableRefreshKey` counter in context triggers re-fetch |
-| ERD double-save on column edit | 2 saves for 1 change | 100ms guard in auto-save — skip if direct save just happened |
+| ERD double-save on column edit | 2 saves for 1 change | `saveCanvas` in `useAutoSave` skips a canvas that the last save already wrote (`isCanvasSaved` in `useDiagrams`); the auto-save still syncs and broadcasts. Never skip an edit by the time since the last save: that lost the last edit (BUG-181). References are compared, so a direct save passes the canvas's own `edges`, not React Flow's styled `getEdges()` |
 | Auto-generated docs lost on reload | ERD/Flowchart content disappears | Call `triggerDebouncedSync()` after `saveDiagram`/`saveFlowchart` in mount effect |
 | Prisma cache stale after schema switch | Wrong model in queries | `rm -rf node_modules/.prisma/client` before regenerate |
 | `projectId` in `sendMessage` stale | Callback references old project | Use ref not state — breaks dependency chain |

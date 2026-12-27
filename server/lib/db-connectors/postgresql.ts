@@ -96,7 +96,7 @@ export const postgresqlConnector: DbConnector = {
                   WHEN c.is_generated = 'ALWAYS' THEN 'generated'
                   ELSE ''
                 END,
-                'is_pk', COALESCE(pk.column_name IS NOT NULL, false),
+                'is_pk', EXISTS (SELECT 1 FROM pg_constraint pk WHERE pk.conrelid = cl.oid AND pk.contype = 'p' AND a.attnum = ANY (pk.conkey)),
                 'is_nullable', c.is_nullable = 'YES',
                 'sort_order', c.ordinal_position,
                 'max_length', c.character_maximum_length,
@@ -117,46 +117,12 @@ export const postgresqlConnector: DbConnector = {
             JOIN pg_catalog.pg_namespace n ON n.nspname = c.table_schema
             JOIN pg_catalog.pg_class cl ON cl.relnamespace = n.oid AND cl.relname = c.table_name
             JOIN pg_catalog.pg_attribute a ON a.attrelid = cl.oid AND a.attname = c.column_name AND a.attnum > 0 AND NOT a.attisdropped
-            LEFT JOIN (
-              SELECT ku.column_name
-              FROM information_schema.table_constraints tc
-              JOIN information_schema.key_column_usage ku
-                ON tc.constraint_name = ku.constraint_name
-                AND tc.table_schema = ku.table_schema
-              WHERE tc.constraint_type = 'PRIMARY KEY'
-                AND tc.table_schema = t.table_schema
-                AND tc.table_name = t.table_name
-            ) pk ON c.column_name = pk.column_name
             WHERE c.table_schema = t.table_schema
               AND c.table_name = t.table_name
           ) AS columns
         FROM information_schema.tables t
         WHERE t.table_schema NOT IN ('pg_catalog', 'information_schema')
           AND t.table_type = 'BASE TABLE'
-      ),
-      fk_data AS (
-        SELECT
-          kcu.table_schema AS source_schema,
-          kcu.table_name AS source_table,
-          kcu.column_name AS source_column,
-          ccu.table_schema AS target_schema,
-          ccu.table_name AS target_table,
-          ccu.column_name AS target_column,
-          tc.constraint_name,
-          rc.delete_rule,
-          rc.update_rule
-        FROM information_schema.table_constraints tc
-        JOIN information_schema.key_column_usage kcu
-          ON tc.constraint_name = kcu.constraint_name
-          AND tc.table_schema = kcu.table_schema
-        JOIN information_schema.constraint_column_usage ccu
-          ON tc.constraint_name = ccu.constraint_name
-          AND tc.table_schema = ccu.table_schema
-        JOIN information_schema.referential_constraints rc
-          ON rc.constraint_schema = tc.constraint_schema
-          AND rc.constraint_name = tc.constraint_name
-        WHERE tc.constraint_type = 'FOREIGN KEY'
-          AND tc.table_schema NOT IN ('pg_catalog', 'information_schema')
       ),
       check_data AS (
         -- pg_constraint, not information_schema: the latter also lists implicit NOT NULL rows named like 2200_123_1_not_null.
@@ -175,20 +141,36 @@ export const postgresqlConnector: DbConnector = {
         td.table_comment,
         td.columns,
         COALESCE(
-          (SELECT json_agg(
-            json_build_object(
-              'column', fd.source_column,
-              'ref_schema', fd.target_schema,
-              'ref_table', fd.target_table,
-              'ref_column', fd.target_column,
-              'constraint_name', fd.constraint_name,
-              'on_delete', fd.delete_rule,
-              'on_update', fd.update_rule
-            )
-          )
-          FROM fk_data fd
-          WHERE fd.source_schema = td.table_schema
-            AND fd.source_table = td.table_name),
+          -- pg_constraint, not information_schema: the latter only has the name of a constraint, which is unique per table,
+          -- so two tables with a foreign key of the same name got each other's targets. It also hides keys from logins
+          -- that do not own the tables. Looked up per table, because the keys of all tables would be read again for each one.
+          (SELECT json_agg(json_strip_nulls(json_build_object(
+            'column', source.attname,
+            'ref_schema', target_ns.nspname,
+            'ref_table', target_table.relname,
+            'ref_column', target.attname,
+            'constraint_name', fk.conname,
+            'on_delete', CASE fk.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT' WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END,
+            'on_update', CASE fk.confupdtype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT' WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END,
+            'deferrable', CASE WHEN fk.condeferred THEN 'DEFERRABLE INITIALLY DEFERRED' WHEN fk.condeferrable THEN 'DEFERRABLE' END
+          )) ORDER BY fk.conname, pair.position)
+          FROM pg_constraint fk
+          CROSS JOIN LATERAL unnest(fk.conkey, fk.confkey) WITH ORDINALITY AS pair(source_attnum, target_attnum, position)
+          JOIN pg_attribute source ON source.attrelid = fk.conrelid AND source.attnum = pair.source_attnum
+          JOIN pg_attribute target ON target.attrelid = fk.confrelid AND target.attnum = pair.target_attnum
+          JOIN pg_class target_table ON target_table.oid = fk.confrelid
+          JOIN pg_namespace target_ns ON target_ns.oid = target_table.relnamespace
+          WHERE fk.contype = 'f'
+            AND fk.conrelid = format('%I.%I', td.table_schema, td.table_name)::regclass
+            -- The record editor offers the rows of the referenced table instead of a text field, so the login must be able to read them.
+            AND has_schema_privilege(target_ns.oid, 'USAGE')
+            AND has_table_privilege(target_table.oid, 'SELECT')
+            -- A key to a partitioned table has a hidden copy for each partition of that table, owned by the key itself.
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_depend part
+              WHERE part.classid = 'pg_constraint'::regclass AND part.objid = fk.oid
+                AND part.refclassid = 'pg_constraint'::regclass AND part.deptype = 'i'
+            )),
           '[]'::json
         ) AS foreign_keys,
         COALESCE(
