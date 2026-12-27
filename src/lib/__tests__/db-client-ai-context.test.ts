@@ -12,12 +12,16 @@ describe('DB Client AI context', () => {
         table_name: 'users',
         columns: [{ name: 'id', full_type: 'uuid', is_pk: true, is_nullable: false }],
         foreign_keys: [],
-        indexes: [{ name: 'users_pkey', column_name: 'id', is_primary: true }],
+        indexes: [
+          { name: 'users_pkey', column_name: 'id', is_primary: true },
+          { name: 'users_active', column_name: "(email) WHERE (status = 'active'::text)", is_unique: true, definition: 'CREATE UNIQUE INDEX …' },
+        ],
       },
     });
     expect(context).toContain('Dialect: postgresql');
     expect(context).toContain('Selected table: public.users');
     expect(context).toContain('users_pkey');
+    expect(context).toContain("users_active: (email) WHERE (status = 'active'::text) UNIQUE");
     expect(context).toContain('metadata only');
   });
 

@@ -238,6 +238,13 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - `project.access_granted` and `project.role_changed` (NOT-001.8, `server/lib/project-notifications.ts`) come from `setProjectAccess` and `clearProjectAccess` when the stored role really changed; the audit event id is the `source_event_id`. The member hears about it, and so does the Project creator when someone else made the change (their row also names the member). There is no `project.access_revoked`: an active member never drops below the default Commenter.
 - `team.member_added` and `team.member_removed` (NOT-001.9, `server/lib/team-notifications.ts`) come from the Self-host Team service: adding or reactivating a member, and deactivating, banning or quarantining one. The member and the Team's other active Managers hear about it, without the actor; Managers' rows name the member. A removed member gets no link and sees the item as a Team they can no longer open. Cloud refuses these mutations (members come from SaaS, NOT-002), so the runtime never creates these events there.
 
+## DB Client Indexes (BUG-180)
+
+- An index can be more than its columns: an expression, `WHERE`, `INCLUDE`, an order, a prefix length and so on. The connectors compare what the database says about it with an index on only its columns (`server/lib/db-connectors/index-definition.ts`). When the two differ, the index gets a `definition`, the statement that creates it, and its `column_name` holds every part instead of a list of columns.
+- Never write an index with a `definition` from its columns: that is another rule, often a stricter one. The structure panel only renames or deletes it, and the table SQL prints the `definition`. A new name alone never drops and adds an index again (`structure-index.ts`).
+- MySQL takes a deleted column out of a composite UNIQUE index and keeps the rest, so Delete Column drops that index in the same statement and the dialog names it (`shared/db-client-indexes.ts`).
+- CI has no PostgreSQL or MySQL server. After a change to a connector or a structure statement run `npm run test:db-client:integration`; `docker-compose.integration.yml` has both servers.
+
 ## Public Share Links (BUG-142)
 
 - `/view/<kind>/<uid>` and `/share/<kind>/<uid>` open one file read-only, also for guests. `usePublicDocument` loads it in `App` before `WorkspaceProvider` mounts; the provider never fetches it, or mounting it would repeat the request.

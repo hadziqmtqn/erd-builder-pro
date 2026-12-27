@@ -1,5 +1,6 @@
 import pg from "pg";
 import type { ConnectionInfo, ConnectorClient, TableSchema, DbConnector } from "./types.js";
+import { readPostgresqlIndex } from "./index-definition.js";
 import { tlsOptions } from "./security.js";
 import { logger } from "../logger.js";
 
@@ -192,30 +193,32 @@ export const postgresqlConnector: DbConnector = {
         ) AS foreign_keys,
         COALESCE(
           (SELECT json_agg(json_build_object(
-            'name', idx.index_name,
-            'algorithm', idx.algorithm,
-            'is_unique', idx.is_unique,
-            'is_primary', idx.is_primary,
-            'column_name', idx.column_name
-          ) ORDER BY idx.index_name)
-          FROM (
-            SELECT
-              ci.relname AS index_name,
-              am.amname AS algorithm,
-              ix.indisunique AS is_unique,
-              ix.indisprimary AS is_primary,
-              string_agg(a.attname, ',' ORDER BY cols.ordinality) AS column_name
-            FROM pg_index ix
-            JOIN pg_class ct ON ct.oid = ix.indrelid
-            JOIN pg_namespace ns ON ns.oid = ct.relnamespace
-            JOIN pg_class ci ON ci.oid = ix.indexrelid
-            JOIN pg_am am ON am.oid = ci.relam
-            JOIN unnest(ix.indkey) WITH ORDINALITY AS cols(attnum, ordinality) ON true
+            'name', ci.relname,
+            'algorithm', am.amname,
+            'is_unique', ix.indisunique,
+            'is_primary', ix.indisprimary,
+            'columns', parts.columns,
+            'columns_sql', parts.columns_sql,
+            'index_sql', pg_get_indexdef(ix.indexrelid),
+            'options', array_to_string(ci.reloptions, ', '),
+            'constraint_sql', 'ALTER TABLE ' || quote_ident(ns.nspname) || '.' || quote_ident(ct.relname) || ' ADD CONSTRAINT ' || quote_ident(con.conname),
+            'constraint_rule', pg_get_constraintdef(con.oid)
+          ) ORDER BY ci.relname)
+          FROM pg_index ix
+          JOIN pg_class ct ON ct.oid = ix.indrelid
+          JOIN pg_namespace ns ON ns.oid = ct.relnamespace
+          JOIN pg_class ci ON ci.oid = ix.indexrelid
+          JOIN pg_am am ON am.oid = ci.relam
+          -- Not a foreign key, which names the index that it needs in conindid. PostgreSQL looks up conrelid by index.
+          LEFT JOIN pg_constraint con ON con.conrelid = ix.indrelid AND con.conindid = ix.indexrelid AND con.contype IN ('p', 'u', 'x')
+          CROSS JOIN LATERAL (
+            SELECT json_agg(a.attname ORDER BY cols.ordinality) AS columns,
+              string_agg(quote_ident(a.attname), ', ' ORDER BY cols.ordinality) AS columns_sql
+            FROM unnest(ix.indkey) WITH ORDINALITY AS cols(attnum, ordinality)
             JOIN pg_attribute a ON a.attrelid = ct.oid AND a.attnum = cols.attnum
-            WHERE ns.nspname = td.table_schema
-              AND ct.relname = td.table_name
-            GROUP BY ci.relname, am.amname, ix.indisunique, ix.indisprimary
-          ) idx),
+          ) parts
+          WHERE ns.nspname = td.table_schema
+            AND ct.relname = td.table_name),
           '[]'::json
         ) AS indexes,
         COALESCE(cd.checks, '[]'::json) AS checks
@@ -235,7 +238,7 @@ export const postgresqlConnector: DbConnector = {
       comment: row.table_comment || null,
       columns: row.columns || [],
       foreign_keys: (row.foreign_keys || []).map(({ ref_schema, ...fk }: any) => ({ ...fk, ref_table: key(ref_schema, fk.ref_table) })),
-      indexes: row.indexes || [],
+      indexes: (row.indexes || []).map(readPostgresqlIndex),
       checks: row.checks || [],
     }));
   },

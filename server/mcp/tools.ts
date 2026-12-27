@@ -64,7 +64,7 @@ export function registerTools(server: McpServer) {
   }, async () => jsonResult(await listDbCatalogs(await resolveMcpUserId())));
 
   server.registerTool("db_read_schema", {
-    description: "Read tables, columns, indexes, checks, and foreign keys from one DB Client catalog.",
+    description: "Read tables, columns, indexes, checks, and foreign keys from one DB Client catalog. The column_name of an index lists its columns. An index with a definition is more than that: its column_name holds every part, such as an expression or a WHERE condition, and its definition is its full SQL.",
     inputSchema: { catalog_id: z.number().int().positive() }, annotations: externalReadOnly,
   }, async ({ catalog_id }) => jsonResult(await readDbSchema(await resolveMcpUserId(), catalog_id)));
 
