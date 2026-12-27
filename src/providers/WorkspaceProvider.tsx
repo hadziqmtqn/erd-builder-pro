@@ -31,6 +31,7 @@ import { shouldOfferInstall, usePWAInstall } from '../hooks/usePWAInstall';
 import { useRealtimeSync } from '../hooks/useRealtimeSync';
 import { openFileEventsPath, useFileChanges } from '../hooks/useFileChanges';
 import { documentVersionKey, getCachedDiagramVersion } from '../lib/diagramVersioning';
+import { ShownDocuments } from '../lib/shown-documents';
 import { useERDSession } from '../hooks/useERDSession';
 import { usePublicErdCanvas } from '../hooks/usePublicErdCanvas';
 import { useSQLGenerator } from '../hooks/useSQLGenerator';
@@ -234,6 +235,9 @@ export function WorkspaceProvider({
   const { handleExportSQL } = useSQLGenerator();
   const { handleExportImage } = useImageExporter();
 
+  // What this workspace itself shows: the page, each split-view pane and each tab can hold another version of a file.
+  const [shownDocuments] = useState(() => new ShownDocuments());
+
   // Use props instead of local hook
   const isPublicView = _isPublicView;
   const publicData = _publicData;
@@ -242,7 +246,7 @@ export function WorkspaceProvider({
     diagrams, setDiagrams, activeDiagramId, setActiveDiagramId,
     fetchDiagrams, createDiagram, updateDiagram, deleteDiagram, restoreDiagram, deleteDiagramPermanent, moveDiagramToProject, saveDiagram: saveDiagramRaw,
     diagramsTotal, isLoading: isDiagramsLoading,
-  } = useDiagrams(isAuthenticated, view, isGuest);
+  } = useDiagrams(isAuthenticated, view, isGuest, shownDocuments);
 
   // A Team file opens read-only unless the user created it or holds Editor or Manager access to its Project; it is
   // then never written to the local draft or the server (DATA-004, COL-004). The Project list arrives further down, so read it by ref.
@@ -288,7 +292,7 @@ export function WorkspaceProvider({
     undo, redo, canUndo, canRedo, takeSnapshot, isItemLoading: isERDItemLoading, saveCounter,
     onNodeDragStop, onMoveEnd,
     extractColumnIdFromHandle, getRelationKey, dedupeEdgesByRelation,
-  } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions, view === 'erd');
+  } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions, view === 'erd', shownDocuments);
 
   usePublicErdCanvas(isPublicView && view === 'erd' ? publicData : null, setNodes, setEdges, viewportRef);
 
@@ -321,7 +325,7 @@ export function WorkspaceProvider({
     fetchNotes, createNote, updateNote, deleteNote, moveNoteToProject, saveNote: saveNoteRaw,
     restoreNote, deleteNotePermanent,
     notesTotal, isLoading: isNotesLoading, isItemLoading: isNoteItemLoading, selectNote, duplicateNote,
-  } = useNotes(isGuest);
+  } = useNotes(isGuest, shownDocuments);
 
   const {
     projects, setProjects, activeProjectId, setActiveProjectId, fetchProjects,
@@ -337,14 +341,14 @@ export function WorkspaceProvider({
     restoreDrawing, deleteDrawingPermanent,
     drawingsTotal,
     isLoading: isDrawingsLoading, isItemLoading: isDrawingItemLoading, selectDrawing, duplicateDrawing,
-  } = useDrawings(isGuest);
+  } = useDrawings(isGuest, shownDocuments);
 
   const {
     flowcharts, setFlowcharts, activeFlowchartId, setActiveFlowchartId,
     fetchFlowcharts, createFlowchart, updateFlowchart, deleteFlowchart, moveFlowchartToProject, saveFlowchart: saveFlowchartRaw,
     restoreFlowchart, deleteFlowchartPermanent, flowchartsTotal,
     isLoading: isFlowchartsLoading, isItemLoading: isFlowchartItemLoading, selectFlowchart,
-  } = useFlowcharts(isGuest);
+  } = useFlowcharts(isGuest, shownDocuments);
 
   const saveNote = useCallback<typeof saveNoteRaw>(async (note, options) => (
     isReadOnlyFile(note) ? true : saveNoteRaw(note, options)
@@ -516,11 +520,17 @@ export function WorkspaceProvider({
     lastLoadedDrawingIdRef.current = uid;
   }
 
-  const refreshActiveDocument = useCallback(async () => {
+  const openFilesRef = useRef<Record<string, unknown>>({});
+  openFilesRef.current = { erd: activeDiagramId, notes: activeNoteUid, drawings: activeDrawingId, flowchart: activeFlowchartId };
+
+  /** Loads the open file's latest version in place. The answer is dropped when another file was opened, or `unwanted` says so. */
+  const refreshActiveDocument = useCallback(async (unwanted?: () => boolean) => {
+    const file = openFilesRef.current[view];
+    const isStale = () => openFilesRef.current[view] !== file || !!unwanted?.();
     setIsRefreshing(true);
     try {
       if (view === 'erd' && activeDiagramId) {
-        const restored = await selectDiagram(activeDiagramId, setActiveDiagramId, { silent: true, force: true });
+        const restored = await selectDiagram(activeDiagramId, setActiveDiagramId, { silent: true, force: true, isStale });
         if (restored) {
           setDiagrams(prev => prev.map(diagram =>
             String(diagram.id) === String(restored.id) || String(diagram.uid) === String(restored.uid)
@@ -529,11 +539,11 @@ export function WorkspaceProvider({
           ));
         }
       } else if (view === 'notes' && activeNoteUid) {
-        await selectNote(activeNoteUid, { silent: true, contentVersionAtStart: getContentVersion() });
+        await selectNote(activeNoteUid, { silent: true, contentVersionAtStart: getContentVersion(), isStale });
       } else if (view === 'drawings' && activeDrawingId) {
-        await selectDrawing(activeDrawingId, { silent: true });
+        await selectDrawing(activeDrawingId, { silent: true, isStale });
       } else if (view === 'flowchart' && activeFlowchartId) {
-        await selectFlowchart(String(activeFlowchartId), { silent: true });
+        await selectFlowchart(String(activeFlowchartId), { silent: true, isStale });
       }
     } catch (error) {
       console.error('Failed to refresh restored document:', error);
@@ -850,8 +860,8 @@ export function WorkspaceProvider({
   useFocusSync({
     isOnline, isAuthenticated, isPublicView, isRefreshing, isSyncing, isLocalSaving, view,
     activeDiagramId, activeNoteUid, activeDrawingId, activeFlowchartId,
-    selectDiagram, selectNote, selectDrawing, selectFlowchart, setActiveDiagramId,
-    diagrams, notes, drawings, flowcharts, setIsRefreshing, getContentVersion, lastSaveCallRef,
+    selectNote, selectDrawing, selectFlowchart, notes, drawings, flowcharts,
+    setIsRefreshing, getContentVersion, lastSaveCallRef, refreshActiveDocument, shownDocuments,
   });
 
   // Table view pagination

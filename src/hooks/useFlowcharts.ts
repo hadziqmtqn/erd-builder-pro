@@ -2,11 +2,13 @@ import { useState, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { Flowchart, DraftType } from '../types';
 import { localPersistence } from '../lib/localPersistence';
+import { ShownDocuments } from '../lib/shown-documents';
 import { findGuestFile } from '../lib/guest-files';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
 
-export function useFlowcharts(isGuest: boolean = false) {
+export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDocuments) {
+  const shown = useRef(shownDocuments ?? new ShownDocuments()).current;
   const [flowcharts, setFlowcharts] = useState<Flowchart[]>([]);
   const [activeFlowchartId, setActiveFlowchartId] = useState<number | string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -156,6 +158,7 @@ export function useFlowcharts(isGuest: boolean = false) {
         if (!newFlowchart.uid) {
           newFlowchart.uid = flowchartUid;
         }
+        shown.showServer(DraftType.FLOWCHART, newFlowchart.uid, newFlowchart);
         setFlowcharts(prev => [newFlowchart, ...prev]);
         toast.success('Flowchart created successfully');
         return newFlowchart;
@@ -281,7 +284,7 @@ export function useFlowcharts(isGuest: boolean = false) {
 
       // Use uid for draft so sync service builds the correct /api/flowcharts/:uid endpoint
       const draftId = flowchart.uid || flowchart.id;
-      await localPersistence.saveDraft(DraftType.FLOWCHART, draftId, dataToSave, isSyncPending);
+      await shown.save(DraftType.FLOWCHART, draftId, dataToSave, isSyncPending);
       return true;
     } catch (err) {
       console.error('Error in local saveFlowchart:', err);
@@ -336,7 +339,7 @@ export function useFlowcharts(isGuest: boolean = false) {
     } catch (err) {}
   };
 
-  const selectFlowchart = async (uid: string, options?: { silent?: boolean; fallbackFlowchart?: any }) => {
+  const selectFlowchart = async (uid: string, options?: { silent?: boolean; fallbackFlowchart?: any; isStale?: () => boolean }) => {
     if (!options?.silent) setIsItemLoading(true);
     try {
       const localDraft = await localPersistence.getDraft(DraftType.FLOWCHART, uid);
@@ -360,6 +363,7 @@ export function useFlowcharts(isGuest: boolean = false) {
         setActiveFlowchartId(localData.uid ?? uid);
       } else {
         const res = await apiFetch(`/api/flowcharts/${uid}`);
+        if (options?.isStale?.()) return;
         if (res.ok) {
           const f = await res.json();
           if (!f.is_deleted) {
@@ -371,6 +375,8 @@ export function useFlowcharts(isGuest: boolean = false) {
                   project_id: draftProjectId ?? f.project_id,
                 }
               : f;
+            if (localDraft && draftShouldWin) shown.showDraft(DraftType.FLOWCHART, f.uid ?? uid, localDraft);
+            else shown.showServer(DraftType.FLOWCHART, f.uid ?? uid, f);
 
             setFlowcharts(prev => {
               // Check by uid first, fallback to numeric id
@@ -398,6 +404,7 @@ export function useFlowcharts(isGuest: boolean = false) {
               id: fallback.id ?? uid,
               data: draftFlowchartData ?? fallback.data ?? '',
             };
+            shown.showDraft(DraftType.FLOWCHART, mergedFlowchart.uid, localDraft!);
             setFlowcharts(prev => {
               const exists = prev.some(existing => matchesFlowchartId(existing, uid));
               return exists
@@ -415,6 +422,7 @@ export function useFlowcharts(isGuest: boolean = false) {
             id: fallback.id ?? uid,
             data: draftFlowchartData ?? fallback.data ?? '',
           };
+          shown.showDraft(DraftType.FLOWCHART, mergedFlowchart.uid, localDraft!);
           setFlowcharts(prev => {
             const exists = prev.some(existing => matchesFlowchartId(existing, uid));
             return exists

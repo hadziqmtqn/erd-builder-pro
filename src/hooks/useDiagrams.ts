@@ -6,7 +6,7 @@ import { localPersistence } from '../lib/localPersistence';
 import { findGuestFile } from '../lib/guest-files';
 import { edgeToRelationship } from '../lib/diagram-payload';
 import { apiFetch } from '../lib/api';
-import { getCachedDiagramVersion } from '../lib/diagramVersioning';
+import { ShownDocuments } from '../lib/shown-documents';
 import { hasTableOf, syncDBMLWithCanvas } from '../lib/dbml-canvas-sync';
 import { applyDBMLMetadata } from '../lib/dbml-converter';
 import { isDbmlCoreLoaded, loadDbmlCore } from '../lib/dbml-core';
@@ -82,7 +82,8 @@ function readDraftSchemaFingerprint(data: any): string | null {
   }
 }
 
-export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diagram' | string, isGuest: boolean = false) {
+export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diagram' | string, isGuest: boolean = false, shownDocuments?: ShownDocuments) {
+  const shown = useRef(shownDocuments ?? new ShownDocuments()).current;
   const [diagrams, setDiagrams] = useState<Diagram[]>([]);
   const [activeDiagramId, setActiveDiagramId] = useState<number | string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -232,6 +233,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
         if (!newDiagram.uid) {
           newDiagram.uid = createUid;
         }
+        shown.showServer(DraftType.ERD, newDiagram.uid!, newDiagram);
         setDiagrams(prev => [newDiagram, ...prev]);
         toast.success('Diagram created successfully');
         return newDiagram;
@@ -406,14 +408,14 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
     nodes: Node<Entity>[],
     edges: Edge[],
     viewport: Viewport,
-    options?: { expectedVersion?: number; retryCount?: number; dbmlSource?: string | null },
+    options?: { dbmlSource?: string | null },
   ) => {
     if (!activeDiagramId || (view !== 'erd' && view !== 'diagram')) return;
     const saveKey = String(activeDiagramId);
     const generation = (saveGenerationRef.current.get(saveKey) ?? 0) + 1;
     saveGenerationRef.current.set(saveKey, generation);
     
-    const { expectedVersion: passedVersion, dbmlSource } = options || {};
+    const { dbmlSource } = options || {};
     
     try {
       // DBML metadata must not be dropped by a save that runs before the parser loaded (BUG-032).
@@ -544,22 +546,8 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
           : diagram
       ));
 
-      // 🔒 Get version for optimistic locking
-      const expectedVersion = passedVersion !== undefined ? passedVersion : await getCachedDiagramVersion(activeDiagramId);
-
       if (saveGenerationRef.current.get(saveKey) !== generation) return;
-      await localPersistence.saveDraft(DraftType.ERD, activeDiagramId, data, isSyncPending);
-      
-      // For authenticated users, also track version for next sync
-      if (!isGuestCheck() && expectedVersion !== null) {
-        // Store the expected version to be sent with next sync
-        try {
-          const versionKey = `draft_version_${activeDiagramId}`;
-          sessionStorage.setItem(versionKey, String(expectedVersion));
-        } catch (e) {
-          // Fail silently
-        }
-      }
+      await shown.save(DraftType.ERD, activeDiagramId, data, isSyncPending);
     } catch (err) {
       console.error('Error in local saveDiagram:', err);
       return false;

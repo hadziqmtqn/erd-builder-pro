@@ -15,6 +15,7 @@ import {
 import { toast } from 'sonner';
 import { Entity, Column, Diagram, DraftType, Relationship } from '../types';
 import { localPersistence } from '../lib/localPersistence';
+import { ShownDocuments } from '../lib/shown-documents';
 import { useUndoRedo } from './useUndoRedo';
 import { useERDHistoryShortcuts } from './useERDHistoryShortcuts';
 import { buildErdIndexes, erdColumnKey, erdSourceColumnKey } from '../lib/erd-indexes';
@@ -39,7 +40,9 @@ export function useERDSession(
     onDeleteEntity?: (entityId: string) => void;
   },
   historyShortcuts = true,
+  shownDocuments?: ShownDocuments,
 ) {
+  const shown = useRef(shownDocuments ?? new ShownDocuments()).current;
   const editorActive = useEditorActive();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<Entity>>([]);
   const [isItemLoading, setIsItemLoading] = useState(false);
@@ -106,12 +109,17 @@ export function useERDSession(
   const isGuestCheck = (): boolean =>
     isGuestRef.current || sessionStorage.getItem('auth_mode') === 'guest';
 
-  const loadingIdRef = useRef<string | number | null>(null);
+  const loadingRef = useRef<{ id: string | number } | null>(null);
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
 
-  const handleDiagramSelect = useCallback(async (id: number | string, setActiveDiagramId: (id: any) => void, options?: { silent?: boolean, isStale?: () => boolean; probe?: boolean; force?: boolean }): Promise<any> => {
+  const handleDiagramSelect = useCallback(async (id: number | string, setActiveDiagramId: (id: any) => void, options?: { silent?: boolean, isStale?: () => boolean; force?: boolean }): Promise<any> => {
     // Prevent duplicate concurrent loads for the same ID
-    if (loadingIdRef.current === id) return null;
-    loadingIdRef.current = id;
+    if (loadingRef.current?.id === id) return null;
+    const load = { id };
+    loadingRef.current = load;
+    // A load that started later owns the canvas; a late answer for this one must not replace it.
+    const isStale = () => loadingRef.current !== load || !!options?.isStale?.();
 
     if (!options?.silent) {
       setIsItemLoading(true);
@@ -138,7 +146,6 @@ export function useERDSession(
         }
         if (!localData) {
           setIsItemLoading(false);
-          loadingIdRef.current = null;
           return null;
         }
         data = localData;
@@ -155,7 +162,6 @@ export function useERDSession(
             toast.error("Failed to load diagram details");
           }
           setIsItemLoading(false);
-          loadingIdRef.current = null;
           return null;
         }
         data = await res.json();
@@ -169,16 +175,12 @@ export function useERDSession(
         return null;
       }
 
-      // Focus sync uses a read-only probe to avoid changing the canvas when
-      // the diagram version is unchanged.
-      if (options?.probe) return data;
-
       // Ensure entities and relationships are at least empty arrays
       if (!data.entities) data.entities = [];
       if (!data.relationships) data.relationships = [];
 
       setView('erd');
-      clearHistory();
+      if (!options?.silent) clearHistory();
 
       let finalData = data;
 
@@ -271,8 +273,8 @@ export function useERDSession(
       // === STALE GUARD: If the user has navigated to a different diagram    ===
       // === while this fetch was in-flight, discard to prevent stale data    ===
       // === overwriting the correct diagram's canvas.                        ===
-      if (options?.isStale && options.isStale()) {
-        setIsItemLoading(false);
+      if (isStale()) {
+        if (loadingRef.current === load) setIsItemLoading(false);
         return;
       }
 
@@ -288,11 +290,21 @@ export function useERDSession(
       // === in-flight, don't overwrite the DDL-applied data with empty server ===
       // === data (the diagram was just created and has no entities yet).      ===
       const latestDraft = await localPersistence.getDraft(DraftType.ERD, finalData.uid || id);
-      if (options?.isStale?.()) {
-        setIsItemLoading(false);
+      if (isStale()) {
+        if (loadingRef.current === load) setIsItemLoading(false);
         return null;
       }
-      const pendingCanvas = readPendingERDCanvas(latestDraft ?? draft);
+      // Another tab may have uploaded the draft after the server answered; it is then newer than that answer.
+      const shownDraft = draft?.sync_pending && draft.updated_at === latestDraft?.updated_at ? draft : latestDraft ?? draft;
+      const pendingCanvas = readPendingERDCanvas(shownDraft);
+      const shownId = String(finalData.uid ?? id);
+      const hasCanvas = !!options?.silent && nodesRef.current.length > 0;
+      if (options?.force || !hasCanvas) {
+        if (shownDraft && pendingCanvas) shown.showDraft(DraftType.ERD, shownId, shownDraft);
+        else shown.showServer(DraftType.ERD, shownId, finalData);
+        // Undo would bring back the canvas from before this load and save it over the newer version.
+        if (options?.silent) clearHistory();
+      }
       setNodes(prev => options?.force || prev.length === 0 ? pendingCanvas?.nodes ?? flowNodes : prev);
       setEdges(prev => options?.force || prev.length === 0 ? pendingCanvas?.edges ?? flowEdges : prev);
       setSelectedNodeId(null);
@@ -300,12 +312,15 @@ export function useERDSession(
       // === Apply saved viewport BEFORE hiding loading overlay ===
       // This prevents a visible snap/flash from (0,0) to the correct position
       let pendingViewport: Viewport | null = null;
-      if ((latestDraft ?? draft)?.sync_pending) {
-        try { pendingViewport = readSavedViewport(JSON.parse((latestDraft ?? draft)!.data)); } catch { /* ignore invalid local draft */ }
+      if (shownDraft?.sync_pending) {
+        try { pendingViewport = readSavedViewport(JSON.parse(shownDraft.data)); } catch { /* ignore invalid local draft */ }
       }
-      viewportKeyRef.current = String(finalData.uid ?? id);
-      const savedViewport = readRememberedViewport(viewportKeyRef.current) ?? pendingViewport ?? readSavedViewport(finalData);
-      if (savedViewport) {
+      const refreshed = hasCanvas && viewportKeyRef.current === shownId;
+      viewportKeyRef.current = shownId;
+      const savedViewport = readRememberedViewport(shownId) ?? pendingViewport ?? readSavedViewport(finalData);
+      if (refreshed) {
+        // The same diagram with newer content: the viewer stays where they are looking.
+      } else if (savedViewport) {
         setViewport(savedViewport, { duration: 0 });
         viewportRef.current = savedViewport;
         settledViewportRef.current = savedViewport;
@@ -323,7 +338,7 @@ export function useERDSession(
     } catch (err) {
       setIsItemLoading(false);
     } finally {
-      loadingIdRef.current = null;
+      if (loadingRef.current === load) loadingRef.current = null;
     }
   }, [clearHistory, setNodes, setEdges, setSelectedNodeId, setSelectedEdgeId, setViewport]);
 
