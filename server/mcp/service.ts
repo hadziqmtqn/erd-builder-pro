@@ -1,12 +1,14 @@
 import { prisma } from "../lib/prisma.js";
 import { getInstallMode } from "../lib/config.js";
 import { getConnector, fetchSchemaForClient } from "../lib/db-connectors/registry.js";
+import { readRows } from "../lib/db-connectors/exact-rows.js";
 import { buildCatalogConnectionInfo } from "../routes/connections/middleware.js";
 import { normalizeSelectQuery } from "../routes/connections/query-helpers.js";
 import { getNote } from "../routes/notes/service.js";
 import { getFlowchart } from "../routes/flowcharts/service.js";
 import { getDiagramWithData } from "../routes/diagrams/save-service.js";
 import { listHistory, readHistoryRevision } from "../routes/entity-changes/service.js";
+import { jsonRow } from "../../src/lib/db-row-export.js";
 import { repositoryContainsPath, searchWorkspaceFiles, type WorkspaceSearchType } from "./workspace-search.js";
 
 export const MCP_DOCUMENT_TYPES = ["notes", "flowcharts", "diagrams"] as const;
@@ -137,7 +139,11 @@ export async function readDbSchema(userId: string, catalogId: number) {
   finally { release(); }
 }
 
-export async function runReadOnlyQuery(userId: string, catalogId: number, script: string, maxRows: number) {
+/**
+ * Gives the answer as JSON text with the values as the database holds them (BUG-195). It stays text, because parsing
+ * the rows again would round the numbers of a JSON column.
+ */
+export async function runReadOnlyQuery(userId: string, catalogId: number, script: string, maxRows: number): Promise<string> {
   const catalog = await ownedCatalog(userId, catalogId);
   const info = { ...buildCatalogConnectionInfo(catalog), safeMode: "read-only" as const };
   if (info.type === "sqlite") throw new Error("Custom MCP queries support PostgreSQL and MySQL catalogs only");
@@ -147,13 +153,15 @@ export async function runReadOnlyQuery(userId: string, catalogId: number, script
   const { client, release } = await connector.connect(info);
   const startedAt = Date.now();
   try {
-    if (info.type === "postgresql") {
-      const result = await client.query(limitedSql);
-      return serialize({ columns: result.fields.map((field: any) => field.name), rows: result.rows.slice(0, maxRows), truncated: result.rows.length > maxRows, duration_ms: Date.now() - startedAt });
-    }
-    const [rows, fields] = await client.execute(limitedSql);
-    const values = Array.isArray(rows) ? rows : [];
-    return serialize({ columns: (fields || []).map((field: any) => field.name || field.column || field), rows: values.slice(0, maxRows), truncated: values.length > maxRows, duration_ms: Date.now() - startedAt });
+    const { columns, rows } = await readRows(info.type, client, limitedSql);
+    const duration = Date.now() - startedAt;
+    const rowsJson = rows.slice(0, maxRows).map(row => jsonRow(Object.keys(row), row, "    ")).join(",\n");
+    return `{
+  "columns": ${JSON.stringify(columns)},
+  "rows": [${rowsJson && `\n${rowsJson}\n  `}],
+  "truncated": ${rows.length > maxRows},
+  "duration_ms": ${duration}
+}`;
   } finally { release(); }
 }
 

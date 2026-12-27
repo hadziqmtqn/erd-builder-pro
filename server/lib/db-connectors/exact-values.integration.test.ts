@@ -155,7 +155,7 @@ suite("BUG-193 exact values on PostgreSQL", () => {
       INSERT INTO values_source VALUES (1, ARRAY['a','b,c',NULL], '{{1,2},{3,4}}', '{t,f}', ARRAY['{"a":[1]}'::jsonb], '{9223372036854775807}', ARRAY['2026-02-03'::date])`);
     invalidateSchemaCache(pgInfo);
     const { rows: [row] } = await call(queryRecords, { table: "values_source" });
-    expect([row.a, row.b, row.c, row.d, row.e, row.f].map(cell => cell.items)).toEqual([["a", "b,c", null], [[1, 2], [3, 4]], [true, false], [{ a: [1] }], ["9223372036854775807"], ["2026-02-03"]]);
+    expect([row.a, row.b, row.c, row.d, row.e, row.f].map(cell => cell.items)).toEqual([["a", "b,c", null], [[1, 2], [3, 4]], [true, false], [{ json: '{"a": [1]}' }], ["9223372036854775807"], ["2026-02-03"]]);
   });
 
   it("leaves a generated column out and keeps the identity", async () => {
