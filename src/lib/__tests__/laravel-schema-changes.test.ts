@@ -1,36 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadDbmlCore } from '@/lib/dbml-core';
-import { parseRepositorySchema } from '../repository-schema';
+import { alter, create, migrate } from './fixtures/laravel';
 
 // The parser is ~15 MB; loading it in parallel test workers can exceed the 10 s hook default.
 beforeAll(() => loadDbmlCore(), 60_000);
-
-const blueprint = (method: string, table: string, calls: string[]) =>
-  `Schema::${method}('${table}', function (Blueprint $table) { ${calls.map(call => `$table->${call};`).join(' ')} });`;
-const create = (table: string, ...calls: string[]) => blueprint('create', table, calls);
-const alter = (table: string, ...calls: string[]) => blueprint('table', table, calls);
-
-/** Reads one migration per argument, as the Repository panel and `erdbpro schema check` do. */
-function migrate(...migrations: string[]) {
-  const { nodes, edges, dbml, warnings } = parseRepositorySchema('laravel', migrations.map((up, index) => ({
-    path: `database/migrations/00${index + 1}.php`,
-    content: `<?php return new class extends Migration { public function up(): void { ${up} } };`,
-  })));
-  const tables = Object.fromEntries(nodes.map(({ data }) => {
-    const names = (ids: string[] = []) => ids.map(id => data.columns.find(column => column.id === id)?.name).join(', ');
-    return [data.name, {
-      columns: data.columns.map(column => column.name),
-      key: data.columns.filter(column => column.is_pk).map(column => column.name),
-      indexes: [
-        ...data.columns.filter(column => column.is_unique).map(column => `unique column ${column.name}`),
-        ...(data.indexes || []).map(index => `${index.is_unique ? 'unique' : 'index'} (${names(index.column_ids)})`),
-      ],
-    }];
-  }));
-  const foreignKeys = [...dbml.matchAll(/^Ref: (.+?)(?: \[.*)?$/gm)].map(match => match[1].replaceAll('"', ''));
-  expect(edges).toHaveLength(foreignKeys.length);
-  return { tables, foreignKeys, warnings };
-}
 
 describe('Laravel migrations that change a table (BUG-172)', () => {
   const users = create('users', 'id()', "string('email')->unique()", "string('phone')->unique('one_phone')", "string('status')",
@@ -186,7 +159,7 @@ describe('Laravel migrations with a column or table that cannot be read (BUG-172
   it('leaves out an index on an unknown column and keeps the rest', () => {
     const { tables, warnings } = migrate(
       create('users', 'id()', "string('email')"),
-      create('members', 'id()', 'foreignIdFor(User::class)', "string('role')", "unique(['user_id', 'role'])", "index('role')"),
+      create('members', 'id()', "vector('user_id')", "string('role')", "unique(['user_id', 'role'])", "index('role')"),
       `DB::statement('ALTER TABLE users ADD active_email VARCHAR(255) GENERATED ALWAYS AS (email) STORED'); ${alter('users', "unique('active_email')")}`,
     );
 
@@ -195,7 +168,7 @@ describe('Laravel migrations with a column or table that cannot be read (BUG-172
       members: { columns: ['id', 'role'], key: ['id'], indexes: ['index (role)'] },
     });
     expect(warnings).toEqual([
-      'database/migrations/002.php: unsupported $table->foreignidfor()',
+      'database/migrations/002.php: unsupported $table->vector()',
       'users: index (active_email) was left out because of the unknown column "active_email"',
       'members: index (user_id, role) was left out because of the unknown column "user_id"',
     ]);
@@ -206,13 +179,14 @@ describe('Laravel migrations with a column or table that cannot be read (BUG-172
       create('users', 'id()'),
       "Schema::create($tableNames['roles'], function (Blueprint $table) { $table->id(); });",
       create('posts', 'id()', "foreignId('user_id')->constrained()", "foreignId('role_id')->constrained()", "foreignUuid('user_uuid')->references('uuid')->on('users')",
-        'foreignIdFor(Team::class)', "foreign('team_id')->references('id')->on('users')"),
+        "vector('team_id')", "foreign('team_id')->references('id')->on('users')"),
     );
 
     expect(tables.posts.columns).toEqual(['id', 'user_id', 'role_id', 'user_uuid']);
     expect(foreignKeys).toEqual(['posts.user_id > users.id']);
     expect(warnings).toEqual([
-      'database/migrations/003.php: unsupported $table->foreignidfor()',
+      "database/migrations/002.php: skipped Schema::create($tableNames['roles']) because the name is not plain text",
+      'database/migrations/003.php: unsupported $table->vector()',
       'posts: foreign key (role_id) was left out because of the unknown table "roles"',
       'posts: foreign key (user_uuid) was left out because of the unknown column "users.uuid"',
       'posts: foreign key (team_id) was left out because of the unknown column "team_id"',
@@ -221,14 +195,15 @@ describe('Laravel migrations with a column or table that cannot be read (BUG-172
 
   it('leaves out a table without a single known column, and the foreign keys to it', () => {
     const { tables, foreignKeys, warnings } = migrate(
-      create('role_user', 'foreignIdFor(User::class)', "primary('user_id')"),
+      create('role_user', "vector('user_id')", "primary('user_id')"),
       create('grants', 'id()', "foreignId('role_user_id')->constrained('role_user', 'user_id')"),
     );
 
     expect(Object.keys(tables)).toEqual(['grants']);
     expect(foreignKeys).toEqual([]);
     expect(warnings).toEqual([
-      'database/migrations/001.php: unsupported $table->foreignidfor()',
+      'database/migrations/001.php: unsupported $table->vector()',
+      'database/migrations/001.php: primary key (user_id) of role_user was left out because of the unknown column "user_id"',
       'role_user: the table was left out because none of its columns is known',
       'grants: foreign key (role_user_id) was left out because of the unknown table "role_user"',
     ]);
