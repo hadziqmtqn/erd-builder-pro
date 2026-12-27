@@ -1,10 +1,10 @@
-import { act, createElement as h, useState } from 'react';
+import { act, createElement as h, Fragment, useEffect, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mounts the real workspace with the real React, but without a DOM: nothing below draws an element, so React only
 // needs an object to attach to. The browser's storage and the server are kept in memory, with some delay.
 const disk = vi.hoisted(() => ({ drafts: new Map<string, any>(), files: {} as Record<string, any>, isFull: false, delay: 1 }));
-const server = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as { uid: string; entities: any[]; viewport: any }[], delay: 0, auth: {} as any }));
+const server = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as { uid: string; entities: any[]; relationships: any[]; viewport: any }[], delay: 0, auth: {} as any }));
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
 
 vi.mock('@/lib/localPersistence', async () => {
@@ -46,10 +46,10 @@ vi.mock('@/lib/api', async original => ({
     const [, uid] = path.match(/^\/api\/(?:diagrams|notes)(?:\/save)?\/([^/?]+)$/) ?? [];
     if (!uid) return Response.json(path.includes('/events') ? null : { data: [], total: 0 }, { status: path.includes('/events') ? 404 : 200 });
     if (init?.method === 'POST') {
-      const { entities, viewport, expectedVersion } = JSON.parse(String(init.body));
+      const { entities, relationships, viewport, expectedVersion } = JSON.parse(String(init.body));
       const { version } = server.files[uid];
       if (expectedVersion !== version) return Response.json({ currentVersion: version }, { status: 409 });
-      server.saves.push({ uid, entities, viewport });
+      server.saves.push({ uid, entities, relationships, viewport });
       Object.assign(server.files[uid], { entities, version: server.files[uid].version + 1 });
     }
     return Response.json(server.files[uid]);
@@ -59,9 +59,10 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => server.auth }));
 vi.mock('@/components/pages/NotesPage', () => ({ NotesPage: () => null }));
 vi.mock('@/components/pages/DashboardPage', () => ({ DashboardPage: () => null }));
 vi.mock('@/components/pages/FlowchartPage', () => ({ FlowchartPage: () => null }));
-vi.mock('sonner', () => ({ toast: Object.assign(() => {}, { success() {}, error() {}, info() {}, warning() {}, message() {}, dismiss() {} }) }));
+const told = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: Object.assign(() => {}, { success() {}, error: told, info() {}, warning() {}, message() {}, dismiss() {} }) }));
 
-import { ReactFlowProvider } from '@xyflow/react';
+import { ReactFlowProvider, useStoreApi } from '@xyflow/react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { ERDTablePopover } from '@/components/diagram/ERDTablePopover';
@@ -81,7 +82,7 @@ const describeTables = (tables: Entity[]) => tables
 
 const page = {} as {
   workspace: ReturnType<typeof useWorkspace>; tables: Entity[]; editor: ReturnType<typeof useEditingEntity>;
-  navigate: (path: string) => void; editTable: (id: string | null) => void;
+  navigate: (path: string) => void; editTable: (id: string | null) => void; path: string;
 };
 /** The table editor without its elements: what its panel gets, and the hook that the panel gives it to. */
 function TableEditor({ entity }: { entity: Entity }) {
@@ -90,13 +91,22 @@ function TableEditor({ entity }: { entity: Entity }) {
   page.editor = useEditingEntity(panel.selectedEntity, panel.onUpdateEntity, panel.waitingEditRef);
   return null;
 }
+/** What React Flow does with the tables: it forgets them when it closes, which is before the table editor closes. */
+function Canvas() {
+  const { nodes } = useERDCanvas(), flow = useStoreApi();
+  useEffect(() => flow.getState().setNodes(nodes), [flow, nodes]);
+  useEffect(() => () => flow.getState().reset(), [flow]);
+  return null;
+}
 /** Like the ERD page: it shows the canvas and the open table editor, and it is gone on another page. */
 function Page() {
   const [editing, setEditing] = useState<string | null>(null);
   const tables = useERDCanvas().nodes.map(node => node.data);
-  Object.assign(page, { workspace: useWorkspace(), tables, navigate: useNavigate(), editTable: setEditing });
-  const entity = useLocation().pathname.startsWith('/diagrams/') ? tables.find(({ id }) => id === editing) : undefined;
-  return entity ? h(TableEditor, { key: entity.id, entity }) : null;
+  const path = useLocation().pathname;
+  Object.assign(page, { workspace: useWorkspace(), tables, path, navigate: useNavigate(), editTable: setEditing });
+  const isErdPage = path.startsWith('/diagrams/');
+  const entity = isErdPage ? tables.find(({ id }) => id === editing) : undefined;
+  return isErdPage ? h(Fragment, null, h(Canvas), entity && h(TableEditor, { key: entity.id, entity })) : null;
 }
 
 /** Lets time pass. React renders every 10 ms, as it would between two events. */
@@ -107,8 +117,8 @@ const step = async (run: () => unknown) => { await act(async () => { await run()
 
 let root: Root;
 /** Opens the ERD `shop`, with the editor of its table `users`. A second ERD, `blog`, and a Note exist too. */
-async function openShop({ isGuest = false } = {}) {
-  const file = (uid: string, ...entities: Entity[]) => ({ type: 'erd', id: uid, uid, name: uid, version: 1, source_type: 'blank', can_edit: true, entities, relationships: [] });
+async function openShop({ isGuest = false } = {}, relationships: object[] = []) {
+  const file = (uid: string, ...entities: Entity[]) => ({ type: 'erd', id: uid, uid, name: uid, version: 1, source_type: 'blank', can_edit: true, entities, relationships: uid === 'shop' ? relationships : [] });
   const files = () => ({ shop: file('shop', table('users', 'email', 'phone'), table('orders', 'total')), blog: file('blog', table('posts', 'title')) });
   Object.assign(server, {
     files: { ...files(), plan: { id: 'plan', uid: 'plan', title: 'Plan', content: '', version: 1 } }, saves: [], delay: 100,
@@ -164,6 +174,7 @@ afterEach(async () => {
   await step(() => root.unmount());
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  told.mockClear();
 });
 
 describe('BUG-183 an edit that waits in the table editor', () => {
@@ -343,6 +354,35 @@ describe('BUG-183 an edit that waits in the table editor', () => {
     expect(describeTables(page.tables)).toBe('users(email! phone!) orders(total)');
     await step(() => page.workspace.undo());
     expect(describeTables(page.tables)).toBe('users(email phone) orders(total)');
+  });
+});
+
+describe('BUG-176 a table name that is taken while an edit with it waits', () => {
+  const relation = { id: 'r1', source_entity_id: 'users', source_column_id: 'phone', target_entity_id: 'orders', target_column_id: 'total' };
+  /** `users` becomes `people` with a Required `email`. Before that is sent, `orders` gets the same name. */
+  async function waitWithTakenName(isGuest: boolean) {
+    await openShop({ isGuest }, [relation]);
+    const [users, orders] = page.tables;
+    const columns = users.columns.map(column => column.id === 'email' ? { ...column, is_nullable: false } : column);
+    await step(() => page.editor.syncWithParent({ ...users, name: 'people', columns }, true));
+    await step(() => page.workspace.handleEntityUpdate({ ...orders, name: 'People' }));
+  }
+  const leave: Record<string, () => unknown> = {
+    '/diagrams/blog': () => page.workspace.handleDiagramSelect('blog'),
+    '/notes/plan': () => page.workspace.handleNoteSelect('plan'),
+    '/': () => page.workspace.handleViewChange('dashboard' as never),
+  };
+  const cases = Object.keys(leave).flatMap(path => ['a click', 'a link'].flatMap(by => [[path, by, 'signed in'], [path, by, 'as a guest']]));
+  it.each(cases)('keeps the old name and saves the other edits when %s opens with %s, %s', async (path, by, who) => {
+    await waitWithTakenName(who === 'as a guest');
+    await step(() => { void (by === 'a link' ? page.navigate(path) : leave[path]()); });
+    await wait(3000);
+    expect(page.path).toBe(path);
+    expect(saved('shop')).toBe('users(email! phone) People(total)');
+    expect(saved('blog')).toBe('posts(title)');
+    for (const { entities, relationships } of server.saves.filter(({ uid }) => uid === 'shop'))
+      expect([new Set(entities.map(({ name }) => name.toLowerCase())).size, relationships.length]).toEqual([2, 1]);
+    expect(told.mock.calls).toEqual([['Duplicate Table Name', { description: 'A table with the name "people" already exists.' }]]);
   });
 });
 

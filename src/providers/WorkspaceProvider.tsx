@@ -60,6 +60,7 @@ import { useActiveItemGuard } from '../hooks/useActiveItemGuard';
 
 // Lib & Types
 import { getSharePathInfo } from '../lib/urlUtils';
+import { takeBackDuplicateTableName, tellDuplicateTableName } from '../lib/table-names';
 import { toast } from 'sonner';
 import { Entity, DraftType, AppView } from '../types';
 
@@ -428,13 +429,15 @@ export function WorkspaceProvider({
   });
 
   // ── Handlers ──
-  const handleEntityUpdate = useCallback(async (updatedEntity: Entity, options?: { immediate?: boolean }) => {
+  const handleEntityUpdate = useCallback(async (editedEntity: Entity, options?: { immediate?: boolean }) => {
     // An edit sent while its file closes belongs to the canvas of this handler, and must not touch the next file.
     const isFileOpen = openCanvasRef.current.id === activeDiagramId;
     const canvas = isFileOpen ? openCanvasRef.current : { nodes, edges };
+    // The table editor checks a new name too, but not when its canvas is gone. The other edits are saved (BUG-176).
+    const updatedEntity = takeBackDuplicateTableName(editedEntity, canvas.nodes, tellDuplicateTableName);
     const current = canvas.nodes.find(node => node.id === updatedEntity.id);
     if (!current || JSON.stringify(current.data) === JSON.stringify(updatedEntity)) return;
-    if (isFileOpen) updateEntity(updatedEntity);
+    if (isFileOpen && !updateEntity(updatedEntity)) return;
     if (options?.immediate) {
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current);
