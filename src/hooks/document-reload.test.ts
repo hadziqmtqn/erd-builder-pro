@@ -20,14 +20,16 @@ vi.mock('../lib/localPersistence', () => ({ localPersistence: {
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('../utils/titleCache', () => ({ saveTitleCache: vi.fn(), saveContentCache: vi.fn() }));
 
-import { getCachedDiagramVersion, updateCachedDiagramVersion } from '../lib/diagramVersioning';
+import { ShownDocuments } from '../lib/shown-documents';
+import { DraftType } from '../types';
 import { useFlowcharts } from './useFlowcharts';
 import { useNotes } from './useNotes';
 
+let shown: ShownDocuments;
 /** A file that is open at version 5 with content `mine`; `answer` ends the running reload with what the server sent. */
 const notes = {
-  kind: 'notes' as const,
-  hook: () => { hooks.cursor = 0; return useNotes(false) as any; },
+  type: DraftType.NOTES,
+  hook: () => { hooks.cursor = 0; return useNotes(false, shown) as any; },
   open: () => notes.hook().setNotes([{ id: 1, uid: 'file', title: 'Plan', content: 'mine' }]),
   reload: () => { const hook = notes.hook(); return hook.selectNote('file', { silent: true, contentVersionAtStart: hook.getContentVersion() }); },
   edit: () => { const hook = notes.hook(); hook.bumpContentVersion(); hook.setNotes((all: any[]) => all.map(n => ({ ...n, content: 'edited' }))); },
@@ -37,8 +39,8 @@ const notes = {
   draft: (content: string) => JSON.stringify({ title: 'Plan', content }),
 };
 const flowcharts = {
-  kind: 'flowchart' as const,
-  hook: () => { hooks.cursor = 0; return useFlowcharts(false) as any; },
+  type: DraftType.FLOWCHART,
+  hook: () => { hooks.cursor = 0; return useFlowcharts(false, shown) as any; },
   open: () => flowcharts.hook().setFlowcharts([{ id: 1, uid: 'file', title: 'Plan', data: 'mine' }]),
   reload: () => flowcharts.hook().selectFlowchart('file', { silent: true }),
   edit: () => { const hook = flowcharts.hook(); if (hook.flowchartEdits) hook.flowchartEdits.revision += 1; hook.setFlowcharts((all: any[]) => all.map(f => ({ ...f, data: 'edited' }))); },
@@ -49,24 +51,28 @@ const flowcharts = {
 };
 
 let answer: (file: unknown) => void;
+let fail: () => void;
 let events: EventTarget;
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
 
-beforeEach(async () => {
+beforeEach(() => {
   hooks.slots = [];
   store.draft = null;
+  shown = new ShownDocuments();
+  for (const type of [DraftType.NOTES, DraftType.FLOWCHART]) shown.showServer(type, 'file', { version: 5 });
   const storage = new Map<string, string>();
   vi.stubGlobal('sessionStorage', { getItem: () => null });
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); } });
   events = new EventTarget();
   vi.stubGlobal('window', events);
-  vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { answer = file => resolve(Response.json(file)); })));
-  await updateCachedDiagramVersion('notes:file', 5);
-  await updateCachedDiagramVersion('flowchart:file', 5);
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => {
+    answer = file => resolve(Response.json(file));
+    fail = () => resolve(new Response('{}', { status: 500 }));
+  })));
 });
 
 describe.each([['Note', notes], ['Flowchart', flowcharts]] as const)('refreshing an open %s (BUG-191)', (_name, file) => {
-  const known = () => getCachedDiagramVersion(`${file.kind}:file`);
+  const basedOn = () => shown.version(file.type, 'file');
 
   it('keeps an edit made meanwhile and does not count the newer version as seen, so the save is refused', async () => {
     file.open();
@@ -78,7 +84,7 @@ describe.each([['Note', notes], ['Flowchart', flowcharts]] as const)('refreshing
     await settle();
     expect(file.shown()).toBe('edited');
     expect(file.file()).toMatchObject({ title: 'Renamed', access_role: 'editor' });
-    expect(await known()).toBe(5);
+    expect(await basedOn()).toBe(5);
   });
 
   it('shows the newer version and builds on it when nothing was edited', async () => {
@@ -91,20 +97,20 @@ describe.each([['Note', notes], ['Flowchart', flowcharts]] as const)('refreshing
     await reload;
     await settle();
     expect(file.shown()).toBe('theirs');
-    expect(await known()).toBe(6);
+    expect(await basedOn()).toBe(6);
     expect(replaced).toHaveBeenCalledExactlyOnceWith('file');
   });
 
   it('shows a draft that is not uploaded, still based on the older version', async () => {
     file.open();
-    store.draft = { sync_pending: true, data: file.draft('drafted') };
+    store.draft = { sync_pending: true, base_version: 5, updated_at: 1, data: file.draft('drafted') };
     const reload = file.reload();
     await settle();
     answer(file.server(6, 'theirs'));
     await reload;
     await settle();
     expect(file.shown()).toBe('drafted');
-    expect(await known()).toBe(5);
+    expect(await basedOn()).toBe(5);
   });
 
   it('ignores an answer from before this browser saved', async () => {
@@ -115,8 +121,21 @@ describe.each([['Note', notes], ['Flowchart', flowcharts]] as const)('refreshing
     await reload;
     await settle();
     expect(file.shown()).toBe('mine');
-    expect(await known()).toBe(5);
+    expect(await basedOn()).toBe(5);
   });
+});
+
+it.each([['Note', notes], ['Flowchart', flowcharts]] as const)('keeps an edit of a %s made while a refresh fails, also with an older draft that waits (BUG-191)', async (_name, file) => {
+  file.open();
+  store.draft = { sync_pending: true, base_version: 5, updated_at: 1, data: file.draft('drafted') };
+  const reload = file.reload();
+  await settle();
+  file.edit();
+  fail();
+  await reload;
+  await settle();
+  expect(file.shown()).toBe('edited');
+  expect(await shown.version(file.type, 'file')).toBe(5);
 });
 
 describe('refreshing while the last edit is still on its way (BUG-191)', () => {
@@ -131,7 +150,7 @@ describe('refreshing while the last edit is still on its way (BUG-191)', () => {
     await reload;
     await settle();
     expect(file.shown()).toBe('mine');
-    expect(await getCachedDiagramVersion(`${file.kind}:file`)).toBe(5);
+    expect(await shown.version(file.type, 'file')).toBe(5);
   });
 
   it('asks the Note editor for typing it has not reported yet', async () => {
@@ -143,7 +162,7 @@ describe('refreshing while the last edit is still on its way (BUG-191)', () => {
     await reload;
     await settle();
     expect(notes.shown()).toBe('edited');
-    expect(await getCachedDiagramVersion('notes:file')).toBe(5);
+    expect(await shown.version(DraftType.NOTES, 'file')).toBe(5);
   });
 });
 

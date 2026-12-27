@@ -11,6 +11,7 @@ const STORE_NAME = 'owned_drafts';
 const DB_VERSION = 3;
 
 import { DraftType } from '../types';
+import { draftChain, draftLineage, nextDraftTime, type DraftBase } from './draft-lineage';
 
 export interface Draft {
   id: string | number;
@@ -20,6 +21,10 @@ export interface Draft {
   sync_pending: boolean;
   /** Cloud/local user that made the draft; '' for drafts saved before owners existed or with no one signed in. */
   owner_user_id?: string;
+  /** Server version this content is based on (BUG-185); null or absent when unknown, as in drafts saved before it. */
+  base_version?: number | null;
+  /** `updated_at` of the first draft in this unbroken series of saves; see `draftLineage`. */
+  chain?: number;
 }
 
 let currentOwner = '';
@@ -111,14 +116,20 @@ class LocalPersistence {
   }
 
   // --- Draft Management ---
-  async saveDraft(type: Draft['type'], id: string | number, data: string, sync_pending = true): Promise<void> {
+  /** `base` is what the saving editor shows, so the upload can say which server version it was made from (BUG-185). */
+  async saveDraft(type: Draft['type'], id: string | number, data: string, sync_pending = true, base?: DraftBase, updated_at = nextDraftTime()): Promise<void> {
     const db = await this.init();
     const transaction = db.transaction(STORE_NAME, 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
-    const draft: Draft = { id, type, data, updated_at: Date.now(), sync_pending, owner_user_id: currentOwner };
+    const reads = this.keys(type, id).map((key) => requestResult(store.get(key)) as Promise<Draft | undefined>);
+    // The content is written without waiting for the reads, so a page that is closing loses nothing.
+    const draft: Draft = { id, type, data, updated_at, sync_pending, owner_user_id: currentOwner, ...draftLineage(null, base, updated_at) };
     store.put(draft);
     // Saving claims an unowned draft of the same file for the signed-in user.
     if (currentOwner) store.delete(['', type, id]);
+    const stored = (await Promise.all(reads)).find(Boolean);
+    const lineage = draftLineage(stored, base, updated_at);
+    if (lineage.chain !== draft.chain) store.put({ ...draft, ...lineage });
     return transactionDone(transaction);
   }
 
@@ -136,18 +147,35 @@ class LocalPersistence {
     return !!draft && draft.sync_pending;
   }
 
-  async markSynced(type: Draft['type'], id: string | number, lastUpdatedAt: number): Promise<boolean> {
+  /** Rewrites the stored draft with `change` when it is `sent`, or was edited on top of it. Any other draft stays. */
+  private async continueDraft(sent: Draft, change: (stored: Draft, unchanged: boolean) => Draft): Promise<Draft | null> {
     const db = await this.init();
     const transaction = db.transaction(STORE_NAME, 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
-    const draft = await this.findDraft(store, type, id);
-    if (!draft || draft.updated_at !== lastUpdatedAt) {
-      // Data was updated while we were syncing, don't mark as synced
-      return false;
-    }
-    store.put({ ...draft, sync_pending: false });
+    const stored = await this.findDraft(store, sent.type, sent.id);
+    if (!stored || draftChain(stored) !== draftChain(sent)) return null;
+    const next = change(stored, stored.updated_at === sent.updated_at);
+    store.put(next);
     await transactionDone(transaction);
-    return true;
+    return next;
+  }
+
+  /**
+   * `sent` was uploaded and became `version` on the server. An edit made during the upload stays pending, now based on
+   * that version. Returns whether nothing is left to send.
+   */
+  async markSynced(sent: Draft, version: number | null): Promise<boolean> {
+    const draft = await this.continueDraft(sent, (stored, unchanged) => ({
+      ...stored,
+      base_version: version ?? stored.base_version,
+      sync_pending: unchanged ? false : stored.sync_pending,
+    }));
+    return !!draft && !draft.sync_pending;
+  }
+
+  /** Bases a refused draft on a newer server version whose changes are already in `data`. */
+  async rebaseDraft(sent: Draft, data: string, version: number): Promise<boolean> {
+    return !!await this.continueDraft(sent, (stored, unchanged) => ({ ...stored, base_version: version, data: unchanged ? data : stored.data }));
   }
 
   /** Drops pending drafts of the signed-in user (and unowned ones) after a restore; other accounts' drafts stay. */

@@ -18,7 +18,6 @@ const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
 
 import { DraftType } from '../types';
-import { getCachedDiagramVersion, updateCachedDiagramVersion } from '../lib/diagramVersioning';
 import { createOpenFileEdits } from '../lib/open-file-edits';
 import { serializePaneSync } from '../lib/pane-sync';
 import { useLoadLatestRequests, useReplaceActiveDocument, type ReplaceableDocument } from './useReplaceActiveDocument';
@@ -27,7 +26,7 @@ import { offerLatestVersion } from './useSyncService';
 const latest = { id: 1, uid: 'file', content: 'theirs', version: 6 };
 let respond: () => Promise<Response>;
 
-beforeEach(async () => {
+beforeEach(() => {
   effects.length = 0;
   drafts.clear();
   drafts.set('notes:file', 'mine');
@@ -37,7 +36,6 @@ beforeEach(async () => {
   vi.stubGlobal('window', new EventTarget());
   respond = async () => Response.json(latest);
   vi.stubGlobal('fetch', vi.fn(() => respond()));
-  await updateCachedDiagramVersion('notes:file', 5);
 });
 
 function setup() {
@@ -52,18 +50,15 @@ function setup() {
 }
 
 describe('replacing the open file with the version of the server (BUG-191)', () => {
-  it('drops the waiting edit and the draft, then shows the loaded version and builds on it', async () => {
+  it('drops the waiting edit and the draft, then shows the loaded version', async () => {
     const { steps, file, replace, setIsRefreshing } = setup();
-    const onLoad = vi.fn();
-    const running = replace(onLoad);
+    const running = replace();
     expect(file.edits.replacing).toBe('file');
     await running;
     expect(steps).toEqual(['cancel edit', 'show']);
     expect(file.show).toHaveBeenCalledWith(latest);
     expect(file.cancelEdit).toHaveBeenCalledWith('file');
     expect([...drafts]).toEqual([['notes:file:recovery', 'mine']]);
-    expect(await getCachedDiagramVersion('notes:file')).toBe(6);
-    expect(onLoad).toHaveBeenCalledOnce();
     expect(file.edits.replacing).toBeNull();
     expect(setIsRefreshing.mock.calls).toEqual([[true], [false]]);
     expect(toastError).not.toHaveBeenCalled();
@@ -73,16 +68,13 @@ describe('replacing the open file with the version of the server (BUG-191)', () 
     ['the server cannot be reached', async () => { throw new TypeError('offline'); }],
     ['the server refuses', async () => new Response('{}', { status: 500 })],
     ['the file is in the Trash', async () => Response.json({ ...latest, is_deleted: true })],
-  ])('keeps the edit, its draft and the version they are based on, and says so, when %s', async (_case, answer) => {
+  ])('keeps the edit and its draft, and says so, when %s', async (_case, answer) => {
     const { file, replace } = setup();
     respond = answer;
-    const onLoad = vi.fn();
-    await replace(onLoad);
+    await replace();
     expect(file.show).not.toHaveBeenCalled();
     expect(file.cancelEdit).not.toHaveBeenCalled();
     expect([...drafts]).toEqual([['notes:file', 'mine']]);
-    expect(await getCachedDiagramVersion('notes:file')).toBe(5);
-    expect(onLoad).not.toHaveBeenCalled();
     expect(file.edits.replacing).toBeNull();
     expect(toastError).toHaveBeenCalledExactlyOnceWith('Could not load the latest version', expect.objectContaining({
       description: 'Your edits are still here and nothing was overwritten.', action: expect.objectContaining({ label: 'Try again' }),
@@ -108,7 +100,6 @@ describe('replacing the open file with the version of the server (BUG-191)', () 
     const running = replace();
     await new Promise(resolve => setTimeout(resolve, 5));
     expect(file.show).not.toHaveBeenCalled();
-    expect(await getCachedDiagramVersion('notes:file')).toBe(5);
     uploaded();
     await running;
     expect(file.show).toHaveBeenCalledOnce();
@@ -123,10 +114,9 @@ describe('replacing the open file with the version of the server (BUG-191)', () 
 });
 
 describe('Load latest (BUG-191)', () => {
-  const clickLoadLatest = async (id: string, onLoad = vi.fn()) => {
-    offerLatestVersion(DraftType.NOTES, id, { title: 'Changed', description: '' }, onLoad);
+  const clickLoadLatest = async (id: string) => {
+    offerLatestVersion(DraftType.NOTES, id, { title: 'Changed', description: '' });
     await toastError.mock.calls[0][1].action.onClick();
-    return onLoad;
   };
 
   it('is answered by the editor that shows the file, which keeps the draft until the version has arrived', async () => {
@@ -135,25 +125,22 @@ describe('Load latest (BUG-191)', () => {
     window.addEventListener('document-conflict-resolved', resolved);
     useLoadLatestRequests(DraftType.NOTES, { id: 1, uid: 'file' }, replace);
     effects.forEach(effect => effect());
-    const onLoad = await clickLoadLatest('file');
-    expect(replace).toHaveBeenCalledExactlyOnceWith(onLoad);
-    expect(onLoad).not.toHaveBeenCalled();
+    await clickLoadLatest('file');
+    expect(replace).toHaveBeenCalledOnce();
     expect(resolved).not.toHaveBeenCalled();
     expect([...drafts]).toEqual([['notes:file', 'mine']]);
   });
 
-  it('keeps the known version for a file no editor answers for, so a failed load cannot overwrite the newer one', async () => {
+  it('sets the draft aside and lets the page reload when no editor shows the file', async () => {
     const replace = vi.fn(async () => {});
     const resolved = vi.fn();
     window.addEventListener('document-conflict-resolved', resolved);
     useLoadLatestRequests(DraftType.NOTES, { id: 2, uid: 'other' }, replace);
     useLoadLatestRequests(DraftType.FLOWCHART, { id: 1, uid: 'file' }, replace);
     effects.forEach(effect => effect());
-    const onLoad = await clickLoadLatest('file');
+    await clickLoadLatest('file');
     expect(replace).not.toHaveBeenCalled();
-    expect(onLoad).toHaveBeenCalledOnce();
     expect(resolved).toHaveBeenCalledOnce();
     expect([...drafts]).toEqual([['notes:file:recovery', 'mine']]);
-    expect(await getCachedDiagramVersion('notes:file')).toBe(5);
   });
 });

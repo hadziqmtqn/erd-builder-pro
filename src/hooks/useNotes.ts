@@ -2,11 +2,11 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 import { Note, DraftType } from '../types';
 import { localPersistence } from '../lib/localPersistence';
+import { ShownDocuments } from '../lib/shown-documents';
 import { findGuestFile } from '../lib/guest-files';
 import { saveTitleCache, saveContentCache } from '../utils/titleCache';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
-import { editorDocumentPath, rememberShownVersion, versionsAhead } from '../lib/diagramVersioning';
 import { announceReplacedContent, createOpenFileEdits, reportNoteTyping } from '../lib/open-file-edits';
 
 /** The content of a draft that is not uploaded yet. An empty one from an old session never hides real content. */
@@ -20,7 +20,8 @@ function pendingDraftContent(draft: { data: string; sync_pending: boolean } | nu
   }
 }
 
-export function useNotes(isGuest: boolean = false) {
+export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocuments) {
+  const shown = useRef(shownDocuments ?? new ShownDocuments()).current;
   const [notes, setNotes] = useState<Note[]>([]);
   const [activeNoteUid, setActiveNoteUid] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -183,6 +184,7 @@ export function useNotes(isGuest: boolean = false) {
         if (!newNote.uid) {
           newNote.uid = noteUid;
         }
+        shown.showServer(DraftType.NOTES, newNote.uid, newNote);
         setNotes(prev => [newNote, ...prev]);
         toast.success('Note created successfully');
         return newNote;
@@ -318,7 +320,7 @@ export function useNotes(isGuest: boolean = false) {
         }
       }
 
-      await localPersistence.saveDraft(DraftType.NOTES, note.uid || note.id, dataToSave, isSyncPending);
+      await shown.save(DraftType.NOTES, note.uid || note.id, dataToSave, isSyncPending);
 
       setNotes(prev => prev.map(n => String(n.uid ?? n.id) === String(note.uid ?? note.id) ? { ...n, content: note.content } : n));
       return true;
@@ -384,6 +386,8 @@ export function useNotes(isGuest: boolean = false) {
     /** Note from sidebar/projects data with content — used as fallback
      *  if not in notesRef.current yet (ref is stale before next render). */
     fallbackNote?: Note;
+    /** The answer is dropped when this says another file was opened meanwhile. */
+    isStale?: () => boolean;
   }) => {
     // Use notesRef.current OR fallbackNote (direct from caller, no render wait)
     const note = notesRef.current.find(n => n.uid === uid) || options?.fallbackNote;
@@ -398,7 +402,7 @@ export function useNotes(isGuest: boolean = false) {
       // Step 1: Start API fetch immediately (fire in background, don't block). A guest note is read from IndexedDB.
       const apiPromise = !isGuestCheck() ? (async () => {
         try {
-          const res = await apiFetch(editorDocumentPath('notes', uid));
+          const res = await apiFetch(`/api/notes/${uid}`);
           if (!res.ok) return null;
           const fullNote = await res.json();
           // Cache for instant display on next page load
@@ -411,6 +415,9 @@ export function useNotes(isGuest: boolean = false) {
         }
       })() : findGuestFile('notes', uid);
 
+      // Another tab may upload the draft after the server answered; it is then newer than that answer.
+      const draftAtStart = await localPersistence.getDraft(DraftType.NOTES, uid);
+
       // Step 2: Ensure a note with content is in notes state for future navigations (if injected via fallbackNote)
       if (options?.fallbackNote?.content && !notesRef.current.some(n => n.uid === uid)) {
         notesRef.current = [...notesRef.current, options.fallbackNote];
@@ -419,8 +426,11 @@ export function useNotes(isGuest: boolean = false) {
 
       const fullNote = await apiPromise;
       const loaded = fullNote && !fullNote.is_deleted ? fullNote : null;
-      const draftContent = pendingDraftContent(await localPersistence.getDraft(DraftType.NOTES, uid), fullNote?.content);
-      const ahead = await versionsAhead(DraftType.NOTES, loaded);
+      const latestDraft = await localPersistence.getDraft(DraftType.NOTES, uid);
+      const draft = draftAtStart?.sync_pending && draftAtStart.updated_at === latestDraft?.updated_at ? draftAtStart : latestDraft;
+      const draftContent = pendingDraftContent(draft, fullNote?.content);
+      const ahead = await shown.versionsAhead(DraftType.NOTES, uid, loaded);
+      if (options?.isStale?.()) return;
 
       // Step 3: Decide what the editor shows, without a pause until it is applied. An edit that is not in its draft yet, or
       // was made while a note on screen was refreshed, stays. It is still based on the older version, so the server refuses
@@ -432,17 +442,18 @@ export function useNotes(isGuest: boolean = false) {
       const usesDraft = !keepsShown && draftContent !== undefined;
       if (loaded || usesDraft) {
         setNotes(prev => {
-          const shown = prev.find(n => n.uid === uid);
-          if (!shown) return loaded ? [...prev, usesDraft ? { ...loaded, content: draftContent } : loaded] : prev;
-          const content = keepsShown ? shown.content : usesDraft ? draftContent : loaded.content;
+          const current = prev.find(n => n.uid === uid);
+          if (!current) return loaded ? [...prev, usesDraft ? { ...loaded, content: draftContent } : loaded] : prev;
+          const content = keepsShown ? current.content : usesDraft ? draftContent : loaded.content;
           return prev.map(n => n.uid === uid ? { ...n, ...loaded, content } : n);
         });
       }
       if (usesDraft) {
+        shown.showDraft(DraftType.NOTES, uid, draft!);
         if (!options?.silent) toast.info("Loaded unsynced local note draft");
         try { saveContentCache(uid, note?.title || 'Untitled', draftContent || ''); } catch {}
       } else if (loaded && !keepsShown) {
-        void rememberShownVersion(DraftType.NOTES, loaded);
+        shown.showServer(DraftType.NOTES, uid, loaded);
         if (ahead > 0) announceReplacedContent(uid, loaded.content ?? '');
       }
 
@@ -457,6 +468,7 @@ export function useNotes(isGuest: boolean = false) {
   const showLatestNote = useCallback((loaded: Note) => {
     const uid = String(loaded.uid);
     noteEdits.revision += 1; // A refresh that is still loading must not bring back an older answer.
+    shown.showServer(DraftType.NOTES, uid, loaded);
     setNotes(prev => prev.map(n => n.uid === uid ? { ...n, ...loaded } : n));
     try { saveContentCache(uid, loaded.title || 'Untitled', loaded.content || ''); } catch {}
     announceReplacedContent(uid, loaded.content ?? '');

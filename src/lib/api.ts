@@ -63,7 +63,7 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
   }
   if (response.ok && OPENED_DOCUMENT.test(input)) {
     if (!init?.method || init.method === 'GET') void seedOpenedDocumentVersion(input, response.clone());
-    else if (init.method === 'PUT') void recordSavedDocumentVersion(input, response.clone());
+    else if (init.method === 'PUT') void recordSavedDocumentVersion(input, init.body, response.clone());
   }
   return response;
 }
@@ -72,7 +72,8 @@ const OPENED_DOCUMENT = /^\/api\/(notes|drawings|flowcharts|diagrams)\/[^/?]+$/;
 const DRAFT_TYPE_BY_ROUTE: Record<string, string> = { notes: 'notes', drawings: 'drawings', flowcharts: 'flowchart', diagrams: 'erd' };
 
 /**
- * Remember the version a document was opened at, so the next save says what it was based on (DATA-004).
+ * Remember the newest version this browser has read (DATA-004). Editors know the version they show themselves
+ * (`ShownDocuments`, BUG-185); this one only stands in for a draft that does not say what it was based on.
  * A pending local draft keeps its older baseline: replacing it would let that draft overwrite newer server data.
  */
 async function seedOpenedDocumentVersion(input: string, response: Response): Promise<void> {
@@ -92,14 +93,24 @@ async function seedOpenedDocumentVersion(input: string, response: Response): Pro
   } catch { /* the version is an optimization of conflict detection, never a reason to fail a load */ }
 }
 
+/** The body of a rename: the title alone, so the content on the server stays what it was. */
+function isRename(body: unknown): boolean {
+  try {
+    const sent = JSON.parse(String(body));
+    return typeof sent.title === 'string' && ['content', 'data', 'project_id'].every(key => sent[key] === undefined);
+  } catch {
+    return false;
+  }
+}
+
 /** A save made outside the draft queue (a comment anchor, a rename) moves the version too; follow it so the next autosave is not refused. */
-async function recordSavedDocumentVersion(input: string, response: Response): Promise<void> {
+async function recordSavedDocumentVersion(input: string, body: unknown, response: Response): Promise<void> {
   try {
     const route = input.split('/')[2];
     const version = Number((await response.json())?.version);
     const draftType = DRAFT_TYPE_BY_ROUTE[route];
     if (!Number.isInteger(version) || !draftType) return;
     const { documentVersionKey, updateCachedDiagramVersion } = await import('./diagramVersioning');
-    await updateCachedDiagramVersion(documentVersionKey(draftType, input.split('/')[3]), version);
+    await updateCachedDiagramVersion(documentVersionKey(draftType, input.split('/')[3]), version, isRename(body));
   } catch { /* best effort */ }
 }

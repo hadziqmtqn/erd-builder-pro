@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  api: vi.fn(), pending: vi.fn(), save: vi.fn(), synced: vi.fn(),
+  api: vi.fn(), pending: vi.fn(), rebase: vi.fn(), synced: vi.fn(),
   version: vi.fn(), toast: vi.fn(), cachedVersion: 6,
 }));
 vi.mock('react', () => ({
@@ -12,13 +12,14 @@ vi.mock('react', () => ({
 }));
 vi.mock('../lib/api', () => ({ apiFetch: mocks.api }));
 vi.mock('../lib/localPersistence', () => ({ localPersistence: {
-  getAllPendingSyncs: mocks.pending, saveDraft: mocks.save, markSynced: mocks.synced,
+  getAllPendingSyncs: mocks.pending, rebaseDraft: mocks.rebase, markSynced: mocks.synced,
 } }));
 vi.mock('../lib/diagramVersioning', () => ({
   getCachedDiagramVersion: async () => mocks.cachedVersion,
   updateCachedDiagramVersion: mocks.version,
   clearCachedDiagramVersion: vi.fn(),
   documentVersionKey: (type: string, id: string) => `${type}:${id}`,
+  followRenames: async (_key: string, version: number) => version,
 }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toast } }));
 
@@ -48,7 +49,7 @@ describe('SH-002 Note conflict recovery', () => {
     await sync.syncDrafts();
     await sync.syncDrafts();
     expect(mocks.api.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
-    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.rebase).not.toHaveBeenCalled();
     expect(mocks.synced).not.toHaveBeenCalled();
     expect(mocks.version).not.toHaveBeenCalled();
     expect(mocks.toast).toHaveBeenCalledTimes(1);
@@ -64,15 +65,17 @@ describe('SH-002 Note conflict recovery', () => {
       if (!init) return Response.json({ title: 'QA', project_id: 3, content, version: 7 });
       return ++writes === 1 ? new Response('{}', { status: 409 }) : Response.json({ version: 8 });
     });
-    mocks.save.mockImplementation(async (_type, _id, data) => {
-      mocks.pending.mockResolvedValue([{ ...draft, data, updated_at: 2 }]);
+    const rebased = { ...draft, data: JSON.stringify({ title: 'QA', project_id: 3, content }), base_version: 7 };
+    mocks.rebase.mockImplementation(async (_sent, data, base_version) => {
+      mocks.pending.mockResolvedValue([{ ...draft, data, base_version }]);
+      return true;
     });
     await useSyncService(true).syncDrafts();
     expect(writes).toBe(2);
     expect(mocks.api.mock.calls.filter(([, init]) => init?.method === 'PUT')
       .map(([, init]) => JSON.parse(init.body as string).expectedVersion)).toEqual([6, 7]);
-    expect(mocks.save).toHaveBeenCalledWith('notes', 'qa-note', JSON.stringify({ title: 'QA', project_id: 3, content }));
-    expect(mocks.synced).toHaveBeenCalledWith('notes', 'qa-note', 2);
+    expect(mocks.rebase).toHaveBeenCalledWith(draft, rebased.data, 7);
+    expect(mocks.synced).toHaveBeenCalledWith(rebased, 8);
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 });
@@ -83,12 +86,13 @@ describe('BUG-096 content sync after someone moved the file', () => {
     { type: 'drawings', path: '/api/drawings/f-1', data: { title: 'QA', project_id: 3, data: '{}' } },
     { type: 'flowchart', path: '/api/flowcharts/f-1', data: { title: 'QA', project_id: 3, data: '{}' } },
   ])('does not send the Project a stale $type draft still carries, so the save cannot move the file back', async ({ type, path, data }) => {
-    mocks.pending.mockResolvedValue([{ type, id: 'f-1', updated_at: 1, data: JSON.stringify(data) }]);
+    const pending = { type, id: 'f-1', updated_at: 1, data: JSON.stringify(data) };
+    mocks.pending.mockResolvedValue([pending]);
     mocks.api.mockResolvedValue(Response.json({ version: 7 }));
     await useSyncService(true).syncDrafts();
     const [sentPath, init] = mocks.api.mock.calls[0];
     expect(sentPath).toBe(path);
     expect(JSON.parse(init.body as string)).not.toHaveProperty('project_id');
-    expect(mocks.synced).toHaveBeenCalledWith(type, 'f-1', 1);
+    expect(mocks.synced).toHaveBeenCalledWith(pending, 7);
   });
 });

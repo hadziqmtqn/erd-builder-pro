@@ -58,10 +58,17 @@ Editor onUpdate → handleNoteChange (debounced 800ms)
 
 `saveNote` calls `setNotes` directly — redundant with debounced handler but harmless.
 
+### Which version a save is based on (BUG-185)
+A save must send the version of the content its own editor shows, or the server cannot refuse an edit that would overwrite someone else's. Each `WorkspaceProvider` (the page, every split-view pane, every tab) has its own `ShownDocuments` (`src/lib/shown-documents.ts`).
+- A loader calls `showServer` or `showDraft` only for content it really puts on screen. Reading a file for anything else, or dropping a late answer, must not call them.
+- Save drafts of an open file with `shown.save(...)`, not `localPersistence.saveDraft(...)`: the draft then keeps its `base_version`, and an edit made during an upload continues from the uploaded version (`src/lib/draft-lineage.ts`).
+- The version cache in localStorage (`diagram_versions`) is shared by all tabs and moves on every read. It only stands in for drafts without a base, and records this browser's own renames.
+
 ### Loading an open Note or Flowchart again (BUG-191)
 - **Refresh, role change, focus sync** (`refreshActiveDocument`, `silent`): an edit made before or during the load stays on screen and is saved. **Load latest and Restore version** (`replaceActiveDocument`) show the server's version and drop the edit; when that version cannot be loaded, nothing changes and the user can try again.
-- The known version (`diagram_versions`) says what the content on screen is based on. Load with `editorDocumentPath()`, so `apiFetch` does not take over the version, and call `rememberShownVersion()` only when the loaded content is shown. Otherwise the next save overwrites a newer version instead of getting a 409.
+- When an edit stays on screen, the loader calls neither `showServer` nor `showDraft`, so the server still refuses the edit when someone else saved (BUG-185, above). `shown.versionsAhead()` tells a newer answer from one that is older than this editor's own last save.
 - `OpenFileEdits` (`src/lib/open-file-edits.ts`) is the state the autosave, the loader and Load latest share. Do not put `isRefreshing` back in the save timers: it is the value from the render that made the edit.
+- Drop an uploaded draft of an open file with `shown.dropUploaded(...)`, not `localPersistence.deleteDraft(...)`: the next edit is then based on the uploaded version, not on the one before it, and the server does not refuse it.
 - Load latest is answered by the mounted editor route (`useLoadLatestRequests`), because in split view the workspace behind the panes has the same file open.
 
 ### Cross-Feature Session Scoping
@@ -251,6 +258,11 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - MySQL takes a deleted column out of a composite UNIQUE index and keeps the rest, so Delete Column drops that index in the same statement and the dialog names it (`shared/db-client-indexes.ts`).
 - CI has no PostgreSQL or MySQL server. After a change to a connector or a structure statement run `npm run test:db-client:integration`; `docker-compose.integration.yml` has both servers.
 
+## DB Client Keys (BUG-187)
+
+- A PostgreSQL constraint name is unique per table only. Read keys from `pg_constraint` by table id, never by name from `information_schema`, and look them up per table: a CTE with the keys of every table is read again for each table.
+- The column form sends the foreign key of its column with every save. `foreignKeyStatements` (`structure-foreign-key.ts`) leaves one that did not change alone, refuses to change one over several columns, and keeps a replaced one `DEFERRABLE`.
+
 ## Public Share Links (BUG-142)
 
 - `/view/<kind>/<uid>` and `/share/<kind>/<uid>` open one file read-only, also for guests. `usePublicDocument` loads it in `App` before `WorkspaceProvider` mounts; the provider never fetches it, or mounting it would repeat the request.
@@ -273,7 +285,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 |---------|---------|-----|
 | Stale session list after auth | `listSessions` returns same data after login | Remove `getUserId()` guard — server extracts JWT |
 | Stale table list after delete | Empty/missing slots on page 1 | `tableRefreshKey` counter in context triggers re-fetch |
-| ERD double-save on column edit | 2 saves for 1 change | 100ms guard in auto-save — skip if direct save just happened |
+| ERD double-save on column edit | 2 saves for 1 change | `saveCanvas` in `useAutoSave` skips a canvas that the last save already wrote (`isCanvasSaved` in `useDiagrams`); the auto-save still syncs and broadcasts. Never skip an edit by the time since the last save: that lost the last edit (BUG-181). References are compared, so a direct save passes the canvas's own `edges`, not React Flow's styled `getEdges()` |
 | Auto-generated docs lost on reload | ERD/Flowchart content disappears | Call `triggerDebouncedSync()` after `saveDiagram`/`saveFlowchart` in mount effect |
 | Prisma cache stale after schema switch | Wrong model in queries | `rm -rf node_modules/.prisma/client` before regenerate |
 | `projectId` in `sendMessage` stale | Callback references old project | Use ref not state — breaks dependency chain |

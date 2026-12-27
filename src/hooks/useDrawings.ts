@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 import { Drawing, DraftType } from '../types';
 import { localPersistence } from '../lib/localPersistence';
+import { ShownDocuments } from '../lib/shown-documents';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
 
@@ -19,7 +20,8 @@ export function mergeSavedDrawingState(drawings: Drawing[], incoming: Drawing) {
     : [incoming, ...drawings];
 }
 
-export function useDrawings(isGuest: boolean = false) {
+export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocuments) {
+  const shown = useRef(shownDocuments ?? new ShownDocuments()).current;
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [activeDrawingUid, setActiveDrawingUid] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -153,6 +155,7 @@ export function useDrawings(isGuest: boolean = false) {
         if (!newDrawing.uid) {
           newDrawing.uid = drawingUid;
         }
+        shown.showServer(DraftType.DRAWINGS, newDrawing.uid, newDrawing);
         setDrawings(prev => [newDrawing, ...prev]);
         toast.success('Drawing created successfully');
         return newDrawing;
@@ -297,7 +300,7 @@ export function useDrawings(isGuest: boolean = false) {
         }
       }
 
-      await localPersistence.saveDraft(DraftType.DRAWINGS, drawingId, dataToSave, isSyncPending);
+      await shown.save(DraftType.DRAWINGS, drawingId, dataToSave, isSyncPending);
       return true;
     } catch (err) {
       console.error('Error in local saveDrawing:', err);
@@ -359,7 +362,7 @@ export function useDrawings(isGuest: boolean = false) {
     } catch (err) {}
   };
 
-  const selectDrawing = async (uid: string, options?: { silent?: boolean }) => {
+  const selectDrawing = async (uid: string, options?: { silent?: boolean; isStale?: () => boolean }) => {
     if (!options?.silent) setIsItemLoading(true);
     try {
       if (isGuestCheck()) {
@@ -409,6 +412,7 @@ export function useDrawings(isGuest: boolean = false) {
           effectiveData = draftData;
         }
 
+        if (options?.isStale?.()) return;
         if (draftShouldWin && !effectiveData) {
           effectiveData = draftData;
         }
@@ -418,6 +422,9 @@ export function useDrawings(isGuest: boolean = false) {
 
         // Only proceed if we have a valid drawing (even with empty data)
         if (effectiveData !== null) {
+          const shownId = String(serverDrawing?.uid ?? uid);
+          if (localDraft && draftShouldWin) shown.showDraft(DraftType.DRAWINGS, shownId, localDraft);
+          else if (serverDrawing) shown.showServer(DraftType.DRAWINGS, shownId, serverDrawing);
           setDrawings(prev => {
             const exists = prev.some(existing => matchesDrawingId(existing, uid));
             const mergedDrawing = draftShouldWin && draftPayload

@@ -31,6 +31,14 @@ export function quoteTableName(dbType: string | null, table: { table_name: strin
     : quote(table.table_name);
 }
 
+// Around the tables of a SQL export. They are in the order of the sidebar, so one can come before the table its foreign
+// key points to: a MySQL file turns those checks off while it runs, as mysqldump does.
+export function sqlExportFrame(dbType: string | null) {
+  return dbType === 'mysql'
+    ? { start: 'SET FOREIGN_KEY_CHECKS=0;\n\n', end: '\nSET FOREIGN_KEY_CHECKS=1;\n' }
+    : { start: '', end: '' };
+}
+
 export function formatRawCellValue(value: any) {
   if (value === null) return 'NULL';
   if (value === undefined) return '';

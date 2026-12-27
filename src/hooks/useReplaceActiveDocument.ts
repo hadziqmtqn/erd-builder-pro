@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { DraftType } from '../types';
 import { apiFetch } from '../lib/api';
-import { editorDocumentPath, rememberShownVersion } from '../lib/diagramVersioning';
 import type { OpenFileEdits } from '../lib/open-file-edits';
 import { serializePaneSync } from '../lib/pane-sync';
 import { LOAD_LATEST_EVENT, requestLoadLatest, setAsideDraft, type LoadLatestRequest } from './useSyncService';
@@ -15,13 +14,13 @@ export interface ReplaceableDocument {
   edits: OpenFileEdits;
   /** Drops this file's edit that is not saved yet. */
   cancelEdit: (uid: string) => void;
-  /** Puts a loaded version on screen. */
+  /** Puts a loaded version on screen and notes that it is the one shown. */
   show: (loaded: any) => void;
 }
 
 async function loadLatest(route: ReplaceableDocument['route'], uid: string): Promise<any | null> {
   try {
-    const response = await apiFetch(editorDocumentPath(route, uid));
+    const response = await apiFetch(`/api/${route}/${uid}`);
     const loaded = response.ok ? await response.json() : null;
     return loaded && !loaded.is_deleted ? loaded : null;
   } catch {
@@ -43,7 +42,7 @@ export function useReplaceActiveDocument(
   const latest = useRef({ file, refresh });
   latest.current = { file, refresh };
 
-  return useCallback(async (onLoad?: () => void): Promise<void> => {
+  return useCallback(async (): Promise<void> => {
     const { file, refresh } = latest.current;
     if (!file) return refresh();
     const { type, route, uid, edits, cancelEdit, show } = file;
@@ -57,14 +56,12 @@ export function useReplaceActiveDocument(
       await serializePaneSync(() => setAsideDraft(type, loaded.uid ?? loaded.id));
       cancelEdit(uid);
       show(loaded);
-      void rememberShownVersion(type, loaded);
-      onLoad?.();
     } catch {
       toast.error('Could not load the latest version', {
         id: `load-latest:${type}:${uid}`,
         duration: Infinity,
         description: 'Your edits are still here and nothing was overwritten.',
-        action: { label: 'Try again', onClick: () => { requestLoadLatest({ type, id: uid, onLoad }); } },
+        action: { label: 'Try again', onClick: () => { requestLoadLatest({ type, id: uid }); } },
       });
     } finally {
       edits.replacing = null;
@@ -80,7 +77,7 @@ export function useReplaceActiveDocument(
 export function useLoadLatestRequests(
   type: ReplaceableDocument['type'],
   document: { id?: unknown; uid?: unknown } | null | undefined,
-  replaceActiveDocument: (onLoad?: () => void) => Promise<void>,
+  replaceActiveDocument: () => Promise<void>,
 ) {
   const id = document?.id;
   const uid = document?.uid;
@@ -89,7 +86,7 @@ export function useLoadLatestRequests(
       const request = (event as CustomEvent<LoadLatestRequest>).detail;
       if (request.type !== type || ![uid, id].some(own => own != null && String(own) === request.id)) return;
       event.preventDefault();
-      void replaceActiveDocument(request.onLoad);
+      void replaceActiveDocument();
     };
     window.addEventListener(LOAD_LATEST_EVENT, answer);
     return () => window.removeEventListener(LOAD_LATEST_EVENT, answer);
