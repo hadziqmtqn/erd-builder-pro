@@ -1,12 +1,17 @@
 import { useRef, useState } from 'react';
+import { useReactFlow, type Node } from '@xyflow/react';
 import { toast } from 'sonner';
 import { takeBackDuplicateNames } from '@/lib/column-names';
+import { takeBackDuplicateTableName, tellDuplicateTableName } from '@/lib/table-names';
 import { rebaseTable, same } from '@/lib/table-rebase';
 import type { Entity } from '@/types';
 
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => void;
 
-const tellDuplicateName = (name: string) => toast.error(`Column name "${name}" already exists in this table`);
+const tell = {
+  table: tellDuplicateTableName,
+  column: (name: string) => toast.error(`Column name "${name}" already exists in this table`),
+};
 
 /**
  * The table editor's own copy of the selected table. Only this copy has a name that is still being typed, and an edit
@@ -22,6 +27,7 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
   const latest = useRef({ selectedEntity, onUpdateEntity });
   latest.current = { selectedEntity, onUpdateEntity };
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { getNodes } = useReactFlow<Node<Entity>>();
 
   const setEditingEntity = (entity: Entity) =>
     setState(previous => previous.editingEntity === entity ? previous : { ...previous, editingEntity: entity });
@@ -29,19 +35,23 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
     if (syncTimer.current) clearTimeout(syncTimer.current);
   };
 
+  /** Takes back each new name that another table on this canvas, or another column of the table, has. */
+  const takeBackNames = (edited: Entity, canvas: Entity, onRefused?: typeof tell) =>
+    takeBackDuplicateNames(takeBackDuplicateTableName(edited, getNodes(), onRefused?.table), canvas, onRefused?.column);
+
   /**
    * Shows an edit and sends it. The table can change before that, so the edit goes on top of the version of that moment.
-   * A new column name that another column has never goes out (BUG-175).
+   * A new name that another column (BUG-175) or another table (BUG-176) has never goes out.
    */
   const syncWithParent = (draft: Entity, immediate: boolean = false) => {
     if (!editingEntity || !base) return;
-    const updated = takeBackDuplicateNames(draft, base, tellDuplicateName);
+    const updated = takeBackNames(draft, base, tell);
     // Leaving a field that is unchanged, or whose name was refused, is no edit, even where its handler fills in a default.
-    if (!immediate && same(takeBackDuplicateNames(editingEntity, base), base)) return setEditingEntity(base);
+    if (!immediate && same(takeBackNames(editingEntity, base), base)) return setEditingEntity(base);
     const onLatest = () => {
       const { selectedEntity: table } = latest.current;
       if (table?.id !== updated.id) return updated;
-      return takeBackDuplicateNames(rebaseTable(updated, base, table), table, tellDuplicateName);
+      return takeBackNames(rebaseTable(updated, base, table), table, tell);
     };
 
     setEditingEntity(onLatest());
