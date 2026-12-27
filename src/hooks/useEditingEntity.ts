@@ -2,25 +2,26 @@ import { useEffect, useRef, useState } from 'react';
 import { useReactFlow, type Node } from '@xyflow/react';
 import { toast } from 'sonner';
 import { takeBackDuplicateNames } from '@/lib/column-names';
-import { takeBackDuplicateTableName, tellDuplicateTableName } from '@/lib/table-names';
-import { rebaseTable, same } from '@/lib/table-rebase';
+import { takeBackDuplicateTableName, takeBackEmptyNames, tellDuplicateTableName } from '@/lib/table-names';
+import { looksSame, rebaseTable, same } from '@/lib/table-rebase';
 import type { Entity } from '@/types';
 import type { WaitingEditRef } from './useWaitingTableEdit';
 
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => void | Promise<void | boolean>;
 
 const tell = {
-  table: tellDuplicateTableName,
-  column: (name: string) => toast.error(`Column name "${name}" already exists in this table`),
+  table: (name: string): unknown => tellDuplicateTableName(name),
+  column: (name: string): unknown => toast.error(`Column name "${name}" already exists in this table`),
 };
 
 /**
  * The table editor's own copy of the selected table. Only this copy has a name that is still being typed, and an edit
  * that waits to be sent. When the table changes outside the editor (Undo, Redo, a reload), the copy follows it and
  * keeps just those edits, so that the next edit does not send an old version of the table back (BUG-174).
- * `waitingEditRef` lets the app send the waiting edit before it leaves the file (BUG-183).
+ * `sharedWaitingEditRef` lets the app send the waiting edit before it leaves the file (BUG-183), also text that is still
+ * being typed (BUG-188).
  */
-export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: UpdateEntity, waitingEditRef?: WaitingEditRef) {
+export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: UpdateEntity, sharedWaitingEditRef?: WaitingEditRef) {
   const [state, setState] = useState({ editingEntity: selectedEntity, base: selectedEntity });
   const current = state.base === selectedEntity ? state : { editingEntity: follow(state, selectedEntity), base: selectedEntity };
   if (current !== state) setState(current);
@@ -29,20 +30,46 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
   const latest = useRef({ selectedEntity, onUpdateEntity });
   latest.current = { selectedEntity, onUpdateEntity };
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typedEditRef = useRef<WaitingEditRef['current']>(null);
+  const typedLeftRef = useRef<Entity | null>(null);
+  const ownWaitingEditRef: WaitingEditRef = useRef(null);
+  const waitingEditRef = sharedWaitingEditRef ?? ownWaitingEditRef;
   const { getNodes } = useReactFlow<Node<Entity>>();
 
   const setEditingEntity = (entity: Entity) =>
     setState(previous => previous.editingEntity === entity ? previous : { ...previous, editingEntity: entity });
   const cancelPendingSync = () => {
     if (syncTimer.current) clearTimeout(syncTimer.current);
-    if (waitingEditRef) waitingEditRef.current = null;
+    waitingEditRef.current = null;
   };
+  const forgetTypedEdit = () => {
+    if (waitingEditRef.current === typedEditRef.current) waitingEditRef.current = null;
+  };
+  const sendWaitingEdit = () => { void waitingEditRef.current?.(); };
   // A closed editor no longer follows the table, so its edit goes out while it closes.
-  useEffect(() => () => { void waitingEditRef?.current?.(); }, [waitingEditRef]);
+  useEffect(() => () => { void waitingEditRef.current?.(); }, [waitingEditRef]);
+  // Text that was put back as it was is no edit.
+  useEffect(() => {
+    if (same(editingEntity, base) || (base && typedLeftRef.current && looksSame(typedLeftRef.current, base))) forgetTypedEdit();
+  }, [editingEntity, base]);
 
   /** Takes back each new name that another table on this canvas, or another column of the table, has. */
   const takeBackNames = (edited: Entity, canvas: Entity, onRefused?: typeof tell) =>
     takeBackDuplicateNames(takeBackDuplicateTableName(edited, getNodes(), onRefused?.table), canvas, onRefused?.column);
+
+  /**
+   * Whether leaving a field changes nothing: its text is as it was, also after `left`, what its handler makes of it, has
+   * lost the spaces around it, or its name was taken back.
+   */
+  const isNoEdit = (shown: Entity, left: Entity, canvas: Entity) =>
+    same(takeBackNames(shown, canvas), canvas) || looksSame(left, canvas);
+
+  /** An edit on top of the version of this moment. */
+  const onLatest = (edited: Entity, onRefused = tell) => {
+    const { selectedEntity: table } = latest.current;
+    if (!base || table?.id !== edited.id) return edited;
+    return takeBackNames(rebaseTable(edited, base, table), table, onRefused);
+  };
 
   /**
    * Shows an edit and sends it. The table can change before that, so the edit goes on top of the version of that moment.
@@ -50,30 +77,54 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
    */
   const syncWithParent = (draft: Entity, immediate: boolean = false) => {
     if (!editingEntity || !base) return;
+    // The text no longer waits: leaving its field sends it here.
+    if (!immediate) forgetTypedEdit();
     const updated = takeBackNames(draft, base, tell);
     // Leaving a field that is unchanged, or whose name was refused, is no edit, even where its handler fills in a default.
-    if (!immediate && same(takeBackNames(editingEntity, base), base)) return setEditingEntity(base);
-    const onLatest = () => {
-      const { selectedEntity: table } = latest.current;
-      if (table?.id !== updated.id) return updated;
-      return takeBackNames(rebaseTable(updated, base, table), table, tell);
-    };
+    if (!immediate && isNoEdit(editingEntity, updated, base)) return setEditingEntity(base);
 
-    setEditingEntity(onLatest());
-    if (!immediate) return latest.current.onUpdateEntity(onLatest());
+    setEditingEntity(onLatest(updated));
+    if (!immediate) return latest.current.onUpdateEntity(onLatest(updated));
     // Rapid edits, such as a drag in the color picker, are sent as one.
     cancelPendingSync();
     const send = () => {
-      cancelPendingSync();
-      const edited = onLatest();
+      if (syncTimer.current) clearTimeout(syncTimer.current);
+      // Text that was typed after the click still waits.
+      if (waitingEditRef.current === send) waitingEditRef.current = null;
+      const edited = onLatest(updated);
       // Leaving a field in the meantime sends this edit too, and then there is nothing left to send.
       if (edited !== latest.current.selectedEntity) return latest.current.onUpdateEntity(edited, { immediate: true });
     };
     syncTimer.current = setTimeout(send, 300);
-    if (waitingEditRef) waitingEditRef.current = send;
+    waitingEditRef.current = send;
   };
 
-  return { editingEntity, setEditingEntity, syncWithParent, cancelPendingSync };
+  /**
+   * Shows text that is still being typed. `left` is the edit that leaving the field makes of it. A field that is removed
+   * never loses the focus, so whatever removes it sends that edit (BUG-188): it is the same as a click outside the field,
+   * but an emptied name does not go out. In a hidden tab the field stays, so only the edit is sent: the text is not
+   * changed, and a name that cannot be used keeps waiting, without a message, until its field is left.
+   */
+  const typeText = (typed: Entity, left: Entity = typed) => {
+    setEditingEntity(typed);
+    if (!base) return;
+    typedLeftRef.current = left;
+    waitingEditRef.current = typedEditRef.current = ({ keepsTyping = false } = {}) => {
+      const { selectedEntity: table } = latest.current;
+      const named = takeBackEmptyNames(left, base);
+      let keepsWaiting = keepsTyping && !same(named, left);
+      const keepWaiting = () => { keepsWaiting = true; };
+      const onRefused = keepsTyping ? { table: keepWaiting, column: keepWaiting } : tell;
+      const updated = takeBackNames(named, base, onRefused);
+      // As in `syncWithParent`: a name that was taken back is no edit.
+      const edited = isNoEdit(takeBackEmptyNames(typed, base), updated, base) && table ? table : onLatest(updated, onRefused);
+      if (!keepsWaiting) cancelPendingSync();
+      if (!keepsTyping && table?.id === updated.id) setEditingEntity(edited);
+      if (!same(edited, table)) return latest.current.onUpdateEntity(edited, { immediate: true });
+    };
+  };
+
+  return { editingEntity, setEditingEntity, typeText, syncWithParent, cancelPendingSync, sendWaitingEdit };
 }
 
 /** The copy after the selected table changed: with its unsent edits, or a new copy when it is another table. */

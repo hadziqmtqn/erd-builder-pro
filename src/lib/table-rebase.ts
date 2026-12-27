@@ -2,6 +2,23 @@ import type { Column, Entity } from '../types';
 import { fitTableDetails } from './table-details';
 
 export const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/** An empty field, whichever way it is stored: the editor writes '' or null where an import can leave the field out. */
+const withPlainEmptyFields = (table: Entity) => ({
+  ...table,
+  columns: table.columns.map(column => ({
+    ...column,
+    default_value: column.default_value || (column.is_nullable ? 'NULL' : null),
+    comment: column.comment || null,
+    enum_values: column.enum_values || null,
+    max_length: column.max_length ?? null,
+    numeric_precision: column.numeric_precision ?? null,
+    numeric_scale: column.numeric_scale ?? null,
+  })).map(column => Object.entries(column).sort(([a], [b]) => a < b ? -1 : 1)),
+});
+/** Whether two versions of a table show the same in the table editor. */
+export const looksSame = (a: Entity, b: Entity) => same(a, b) || same(withPlainEmptyFields(a), withPlainEmptyFields(b));
+
 const byId = (columns: Column[]) => new Map(columns.map(column => [String(column.id), column]));
 
 /** The fields of `mine` that have another value in `base`. */

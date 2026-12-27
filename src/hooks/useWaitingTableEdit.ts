@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import type { Entity } from '@/types';
 
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => Promise<void | boolean>;
-/** Sends the edit that waits in the table editor, and gives false when it could not be saved. Null while nothing waits. */
-export type WaitingEditRef = MutableRefObject<(() => void | Promise<void | boolean>) | null>;
+/**
+ * Sends the edit that waits in the table editor, and gives false when it could not be saved. Null while nothing waits.
+ * With `keepsTyping` the user is still in the field, as in a hidden tab: its text stays as it is (BUG-188).
+ */
+export type WaitingEditRef = MutableRefObject<((options?: { keepsTyping?: boolean }) => void | Promise<void | boolean>) | null>;
 
 interface WaitingTableEditParams {
   activeDiagramId: number | string | null;
@@ -16,7 +19,8 @@ interface WaitingTableEditParams {
 /**
  * An edit made with a button in the table editor waits there for 300 ms, so that a drag in the color picker is one edit.
  * Until then neither the canvas nor the auto-save knows about it, so whatever leaves the file or the page has to send it
- * first (BUG-183). Closing the editor sends it too, see `useEditingEntity`.
+ * first (BUG-183). Text that is typed there waits in the same way until its field is left (BUG-188). Closing the editor
+ * sends it too, see `useEditingEntity`.
  */
 export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts }: WaitingTableEditParams) {
   const waitingTableEditRef: WaitingEditRef = useRef(null);
@@ -57,7 +61,7 @@ export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate,
 
   useEffect(() => {
     const sendWhenHidden = () => {
-      if (document.visibilityState === 'hidden') void waitingTableEditRef.current?.();
+      if (document.visibilityState === 'hidden') void waitingTableEditRef.current?.({ keepsTyping: true });
     };
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!waitingTableEditRef.current && !savesRef.current.size) return;
