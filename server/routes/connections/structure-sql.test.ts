@@ -8,7 +8,7 @@ const file = vi.hoisted(() => ({ path: "" }));
 vi.mock("./catalogs.service.js", () => ({ findCatalogById: async () => ({ id: 1 }) }));
 vi.mock("./middleware.js", () => ({ buildCatalogConnectionInfo: () => ({ type: "sqlite", database: file.path }) }));
 
-import { getStructureSql, splitSqlStatements } from "./structure.controller.js";
+import { getStructureSql, validateImportSql } from "./structure.controller.js";
 
 const dir = fs.mkdtempSync(join(tmpdir(), "erd-structure-"));
 const table = "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, status TEXT)";
@@ -31,6 +31,6 @@ it("gives the table SQL of SQLite with its indexes, each as its own statement", 
   const res: any = { status: vi.fn(() => res), json: vi.fn() };
   await getStructureSql({ user: { id: "u1" }, params: { id: "1" }, body: { table: "users" } } as any, res);
   const { sql } = res.json.mock.calls[0][0];
-  expect(splitSqlStatements(sql)).toEqual([table, ...indexes]);
+  expect(validateImportSql("sqlite", sql)).toEqual([table, ...indexes]);
   expect(sql.trimEnd().endsWith(";")).toBe(true);
 });

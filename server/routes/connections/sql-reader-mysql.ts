@@ -1,4 +1,4 @@
-import { isLineComment, lineComment, quoted, type SqlToken } from './sql-reader-tokens.js';
+import { isLineComment, lineComment, quoted, unclosedComment, type SqlToken } from './sql-reader-tokens.js';
 
 const VERSION_COMMENT = /\/\*M?!\d*/y;
 
@@ -30,7 +30,7 @@ export function mysqlToken(sqlMode: string) {
 
 function blockComment(sql: string, at: number): SqlToken {
   const close = sql.indexOf('*/', at + 2);
-  if (close === -1) return { kind: 'comment', end: sql.length, uncertain: true };
+  if (close === -1) return unclosedComment(sql);
   VERSION_COMMENT.lastIndex = at;
   if (VERSION_COMMENT.test(sql)) return { kind: 'comment', end: VERSION_COMMENT.lastIndex, versionEnd: close };
   // In an optimizer hint, an end mark in quotes does not end the comment.

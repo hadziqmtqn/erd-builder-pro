@@ -70,7 +70,7 @@ describe("the SQL text of a table", () => {
 
   it("does not open Import SQL to other comments or to other databases", () => {
     const comment = "COMMENT ON TABLE posts IS 'x'";
-    for (const type of ["mysql", "sqlite"]) expect(() => validateImportSql(type, comment)).toThrow("Only table import SQL is supported");
+    for (const type of ["mysql", "sqlite"] as const) expect(() => validateImportSql(type, comment)).toThrow("Only table import SQL is supported");
     for (const target of ["DATABASE app", "ROLE app", "FUNCTION posts()"]) {
       expect(() => validateImportSql("postgresql", `COMMENT ON ${target} IS 'x'`)).toThrow("Only table import SQL is supported");
     }

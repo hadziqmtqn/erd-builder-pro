@@ -32,6 +32,9 @@ export function quoted(sql: string, start: number, backslashEscapes: boolean): S
   return end === -1 ? { kind: 'quoted', end: sql.length, uncertain: true } : { kind: 'quoted', end };
 }
 
+/** A block comment without an end mark stays in the statements, so the rest of the file is not dropped without a word. */
+export const unclosedComment = (sql: string): SqlToken => ({ kind: 'word', end: sql.length, uncertain: true });
+
 export const isLineComment = (sql: string, at: number) => sql[at] === '-' && sql[at + 1] === '-';
 
 /** The comment at `start` up to the line end that `lineEnd`, a global pattern, finds. */

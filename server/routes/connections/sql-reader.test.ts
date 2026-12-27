@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quotedCallNames, readSql, type SqlDialect } from "../../../shared/sql-reader.js";
+import { readSql, type SqlDialect } from "./sql-reader.js";
 
 const texts = (type: SqlDialect, sql: string, sqlMode?: string) =>
   readSql(type, sql, sqlMode).statements.map(statement => statement.text);
@@ -28,6 +28,10 @@ describe("readSql in every database", () => {
   it.each(DIALECTS)("drops the comments before a statement and statements without code (%s)", type => {
     expect(texts(type, "\uFEFF-- dump\n/* a; b */\n ;; CREATE TABLE t (id int) ;\n-- end")).toEqual(["CREATE TABLE t (id int)"]);
     expect(texts(type, " \n-- only a comment")).toEqual([]);
+  });
+
+  it.each(DIALECTS)("does not drop the rest of a file after a comment that is never closed (%s)", type => {
+    expect(texts(type, "SELECT 1; /* a; SELECT 2")).toEqual(["SELECT 1", "/* a; SELECT 2"]);
   });
 
   it.each(DIALECTS)("reads doubled quotes as part of the value or name (%s)", type => {
@@ -166,13 +170,6 @@ describe("readSql for MySQL", () => {
 
   it("is not certain when the file replaces an unusual SQL mode of the connection", () => {
     expect(readSql("mysql", "SET sql_mode=''; SELECT 1", "NO_BACKSLASH_ESCAPES").uncertain).toBe(true);
-  });
-});
-
-describe("quotedCallNames", () => {
-  it("finds quoted names that are used as a function", () => {
-    const sql = "INSERT INTO `notes` (`load_file`) VALUES (`Load_File` /* a */ ('b'), \"load_file\"('c'), 'grant' (1))";
-    expect(quotedCallNames(sql, readSql("mysql", sql).code)).toEqual(["notes", "load_file", "load_file"]);
   });
 });
 
