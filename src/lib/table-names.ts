@@ -22,7 +22,11 @@ export function takeBackEmptyNames(edited: Entity, canvas: Entity): Entity {
   const canvasNames = new Map(canvas.columns.map(({ id, name }) => [String(id), name]));
   const columns = edited.columns.map(column => column.name.trim()
     ? column
-    : { ...column, name: canvasNames.get(String(column.id)) ?? newColumnName(edited.columns) });
+    : { ...column, name: canvasNames.get(String(column.id)) ?? '' });
+  // One at a time, so that two new columns never get the same name.
+  columns.forEach((column, index) => {
+    if (!column.name && !canvasNames.has(String(column.id))) columns[index] = { ...column, name: newColumnName(columns) };
+  });
   return { ...edited, name: edited.name.trim() ? edited.name : canvas.name, columns };
 }
 
