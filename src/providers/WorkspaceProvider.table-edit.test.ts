@@ -3,8 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 // Mounts the real workspace with the real React, but without a DOM: nothing below draws an element, so React only
 // needs an object to attach to. The browser's storage and the server are kept in memory, with some delay.
-const disk = vi.hoisted(() => ({ drafts: new Map<string, any>(), files: {} as Record<string, any>, isFull: false }));
-const server = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as { uid: string; entities: any[] }[], delay: 0, auth: {} as any }));
+const disk = vi.hoisted(() => ({ drafts: new Map<string, any>(), files: {} as Record<string, any>, isFull: false, delay: 1 }));
+const server = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as { uid: string; entities: any[]; viewport: any }[], delay: 0, auth: {} as any }));
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
 
 vi.mock('@/lib/localPersistence', async () => {
@@ -33,7 +33,7 @@ vi.mock('@/lib/localPersistence', async () => {
     setDraftOwner: () => {},
     localPersistence: new Proxy({}, {
       get: (_, name: string) => async (...args: any[]) => {
-        await sleep(1);
+        await sleep(disk.delay);
         return structuredClone(await store[name]?.(...structuredClone(args)));
       },
     }),
@@ -46,10 +46,10 @@ vi.mock('@/lib/api', async original => ({
     const [, uid] = path.match(/^\/api\/(?:diagrams|notes)(?:\/save)?\/([^/?]+)$/) ?? [];
     if (!uid) return Response.json(path.includes('/events') ? null : { data: [], total: 0 }, { status: path.includes('/events') ? 404 : 200 });
     if (init?.method === 'POST') {
-      const { entities, expectedVersion } = JSON.parse(String(init.body));
+      const { entities, viewport, expectedVersion } = JSON.parse(String(init.body));
       const { version } = server.files[uid];
       if (expectedVersion !== version) return Response.json({ currentVersion: version }, { status: 409 });
-      server.saves.push({ uid, entities });
+      server.saves.push({ uid, entities, viewport });
       Object.assign(server.files[uid], { entities, version: server.files[uid].version + 1 });
     }
     return Response.json(server.files[uid]);
@@ -114,7 +114,7 @@ async function openShop({ isGuest = false } = {}) {
     files: { ...files(), plan: { id: 'plan', uid: 'plan', title: 'Plan', content: '', version: 1 } }, saves: [], delay: 100,
     auth: { isAuthenticated: true, isGuest, user: { id: 'u1', email: 'user@example.com' } },
   });
-  Object.assign(disk, { drafts: new Map(), files: isGuest ? files() : {}, isFull: false });
+  Object.assign(disk, { drafts: new Map(), files: isGuest ? files() : {}, isFull: false, delay: 1 });
   const noElement = { nodeType: 1, tagName: 'DIV', addEventListener() {}, removeEventListener() {}, ownerDocument: document };
   root = createRoot(noElement as unknown as HTMLElement);
   await step(() => root.render(h(MemoryRouter, { initialEntries: ['/diagrams/shop'], children: h(ReactFlowProvider, null,
@@ -137,6 +137,7 @@ const rename = async (id: string, name: string) => {
 const open = (uid: string) => step(() => { void page.workspace.handleDiagramSelect(uid).catch(() => {}); });
 /** What the file holds after a reload. */
 const saved = (uid: string) => describeTables((server.auth.isGuest ? disk : server).files[uid].entities);
+const isWarned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 const uploads = (uid: string) => server.saves.filter(save => save.uid === uid).map(({ entities }) => describeTables(entities));
 
 beforeAll(async () => { await loadDbmlCore(); });
@@ -224,10 +225,13 @@ describe('BUG-183 an edit that waits in the table editor', () => {
 
   it('is saved when the file list opens, and the file that opens next is left alone', async () => {
     await openShop();
+    const viewport = { x: 5, y: 5, zoom: 1 };
+    page.workspace.viewportRef.current = viewport;
     await clickRequired('email');
     await step(() => { void page.workspace.handleViewChange('erd', true); });
     await wait(1000);
     expect(saved('shop')).toBe('users(email! phone) orders(total)');
+    expect(server.saves).toMatchObject([{ uid: 'shop', viewport }]);
     await open('blog');
     await wait(3000);
     expect(describeTables(page.tables)).toBe('posts(title)');
@@ -261,6 +265,18 @@ describe('BUG-183 an edit that waits in the table editor', () => {
     expect(saved('shop')).toBe('users(email! phone) orders(total)');
   });
 
+  it('keeps its file open when another ERD opens during its save, and that save fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openShop();
+    await clickRequired('email');
+    disk.isFull = true;
+    // The 300 ms are over, but the page did not render the edit yet.
+    await step(async () => { await vi.advanceTimersByTimeAsync(300); void page.workspace.handleDiagramSelect('blog').catch(() => {}); });
+    await wait(500);
+    expect(page.workspace.activeDiagramId).toBe('shop');
+    expect(describeTables(page.tables)).toBe('users(email! phone) orders(total)');
+  });
+
   it('is saved at once when the tab is hidden', async () => {
     await openShop();
     await clickRequired('email');
@@ -273,12 +289,24 @@ describe('BUG-183 an edit that waits in the table editor', () => {
   });
 
   it('makes the page warn before it closes, until the edit is saved', async () => {
-    const isWarned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
     await openShop();
     expect(isWarned()).toBe(false);
     await clickRequired('email');
     expect(isWarned()).toBe(true);
     await wait(3000);
+    expect(isWarned()).toBe(false);
+  });
+
+  it.each(['/notes/plan', '/trash'])('makes the page warn until it is stored in the browser, also after a link opened %s', async path => {
+    await openShop();
+    disk.delay = 500;
+    await clickRequired('email');
+    await step(() => page.navigate(path));
+    await wait(400);
+    expect(disk.drafts.size).toBe(0);
+    expect(isWarned()).toBe(true);
+    await wait(200);
+    expect(disk.drafts.size).toBe(1);
     expect(isWarned()).toBe(false);
   });
 

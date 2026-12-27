@@ -25,7 +25,17 @@ export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate,
   // commit still belongs to the file of the editor.
   const committedUpdateRef = useRef(handleEntityUpdate);
   useEffect(() => { committedUpdateRef.current = handleEntityUpdate; }, [handleEntityUpdate]);
-  const updateTable = useCallback<UpdateEntity>((...args) => committedUpdateRef.current(...args), []);
+  // An edit that was sent no longer waits, but it can still be lost until the browser has stored it.
+  const savesRef = useRef(new Set<Promise<void | boolean>>());
+  const updateTable = useCallback<UpdateEntity>(async (...args) => {
+    const save = committedUpdateRef.current(...args);
+    savesRef.current.add(save);
+    try {
+      return await save;
+    } finally {
+      savesRef.current.delete(save);
+    }
+  }, []);
   // The file can be left one render before the route changes and its editor closes.
   useEffect(() => () => { void waitingTableEditRef.current?.(); }, [activeDiagramId, view]);
 
@@ -39,6 +49,8 @@ export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate,
       }
       // The version of now: an older one would save the canvas without the edit that was just sent.
       await flushAutoSaveRef.current();
+      // Before the page has rendered an edit, only its own save knows about it.
+      if ((await Promise.all(savesRef.current)).includes(false)) throw new Error('Could not save the diagram.');
       // The table can still be edited during the save and the upload.
     } while (waitingTableEditRef.current);
   }
@@ -48,7 +60,7 @@ export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate,
       if (document.visibilityState === 'hidden') void waitingTableEditRef.current?.();
     };
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!waitingTableEditRef.current) return;
+      if (!waitingTableEditRef.current && !savesRef.current.size) return;
       event.preventDefault();
       event.returnValue = '';
     };
