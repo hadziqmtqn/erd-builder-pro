@@ -19,7 +19,8 @@ import { registerWriteTools } from "./write-tools.js";
 const documentType = z.enum(MCP_DOCUMENT_TYPES);
 const readOnly = { readOnlyHint: true, openWorldHint: false } as const;
 const externalReadOnly = { readOnlyHint: true, openWorldHint: true } as const;
-const jsonResult = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] });
+const textResult = (text: string) => ({ content: [{ type: "text" as const, text }] });
+const jsonResult = (value: unknown) => textResult(JSON.stringify(value, null, 2));
 
 export function registerTools(server: McpServer) {
   server.registerTool("workspace_list_files", {
@@ -69,9 +70,9 @@ export function registerTools(server: McpServer) {
   }, async ({ catalog_id }) => jsonResult(await readDbSchema(await resolveMcpUserId(), catalog_id)));
 
   server.registerTool("db_query_read_only", {
-    description: "Run one SELECT/CTE against a PostgreSQL or MySQL DB Client catalog in a forced read-only session.",
+    description: "Run one SELECT/CTE against a PostgreSQL or MySQL DB Client catalog in a forced read-only session. Dates, times and large numbers come back as the text that the database gives, and binary values as hex text. A MySQL TIMESTAMP is in the time zone of the database server.",
     inputSchema: { catalog_id: z.number().int().positive(), sql: z.string().min(1).max(100_000), max_rows: z.number().int().min(1).max(500).default(100) }, annotations: externalReadOnly,
-  }, async ({ catalog_id, sql, max_rows }) => jsonResult(await runReadOnlyQuery(await resolveMcpUserId(), catalog_id, sql, max_rows)));
+  }, async ({ catalog_id, sql, max_rows }) => textResult(await runReadOnlyQuery(await resolveMcpUserId(), catalog_id, sql, max_rows)));
 
   registerWriteTools(server);
 }

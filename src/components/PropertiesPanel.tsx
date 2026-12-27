@@ -19,6 +19,7 @@ import { normalizeColumnDefault, supportsColumnLength, supportsNumericPrecision 
 import { reorderColumns } from '@/lib/reorder-columns';
 import { fitTableDetails } from '@/lib/table-details';
 import { useEditingEntity } from '@/hooks/useEditingEntity';
+import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
 
 const THEME_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#3b82f6', '#10b981', '#f59e0b', '#ef4444'];
 const DEFAULT_VARCHAR_LENGTH = 255;
@@ -38,6 +39,8 @@ const optionalInt = (value: string) => {
 interface PropertiesPanelProps {
   selectedEntity: Entity | null;
   onUpdateEntity: (entity: Entity, options?: { immediate?: boolean }) => void;
+  /** Holds the edit that waits here, for an app that must send it before it leaves the file. */
+  waitingEditRef?: WaitingEditRef;
   onDeleteEntity: (id: string) => void;
   onBackToTables?: () => void;
   propertiesOnly?: boolean;
@@ -49,13 +52,14 @@ interface PropertiesPanelProps {
 export default function PropertiesPanel({ 
   selectedEntity, 
   onUpdateEntity, 
+  waitingEditRef,
   onDeleteEntity,
   onBackToTables,
   propertiesOnly = false,
   headerActions,
   dbmlReadOnly = false,
 }: PropertiesPanelProps) {
-  const { editingEntity, setEditingEntity, syncWithParent, cancelPendingSync } = useEditingEntity(selectedEntity, onUpdateEntity);
+  const { editingEntity, setEditingEntity, syncWithParent, cancelPendingSync } = useEditingEntity(selectedEntity, onUpdateEntity, waitingEditRef);
   const [activeEditorTab, setActiveEditorTab] = useState<'properties' | 'schema' | 'dbml'>('properties');
   const [openAttributeColumnId, setOpenAttributeColumnId] = useState<string | null>(null);
   const [auditColumnSelection, setAuditColumnSelection] = useState<Record<string, boolean>>(
