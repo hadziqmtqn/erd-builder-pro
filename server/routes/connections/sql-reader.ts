@@ -1,5 +1,5 @@
 import { mysqlToken, settingChangesReading } from './sql-reader-mysql.js';
-import { closingQuote, isLineComment, lineComment, quoted, type SqlToken } from './sql-reader-tokens.js';
+import { closingQuote, isLineComment, lineComment, quoted, unclosedComment, type SqlToken } from './sql-reader-tokens.js';
 
 export type SqlDialect = 'mysql' | 'postgresql' | 'sqlite';
 
@@ -52,7 +52,7 @@ function postgresComment(sql: string, start: number): SqlToken {
     depth += mark[0] === '/*' ? 1 : -1;
     if (depth === 0) return { kind: 'comment', end: marks.lastIndex };
   }
-  return { kind: 'comment', end: sql.length, uncertain: true };
+  return unclosedComment(sql);
 }
 
 function postgresToken(sql: string, at: number): SqlToken | null {
@@ -97,7 +97,7 @@ function sqliteToken(sql: string, at: number): SqlToken | null {
     case '/': {
       if (sql[at + 1] !== '*') return null;
       const close = sql.indexOf('*/', at + 2);
-      return close === -1 ? { kind: 'comment', end: sql.length, uncertain: true } : { kind: 'comment', end: close + 2 };
+      return close === -1 ? unclosedComment(sql) : { kind: 'comment', end: close + 2 };
     }
     case '$':
     case '@':
@@ -199,9 +199,3 @@ export function readSql(type: SqlDialect, sql: string, sqlMode = ''): SqlReading
 }
 
 const decode = (units: Uint16Array) => new TextDecoder('utf-16le', { ignoreBOM: true }).decode(units);
-
-/** The quoted names in front of a "(", in lower case. MySQL calls the function in `load_file`('…') too. */
-export function quotedCallNames(sql: string, code: string): string[] {
-  return [...code.matchAll(/([`"])~*\1(?=\s*\()/g)]
-    .map(match => sql.slice(match.index + 1, match.index + match[0].length - 1).toLowerCase());
-}

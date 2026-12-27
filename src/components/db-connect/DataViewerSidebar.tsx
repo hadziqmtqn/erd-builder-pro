@@ -97,14 +97,6 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
       ? [...new Set([...prev, tableName])]
       : prev.filter(name => name !== tableName));
   };
-  const validateImportText = (sql: string) => {
-    if (!dbType) return "Database driver is unknown";
-    if (!sql.trim()) return "SQL file is empty";
-    if (dbType === 'postgresql' && /`|auto_increment|engine\s*=|pragma\s+/i.test(sql)) return "This file looks like MySQL/SQLite SQL, not PostgreSQL";
-    if (dbType === 'mysql' && /\bserial\b|::|create\s+extension|pragma\s+/i.test(sql)) return "This file looks like PostgreSQL/SQLite SQL, not MySQL";
-    if (dbType === 'sqlite' && /engine\s*=|auto_increment|create\s+extension|\bserial\b|set\s+foreign_key_checks/i.test(sql)) return "This file looks incompatible with SQLite";
-    return "";
-  };
   const handleDelete = async () => {
     try {
       await onDeleteTables(selectedTables, { ignoreForeignKeys: dbType === 'mysql' ? ignoreForeignKeys : false, cascade, confirmation });
@@ -122,8 +114,6 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
       setImportProgress(20);
       const sql = await importFile.text();
       setImportProgress(45);
-      const validationError = validateImportText(sql);
-      if (validationError) throw new Error(validationError);
       const res = await apiFetch(`/api/catalogs/${connectionId}/structure/import-sql`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
