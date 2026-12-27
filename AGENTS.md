@@ -302,6 +302,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - `isGuestCheck()` = `isGuestRef.current || sessionStorage.getItem('auth_mode') === 'guest'`
 - `apiFetch()` for all API calls — set `VITE_API_URL` to migrate backend
 - `cleanIdentifier()` strips backticks/quotes/brackets from SQL identifiers
+- DB Client: a MySQL foreign key to another database has `ref_schema`, and its `ref_table` is `database.table`. The schema holds only the open database, so follow a key (ERD line, parent rows) only when `foreignKeysWithinDatabase()` gives it, and never look its table up by the bare name: saving would move the key (BUG-192)
 - `sortOrder` column → handle rebuild via `updateNodeInternals`
 - Global 401 interceptor in `main.tsx` — respects `API_BASE_URL` prefix
 - `res.on("close")` (not `req.on("close")`) for AI proxy — req fires too early

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canvasLayout, dbSchemaToCanvas, keepsDbRelation } from '../db-client-schema';
+import { canvasLayout, dbSchemaToCanvas, foreignKeysWithinDatabase, keepsDbRelation } from '../db-client-schema';
 import { computeSchemaDiff } from '../schema-diff';
 
 describe('dbSchemaToCanvas', () => {
@@ -68,5 +68,33 @@ describe('dbSchemaToCanvas', () => {
     });
     expect(keepsDbRelation(initial.edges[0], restored.edges[0])).toBe(true);
     expect(keepsDbRelation(initial.edges[0], { ...restored.edges[0], targetHandle: 'col-users.other-target' })).toBe(false);
+  });
+});
+
+// BUG-192: the record form lists the rows of the parent and the arrow opens it, so both need it in the open database.
+describe('foreignKeysWithinDatabase', () => {
+  const key = (column: string, ref_table: string, ref_column = 'id') => ({ column, ref_table, ref_column });
+  const tables = [
+    { table_name: 'users', columns: [{ name: 'id' }] },
+    { table_name: 'orders', columns: [{ name: 'id' }], foreign_keys: [
+      key('buyer', 'users'), key('parent', 'orders'),
+      { ...key('owner', 'crm.users'), ref_schema: 'crm' }, key('broken', 'users', ''), key('gone', 'missing'), key('renamed', 'users', 'uid'),
+    ] },
+  ];
+
+  it('keeps only the keys whose table and column are in the schema', () => {
+    expect(foreignKeysWithinDatabase(tables, tables[1]).map(item => item.column)).toEqual(['buyer', 'parent']);
+    expect(foreignKeysWithinDatabase(tables, tables[0])).toEqual([]);
+    expect(foreignKeysWithinDatabase(tables, undefined)).toEqual([]);
+  });
+
+  it('marks the column of a key to another database in the ERD without drawing a line', () => {
+    const { nodes, edges } = dbSchemaToCanvas([
+      { table_name: 'users', columns: [{ name: 'id', type: 'int' }] },
+      { table_name: 'orders', columns: [{ name: 'user_id', type: 'int' }], foreign_keys: [{ ...key('user_id', 'crm.users'), ref_schema: 'crm' }] },
+    ], null);
+    expect(edges).toEqual([]);
+    expect(nodes.find(node => node.id === 'orders')!.data.columns[0]).toMatchObject({ _is_fk: true });
+    expect(nodes.find(node => node.id === 'users')!.data.columns[0]).toMatchObject({ _is_ref: false });
   });
 });

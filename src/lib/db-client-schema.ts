@@ -13,6 +13,12 @@ export function keepsDbRelation(edge: Edge, connection: Pick<Edge, 'source' | 't
     && columnId(edge.targetHandle) === columnId(connection.targetHandle);
 }
 
+/** The foreign keys of `table` whose parent table and column are in the schema: not the ones to another MySQL database. */
+export function foreignKeysWithinDatabase(schema: any[], table: any): any[] {
+  return (table?.foreign_keys || []).filter((key: any) => !key.ref_schema && schema
+    .find(item => item.table_name === key.ref_table)?.columns?.some((column: any) => column.name === key.ref_column));
+}
+
 export function dbSchemaToCanvas(schema: any[], layout: any): { nodes: Node<Entity>[]; edges: Edge[] } {
   const positions = layout?.nodes || {};
   const referencedColumns = new Set(schema.flatMap((table: any) => (table.foreign_keys || [])
@@ -42,10 +48,9 @@ export function dbSchemaToCanvas(schema: any[], layout: any): { nodes: Node<Enti
     };
   });
   const edges: Edge[] = [];
-  const columns = new Map(nodes.map(node => [node.id, new Set(node.data.columns.map(column => column.name))]));
   for (const table of schema) {
-    for (const foreignKey of table.foreign_keys || []) {
-      if (!columns.get(table.table_name)?.has(foreignKey.column) || !columns.get(foreignKey.ref_table)?.has(foreignKey.ref_column)) continue;
+    for (const foreignKey of foreignKeysWithinDatabase(schema, table)) {
+      if (!table.columns?.some((column: any) => column.name === foreignKey.column)) continue;
       const id = `${table.table_name}.${foreignKey.column}->${foreignKey.ref_table}.${foreignKey.ref_column}`;
       const saved = layout?.edgeHandles?.[id] || {};
       edges.push({

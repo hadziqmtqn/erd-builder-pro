@@ -18,8 +18,12 @@ export interface ConnectionInfo {
 
 export interface ForeignKeySchema {
   column: string;
+  /** The `table_name` of the parent, or `database.table` when `ref_schema` is there. */
   ref_table: string;
+  /** Empty when the database itself cannot tell which column a SQLite key points to. */
   ref_column: string;
+  /** MySQL: the database of the parent, only when that is not the open one. The schema then has no such table. */
+  ref_schema?: string;
   constraint_name?: string;
   on_delete?: string;
   on_update?: string;

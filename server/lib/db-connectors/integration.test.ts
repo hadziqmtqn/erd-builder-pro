@@ -246,6 +246,64 @@ suite("DB Client real database integration", () => {
     });
   });
 
+  // BUG-192: both databases have a table with this name, so a key that loses its database moves to the wrong one.
+  describe("a MySQL foreign key to another database", () => {
+    const other = "dbclient_test_other";
+    const target = { column: "user_id", ref_schema: other, ref_table: `${other}.integration_fk_users`, ref_column: "id", constraint_name: "outside_fk", on_delete: "NO ACTION", on_update: "NO ACTION" };
+    let root: mysql.Connection;
+    const dropTables = async () => { for (const name of ["integration_fk_outside", "integration_fk_users"]) await mysqlClient.query(`DROP TABLE IF EXISTS ${name}`); };
+    const read = async () => table(await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo), "integration_fk_outside");
+    const save = async (change: Record<string, unknown>, comment = "") => {
+      const { column: columnName, ref_schema: _, ...foreignKey } = target;
+      const patch = { columnName, column: { name: columnName, type: "int", is_nullable: true, comment }, foreignKey: { enabled: true, ...foreignKey, ...change } };
+      for (const sql of buildStructureStatements("mysql", await read(), patch, await mysqlConnector.fetchSchema(mysqlClient, mysqlInfo))) await mysqlClient.execute(sql);
+    };
+
+    beforeAll(async () => {
+      // The test user may only use its own database.
+      root = await mysql.createConnection({ host: mysqlInfo.host, port: mysqlInfo.port, user: "root", password: process.env.DB_CLIENT_MYSQL_ROOT_PASSWORD ?? "erdbpro_root_test" });
+      await root.query(`CREATE DATABASE IF NOT EXISTS ${other}`);
+      await root.query(`GRANT ALL ON ${other}.* TO '${mysqlInfo.user}'@'%'`);
+    });
+    beforeEach(async () => {
+      await dropTables();
+      for (const sql of [
+        `DROP TABLE IF EXISTS ${other}.integration_fk_users`,
+        `CREATE TABLE ${other}.integration_fk_users (id INT PRIMARY KEY)`,
+        "CREATE TABLE integration_fk_users (id INT PRIMARY KEY)",
+        `CREATE TABLE integration_fk_outside (id INT PRIMARY KEY, user_id INT, CONSTRAINT outside_fk FOREIGN KEY (user_id) REFERENCES ${other}.integration_fk_users (id))`,
+        `INSERT INTO ${other}.integration_fk_users VALUES (1), (2)`,
+        "INSERT INTO integration_fk_users VALUES (1)",
+        "INSERT INTO integration_fk_outside VALUES (1, 1)",
+      ]) await mysqlClient.query(sql);
+    });
+    afterAll(async () => {
+      await dropTables();
+      await root?.query(`DROP DATABASE IF EXISTS ${other}`);
+      await root?.end();
+    });
+
+    it("is read with the name of that database", async () => {
+      expect((await read()).foreign_keys).toEqual([target]);
+    });
+
+    it.each([
+      [{ on_delete: "CASCADE" }], [{ on_update: "CASCADE" }], [{ constraint_name: "outside_new_fk" }],
+    ])("stays there when %o is saved", async change => {
+      await save(change);
+      expect((await read()).foreign_keys).toEqual([{ ...target, ...change }]);
+      await mysqlClient.query("INSERT INTO integration_fk_outside VALUES (2, 2)");
+    });
+
+    it("does not stop its column from being saved without a local table of that name", async () => {
+      await mysqlClient.query("DROP TABLE integration_fk_users");
+      await save({}, "saved");
+      const saved = await read();
+      expect(saved.columns.find(column => column.name === "user_id")).toMatchObject({ comment: "saved" });
+      expect(saved.foreign_keys).toEqual([target]);
+    });
+  });
+
   it("executes MySQL record helpers against the real driver", async () => {
     const insert = buildRecordInsert("mysql", { name: "Bob", role: "admin", active: 1 }, allowedColumns);
     const [inserted] = await mysqlClient.query(`INSERT INTO integration_users${insert.sql}`, insert.params);
