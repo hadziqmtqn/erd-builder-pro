@@ -82,6 +82,7 @@ async function openWorkspace() {
     draw: (...strokes: string[]) => app.canvas()(...strokes),
     shown: (uid = 'a') => strokesOf(render().files.drawings.find(drawing => drawing.uid === uid)?.data),
     flush: () => render().flushPendingSaves(),
+    warn: () => setIsLocalSaving(true),
     /** Opening a file from another view first drops the content it had. */
     unload: () => { render().files.setDrawings(files => files.map(file => ({ ...file, data: undefined as any }))); },
     open: async (uid: string) => {
@@ -203,6 +204,14 @@ describe('BUG-184 leaving a Drawing', () => {
     expect(app.status.isSaving).toBe(false);
   });
 
+  it('stops warning when nothing waits to be saved', async () => {
+    const app = await openWorkspace();
+    app.warn();
+    await app.flush();
+    expect(app.status.isSaving).toBe(false);
+    expect(saved()).toBeUndefined();
+  });
+
   it('saves what was drawn in the old file while the next one loads', async () => {
     const app = await openWorkspace();
     const opening = app.open('b');
@@ -257,6 +266,24 @@ describe('BUG-184 reloading a Drawing', () => {
     }
     await reloaded;
     expect(saved()).toEqual(['stored', 'one']);
+    expect(app.status.isSaving).toBe(false);
+  });
+
+  it('keeps warning when the file is left during a reload and a stroke is not saved yet', async () => {
+    const app = await openWorkspace();
+    storage.saveTime = 200;
+    storage.loadTime = 1000;
+    const reloaded = app.reload();
+    app.draw('stored', 'one');
+    const flushed = app.flush();
+    await wait(100); // the save of the first stroke is running
+    app.draw('stored', 'one', 'two');
+    for (let time = 0; time < 5000; time += 10) {
+      await wait(10);
+      expect(app.status.isSaving || saved()?.length === 3).toBe(true);
+    }
+    await Promise.all([flushed, reloaded]);
+    expect(saved()).toEqual(['stored', 'one', 'two']);
     expect(app.status.isSaving).toBe(false);
   });
 

@@ -65,6 +65,8 @@ describe('SH-002 pending local save', () => {
     state.drawings = [{ id: 7, uid: 'drawing' }];
     await useAutoSave(state).flushPendingSaves();
     expect(state.saveDrawing).toHaveBeenCalledWith(state.drawings[0]);
+    expect(state.setIsLocalSaving).not.toHaveBeenCalled(); // useDrawingChangeHandler does that when no stroke waits
+    expect(state.syncDrafts).toHaveBeenCalledOnce();
   });
 });
 
@@ -87,7 +89,7 @@ describe('BUG-184 hiding the tab with a waiting stroke', () => {
     state.drawings = [drawing];
     await hideTab(state);
     expect(state.saveDrawing).toHaveBeenCalledWith(drawing);
-    expect(state.setIsLocalSaving).toHaveBeenCalledWith(false);
+    expect(state.setIsLocalSaving).not.toHaveBeenCalled(); // useDrawingChangeHandler does that when no stroke waits
     expect(state.triggerDebouncedSync).toHaveBeenCalledOnce();
   });
 

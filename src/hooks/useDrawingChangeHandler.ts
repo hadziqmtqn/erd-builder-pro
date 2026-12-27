@@ -28,7 +28,10 @@ export interface UseDrawingChangeHandlerParams {
 
 export interface UseDrawingChangeHandlerReturn {
   handleDrawingChange: (data: string) => void;
-  /** Saves every waiting stroke now, including those drawn meanwhile. False when that failed; it is tried again later. */
+  /**
+   * Saves every waiting stroke now, including those drawn meanwhile. False when that failed; it is tried again later.
+   * Turns the "Saving" state off only when no stroke waits: during a reload some still can, so callers leave it alone.
+   */
   saveDrawingNow: () => Promise<boolean>;
 }
 
@@ -127,6 +130,7 @@ export function useDrawingChangeHandler(params: UseDrawingChangeHandlerParams): 
       if (!await saveWaiting()) return false;
       if (paramsRef.current.isRefreshing) break;
     }
+    if (waitingRef.current.size === 0) paramsRef.current.setIsLocalSaving(false);
     return true;
   }, []);
 
