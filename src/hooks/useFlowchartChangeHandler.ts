@@ -75,6 +75,8 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
     // editors about a change nobody made (BUG-023).
     const stored = flowchartsRef.current.find(f => String(f.id) === String(flowchartId) || (f.uid && String(f.uid) === String(flowchartId)));
     if (stored?.data === dataString) return;
+    // The canvas also reports itself while the file is still loading. That empty canvas is not the file's content (BUG-204).
+    if (stored && stored.data === undefined) return;
 
     edits.revision += 1;
 

@@ -6,7 +6,7 @@ import { ShownDocuments } from '../lib/shown-documents';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
 import { reloadedDrawingData } from '../lib/drawing-content';
-import { loadDrawing, type DrawingLoadFailure } from '../lib/drawing-load';
+import { loadFile, type FileLoadFailure } from '../lib/file-load';
 
 const matchesDrawingId = (drawing: Drawing, uid: string | number) =>
   String(drawing.id) === String(uid) || String(drawing.uid) === String(uid);
@@ -30,7 +30,7 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
   const [activeDrawingUid, setActiveDrawingUid] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isItemLoading, setIsItemLoading] = useState(false);
-  const [drawingLoadFailure, setDrawingLoadFailure] = useState<DrawingLoadFailure | null>(null);
+  const [drawingLoadFailure, setDrawingLoadFailure] = useState<FileLoadFailure | null>(null);
   const lastOpenRef = useRef(0);
 
   const [drawingsTotal, setDrawingsTotal] = useState(0);
@@ -439,7 +439,7 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
         const draftData = normalizeDrawingData(draftPayload?.data);
         const draftShouldWin = !!localDraft?.sync_pending && !!draftData;
 
-        const { drawing: serverDrawing, failure, isUnreachable } = await loadDrawing(uid);
+        const { file: serverDrawing, failure, isUnreachable } = await loadFile<Drawing>('drawings', uid);
         if (options?.isStale?.()) return;
 
         // Without a connection, the copy this browser saved last still opens; a reload keeps what is on the canvas.

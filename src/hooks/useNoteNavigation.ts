@@ -117,10 +117,15 @@ export function useNoteNavigation(props: UseNoteNavigationProps): UseNoteNavigat
     const fromProjects = (currentProjects as any[])
       ?.flatMap((p: any) => p.notes || [])
       .find((n: any) => n.uid === uid);
-    await selectNoteStable(uid, {
+    const isOpen = await selectNoteStable(uid, {
       contentVersionAtStart: versionAtStart,
       fallbackNote: fromProjects,
     });
+    if (isOpen === false) {
+      // Try again must work at once. The loaded id stays: it can already be that of the file opened after this one.
+      if (lastSelectedNoteRef.current?.uid === uid) lastSelectedNoteRef.current = null;
+      return;
+    }
     lastLoadedNoteIdRef.current = uid;
   }, [
     navigate,

@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, vi } from 'vitest';
 // Mounts the real workspace with the real React, but without a DOM: nothing below draws an element, so React only
 // needs an object to attach to. The browser's storage and the server are kept in memory, with some delay.
 const disk = vi.hoisted(() => ({ drafts: new Map<string, any>(), files: {} as Record<string, any>, isFull: false, delay: 1 }));
-const server = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as { uid: string; entities: any[]; relationships: any[]; viewport: any }[], delay: 0, auth: {} as any }));
+const server = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as { uid: string; entities: any[]; relationships: any[]; viewport: any }[], delay: 0, answer: null as null | (() => Response), auth: {} as any }));
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
 
 vi.mock('@/lib/localPersistence', async () => {
@@ -47,6 +47,7 @@ vi.mock('@/lib/api', async original => ({
     await sleep(server.delay);
     const [, uid] = path.match(/^\/api\/(?:diagrams|notes)(?:\/save)?\/([^/?]+)$/) ?? [];
     if (!uid) return Response.json(path.includes('/events') ? null : { data: [], total: 0 }, { status: path.includes('/events') ? 404 : 200 });
+    if (init?.method !== 'POST' && server.answer) return server.answer();
     if (init?.method === 'POST') {
       const { entities, relationships, viewport, expectedVersion } = JSON.parse(String(init.body));
       const { version } = server.files[uid];
@@ -123,7 +124,7 @@ async function openShop({ isGuest = false } = {}, relationships: object[] = []) 
   const file = (uid: string, ...entities: Entity[]) => ({ type: 'erd', id: uid, uid, name: uid, version: 1, source_type: 'blank', can_edit: true, entities, relationships: uid === 'shop' ? relationships : [] });
   const files = () => ({ shop: file('shop', table('users', 'email', 'phone'), table('orders', 'total')), blog: file('blog', table('posts', 'title')) });
   Object.assign(server, {
-    files: { ...files(), plan: { id: 'plan', uid: 'plan', title: 'Plan', content: '', version: 1 } }, saves: [], delay: 100,
+    files: { ...files(), plan: { id: 'plan', uid: 'plan', title: 'Plan', content: '', version: 1 } }, saves: [], delay: 100, answer: null,
     auth: { isAuthenticated: true, isGuest, user: { id: 'u1', email: 'user@example.com' } },
   });
   Object.assign(disk, { drafts: new Map(), files: isGuest ? files() : {}, isFull: false, delay: 1 });

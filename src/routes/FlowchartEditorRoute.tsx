@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useOutletContext, useParams } from 'react-router-dom';
-import { GitBranch } from 'lucide-react';
+import { FileLoadFailed, FileNotFound } from '@/components/FileLoadFailed';
 import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { ERDCommentsProvider, type ERDCommentsConfig } from '@/components/diagram/ERDComments';
 import { useLoadLatestRequests } from '@/hooks/useReplaceActiveDocument';
@@ -17,7 +17,7 @@ export function FlowchartEditorRoute() {
 
   const {
     activeFlowchart, activeFlowchartId, handleFlowchartChange,
-    isPublicView, isLoading, isFlowchartItemLoading, handleFlowchartSelect,
+    isPublicView, isLoading, isFlowchartItemLoading, flowchartLoadFailure, handleFlowchartSelect,
     saveFlowchart, triggerDebouncedSync,
   } = ctx;
   const flowchartProjectId = activeFlowchart?.project_id ?? activeFlowchart?.projectId;
@@ -56,13 +56,16 @@ export function FlowchartEditorRoute() {
   }, [id, activeFlowchartId, isPublicView, handleFlowchartSelect]);
 
   if (!isPublicView && !activeFlowchartId) {
-    if (id && !processedUrlRef.current) {
+    if (id && (!processedUrlRef.current || isFlowchartItemLoading)) {
       return (
         <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
           <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading flowchart...</p>
         </div>
       );
+    }
+    if (id && flowchartLoadFailure?.uid === id) {
+      return <FileLoadFailed kind="flowchart" reason={flowchartLoadFailure.reason} onRetry={() => void handleFlowchartSelect(id)} />;
     }
     return (
       <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
@@ -72,13 +75,7 @@ export function FlowchartEditorRoute() {
   }
 
   if (!activeFlowchart && !isFlowchartItemLoading) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
-        <GitBranch className="w-12 h-12 text-muted-foreground/40 mb-4" />
-        <p className="text-sm font-medium text-muted-foreground">Flowchart not found</p>
-        <p className="text-xs text-muted-foreground/60 mt-1">This flowchart may have been deleted or is no longer available.</p>
-      </div>
-    );
+    return <FileNotFound kind="flowchart" />;
   }
 
   if (!activeFlowchart) {
