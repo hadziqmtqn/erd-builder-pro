@@ -82,6 +82,50 @@ describe("saving a MySQL column that has a foreign key", () => {
     expect(save({ enabled: false }, { table }).at(-1)).toBe("ALTER TABLE `posts` DROP FOREIGN KEY `posts_user_fk`");
   });
 
+  // BUG-192: the open database also has a table `users`, and the key must not move there.
+  describe("that points to another database", () => {
+    const otherKey = { ref_schema: "crm-live", ref_table: "crm-live.users", ref_column: "id" };
+    const table = { ...posts, foreign_keys: [{ ...posts.foreign_keys[0], ...otherKey }] };
+    const target = { ref_table: otherKey.ref_table };
+    const reference = "FOREIGN KEY (`user_id`) REFERENCES `crm-live`.`users` (`id`)";
+
+    it("keeps the key when only the column changes, also when the open database has no such table or one of another type", () => {
+      expect(save(target, { table })).toEqual([modifyColumn]);
+      const column = { name: "user_id", type: "bigint", is_nullable: false };
+      for (const schema of [[table], [table, { ...users, columns: [{ name: "id", type: "int", full_type: "int" }] }]]) {
+        expect(buildStructureStatements("mysql", table, { columnName: "user_id", column, foreignKey: { ...sameKey, ...target } }, schema)).toEqual([modifyColumn]);
+      }
+    });
+
+    it("leaves the type check to MySQL when the column gets another type", () => {
+      const column = { name: "user_id", type: "int", is_nullable: false };
+      expect(buildStructureStatements("mysql", table, { columnName: "user_id", column, foreignKey: { ...sameKey, ...target } }, [users, table]))
+        .toEqual(["ALTER TABLE `posts` MODIFY COLUMN `user_id` int NOT NULL"]);
+    });
+
+    it("keeps the target when the name or an action changes", () => {
+      expect(save({ ...target, constraint_name: "posts_author_fk" }, { table })).toEqual([
+        modifyColumn,
+        `ALTER TABLE \`posts\` DROP FOREIGN KEY \`posts_user_fk\`, ADD CONSTRAINT \`posts_author_fk\` ${reference} ON DELETE CASCADE ON UPDATE NO ACTION`,
+      ]);
+      for (const change of [{ on_delete: "SET NULL" }, { on_update: "CASCADE" }]) {
+        const [, ...replaced] = save({ ...target, ...change }, { table });
+        expect(replaced).toHaveLength(2);
+        for (const sql of replaced) expect(sql).toContain(reference);
+      }
+    });
+
+    it("moves only when the user picks a table of the open database", () => {
+      expect(save({ constraint_name: "posts_author_fk" }, { table })[1]).toContain("REFERENCES `users` (`id`)");
+      expect(() => save({ ...target, ref_column: "team_id" }, { table })).toThrow("Invalid referenced table");
+      expect(() => save({ ref_table: "other.users" }, { table })).toThrow("Invalid referenced table");
+    });
+
+    it("does not stop the local table of the same name from being renamed", () => {
+      expect(buildStructureStatements("mysql", users, { tableName: "members" }, [users, table])).toEqual(["RENAME TABLE `users` TO `members`"]);
+    });
+  });
+
   it("only drops a foreign key that is turned off and only adds a new one", () => {
     expect(save({ enabled: false })).toEqual([modifyColumn, "ALTER TABLE `posts` DROP FOREIGN KEY `posts_user_fk`"]);
     expect(save({ on_delete: "SET NULL" }, { table: { ...posts, foreign_keys: [] } })).toEqual([modifyColumn, `ALTER TABLE \`posts\` ADD CONSTRAINT \`posts_user_fk\` ${setNull}`]);

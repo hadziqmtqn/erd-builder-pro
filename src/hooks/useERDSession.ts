@@ -21,6 +21,7 @@ import { useERDHistoryShortcuts } from './useERDHistoryShortcuts';
 import { buildErdIndexes, erdColumnKey, erdSourceColumnKey } from '../lib/erd-indexes';
 import { getForeignKeyConstraintName } from '../lib/diagram-payload';
 import { databaseColumnToERD } from '../lib/column-metadata';
+import { foreignKeysWithinDatabase } from '../lib/db-client-schema';
 import { hasViewportChanged, readRememberedViewport, readSavedViewport, rememberViewport } from '../lib/erd-viewport';
 import { separateTables } from '../lib/erd-geometry';
 import { erdCanvasFromDiagram } from '../lib/erd-canvas-data';
@@ -229,7 +230,7 @@ export function useERDSession(
             // Convert foreign keys to edges
             const liveEdges: Relationship[] = [];
             (schemaData.schema || []).forEach((t: any) => {
-              (t.foreign_keys || []).forEach((fk: any) => {
+              foreignKeysWithinDatabase(schemaData.schema, t).forEach((fk: any) => {
                 liveEdges.push({
                   id: crypto.randomUUID(),
                   source_entity_id: t.table_name,

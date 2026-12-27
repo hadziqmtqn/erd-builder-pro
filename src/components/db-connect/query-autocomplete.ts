@@ -55,6 +55,7 @@ function joinOptions(references: ReturnType<typeof referencedTables>, tables: Ta
   const options = new Map<string, Completion>();
   for (const { table, qualifier } of references) {
     for (const foreignKey of table.foreign_keys || []) {
+      if (!foreignKey.ref_column) continue;
       const target = byName.get(foreignKey.ref_table.toLowerCase());
       const targetName = target?.table_name || foreignKey.ref_table;
       options.set(targetName.toLowerCase(), {

@@ -22,6 +22,7 @@ import { createColumnHelpers } from './data-viewer-utils';
 import ConfirmModal from '@/components/ConfirmModal';
 import { useSetActionContextData } from '@/contexts/AIActionContext';
 import { buildDbClientTableContext } from '@/lib/db-client-ai-context';
+import { foreignKeysWithinDatabase } from '@/lib/db-client-schema';
 import { uniqueIndexesDroppedWithColumn } from '../../../shared/db-client-indexes';
 
 interface DataViewerProps { connectionId: number; stateKey?: string; onDbTypeChange?: (dbType: string | null) => void; /** False while Query/ERD is shown: hidden Data must not react to shortcuts or toolbar events. */ active?: boolean; } type DataViewerView = 'data' | 'structure';
@@ -64,7 +65,7 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
   }, [activeTable, tables, records]);
   const foreignKeyByColumn = useMemo(() => {
     const table = tables.find((item: any) => item.table_name === activeTable);
-    return new Map<string, any>((table?.foreign_keys || []).map((fk: any) => [fk.column, fk]));
+    return new Map<string, any>(foreignKeysWithinDatabase(tables, table).map(fk => [fk.column, fk]));
   }, [activeTable, tables]);
   const activeTableSchema = useMemo(() => {
     return tables.find((item: any) => item.table_name === activeTable);
@@ -524,6 +525,7 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
           readOnlyReason={readOnlyReason}
           tables={tables}
           dbType={dbType}
+          referenceTables={structureEditor.referenceTables}
           referenceColumns={structureEditor.referenceColumns}
           setDraft={structureEditor.setDraft}
           onClose={() => { structureEditor.close(); if (isNewTableTab) handleCloseTable('__new_table__'); }}

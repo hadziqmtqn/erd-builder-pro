@@ -14,6 +14,8 @@ type DataViewerStructureProps = {
 
 const empty = (value: any) => value === null ? 'NULL' : value === undefined || value === '' ? 'EMPTY' : String(value);
 const yesNo = (value: boolean) => value ? 'YES' : 'NO';
+/** A SQLite key can point to a table without a column that SQLite can use. */
+const foreignKeyTarget = (key: any) => key.ref_column ? `${key.ref_table}(${key.ref_column})` : key.ref_table;
 const valueClass = (value: any) => value === null || value === undefined || value === '' ? 'text-muted-foreground' : 'text-foreground';
 
 function ValueCell({ value, className = '' }: { value: any; className?: string }) {
@@ -81,7 +83,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
                   <TableCell className="font-mono">{yesNo(column.is_nullable)}</TableCell>
                   <ValueCell value={column.column_default} />
                   <ValueCell value={column.extra || (column.is_generated ? 'generated' : '')} />
-                  <ValueCell value={fk ? `${fk.ref_table}(${fk.ref_column})` : ''} />
+                  <ValueCell value={fk ? foreignKeyTarget(fk) : ''} />
                   <ValueCell value={column.comment} />
                 </TableRow>
               );
@@ -107,7 +109,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
                 <TableRow key={`${fk.constraint_name}-${fk.column}-${fk.ref_table}`}>
                   <ValueCell value={fk.constraint_name} />
                   <ValueCell value={fk.column} />
-                  <ValueCell value={`${fk.ref_table}(${fk.ref_column})`} />
+                  <ValueCell value={foreignKeyTarget(fk)} />
                   <ValueCell value={fk.on_delete} />
                   <ValueCell value={fk.on_update} />
                 </TableRow>
