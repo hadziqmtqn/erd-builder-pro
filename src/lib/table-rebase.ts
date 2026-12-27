@@ -1,7 +1,7 @@
 import type { Column, Entity } from '../types';
 import { fitTableDetails } from './table-details';
 
-const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+export const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const byId = (columns: Column[]) => new Map(columns.map(column => [String(column.id), column]));
 
 /** The fields of `mine` that have another value in `base`. */

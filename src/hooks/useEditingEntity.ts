@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { rebaseTable } from '@/lib/table-rebase';
+import { rebaseTable, same } from '@/lib/table-rebase';
 import type { Entity } from '@/types';
 
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => void;
@@ -26,8 +26,8 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
 
   /** Shows an edit and sends it. The table can change before that, so the edit goes on top of the version of that moment. */
   const syncWithParent = (updated: Entity, immediate: boolean = false) => {
-    // Leaving a field without typing is no edit, even where its handler fills in a default.
-    if (!immediate && editingEntity === base) return;
+    // Leaving an unchanged field is no edit, even where its handler fills in a default.
+    if (!immediate && same(editingEntity, base)) return;
     const onLatest = () => {
       const { selectedEntity: table } = latest.current;
       return base && table?.id === updated.id ? rebaseTable(updated, base, table) : updated;
@@ -37,7 +37,11 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
     if (!immediate) return latest.current.onUpdateEntity(onLatest());
     // Rapid edits, such as a drag in the color picker, are sent as one.
     cancelPendingSync();
-    syncTimer.current = setTimeout(() => latest.current.onUpdateEntity(onLatest(), { immediate: true }), 300);
+    syncTimer.current = setTimeout(() => {
+      const edited = onLatest();
+      // Leaving a field in the meantime sends this edit too, and then there is nothing left to send.
+      if (edited !== latest.current.selectedEntity) latest.current.onUpdateEntity(edited, { immediate: true });
+    }, 300);
   };
 
   return { editingEntity, setEditingEntity, syncWithParent, cancelPendingSync };

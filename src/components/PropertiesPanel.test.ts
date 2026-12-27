@@ -191,6 +191,18 @@ describe('BUG-174 a table editor that stays open while the table changes outside
     expect(names()).toEqual(['email', 'nick']);
   });
 
+  it('sends nothing when a typed name is put back before the field is left', () => {
+    const { canvas, table, editor, undo } = setup();
+    deleteColumn(editor, 'status');
+
+    undo();
+    editor.type('nick', 'nickname');
+    editor.type('nick', 'nick');
+    editor.leave('nick');
+    expect(table()).toEqual(users);
+    expect(canvas().canRedo).toBe(true);
+  });
+
   it('keeps what another member saved when the file is loaded again', () => {
     const { canvas, table, editor, change, names } = setup();
     const saved = { ...users, columns: [{ ...users.columns[0], type: 'TEXT' }, users.columns[1], users.columns[2], column('phone')] };
@@ -224,6 +236,19 @@ describe('BUG-174 a table editor that stays open while the table changes outside
     undo();
     editor.settle();
     expect(names()).toEqual(['email', 'status', 'nick']);
+    expect(keys()).toEqual(['email']);
+
+    undo();
+    expect(table()).toEqual(users);
+  });
+
+  it('sends a waiting edit once when a field is left before it goes out', () => {
+    const { table, editor, change, undo, names, keys } = setup();
+    editor.toggleKey('email');
+    editor.type('nick', 'nickname');
+    change(() => editor.leave('nick'));
+    editor.settle();
+    expect(names()).toEqual(['email', 'status', 'nickname']);
     expect(keys()).toEqual(['email']);
 
     undo();
