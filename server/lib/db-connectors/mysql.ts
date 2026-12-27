@@ -1,5 +1,7 @@
 import mysql from "mysql2/promise";
 import type { ConnectionInfo, ConnectorClient, TableSchema, DbConnector } from "./types.js";
+import { quoteIdentifier } from "../../routes/connections/record-helpers.js";
+import { readMysqlIndex } from "./index-definition.js";
 import { readMysqlDefault } from "./mysql-default.js";
 import { mysqlExpressionSql } from "./mysql-expression.js";
 import { tlsOptions } from "./security.js";
@@ -29,6 +31,18 @@ function getPool(info: ConnectionInfo) {
     pools.set(key, pool);
   }
   return pool;
+}
+
+/** The parser of each FULLTEXT index that names one. MySQL tells it only in SHOW CREATE TABLE, which not every user may run. */
+async function fulltextParsers(conn: mysql.Connection, table: string): Promise<Record<string, string>> {
+  try {
+    const [rows] = await conn.execute(`SHOW CREATE TABLE ${quoteIdentifier("mysql", table)}`);
+    const sql = String((rows as any[])[0]["Create Table"]);
+    const named = sql.matchAll(/^ +FULLTEXT KEY [`"](.+?)[`"] \(.* WITH PARSER [`"](.+?)[`"] \*\/ ?,?$/gm);
+    return Object.fromEntries([...named].map(([, index, parser]) => [index, parser]));
+  } catch {
+    return {};
+  }
 }
 
 export const mysqlConnector: DbConnector = {
@@ -110,6 +124,7 @@ export const mysqlConnector: DbConnector = {
           (SELECT JSON_ARRAYAGG(
             JSON_OBJECT(
               'column', kcu.COLUMN_NAME,
+              'ref_schema', NULLIF(kcu.REFERENCED_TABLE_SCHEMA, kcu.TABLE_SCHEMA),
               'ref_table', kcu.REFERENCED_TABLE_NAME,
               'ref_column', kcu.REFERENCED_COLUMN_NAME,
               'constraint_name', kcu.CONSTRAINT_NAME,
@@ -133,15 +148,23 @@ export const mysqlConnector: DbConnector = {
               'algorithm', s.INDEX_TYPE,
               'is_unique', s.NON_UNIQUE = 0,
               'is_primary', s.INDEX_NAME = 'PRIMARY',
-              'column_name', s.column_names
+              'is_visible', s.IS_VISIBLE = 'YES',
+              'comment', s.INDEX_COMMENT,
+              'parts', s.parts
             )
           )
           FROM (
-            SELECT INDEX_NAME, INDEX_TYPE, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',') AS column_names
+            SELECT INDEX_NAME, INDEX_TYPE, NON_UNIQUE, IS_VISIBLE, INDEX_COMMENT, JSON_ARRAYAGG(JSON_OBJECT(
+              'position', SEQ_IN_INDEX,
+              'column', COLUMN_NAME,
+              'expression', EXPRESSION,
+              'length', SUB_PART,
+              'is_descending', COLLATION = 'D'
+            )) AS parts
             FROM information_schema.STATISTICS
             WHERE TABLE_SCHEMA = t.TABLE_SCHEMA
               AND TABLE_NAME = t.TABLE_NAME
-            GROUP BY INDEX_NAME, INDEX_TYPE, NON_UNIQUE
+            GROUP BY INDEX_NAME, INDEX_TYPE, NON_UNIQUE, IS_VISIBLE, INDEX_COMMENT
           ) s),
           JSON_ARRAY()
         ) AS indexes,
@@ -160,13 +183,17 @@ export const mysqlConnector: DbConnector = {
         AND t.TABLE_TYPE = 'BASE TABLE'
       ORDER BY t.TABLE_NAME
     `, [info.database]);
+    for (const row of tables as any[]) {
+      if ((row.indexes || []).some((index: any) => index.algorithm === "FULLTEXT")) row.parsers = await fulltextParsers(conn, row.table_name);
+    }
     return (tables as any[]).map((row: any) => ({
       table_name: row.table_name,
       table_schema: row.table_schema,
       comment: row.table_comment || null,
       columns: (row.columns || []).map((column: any) => readMysqlDefault(column, row.sql_mode)),
-      foreign_keys: row.foreign_keys || [],
-      indexes: row.indexes || [],
+      foreign_keys: (row.foreign_keys || []).map(({ ref_schema, ...key }: any) =>
+        ref_schema ? { ...key, ref_schema, ref_table: `${ref_schema}.${key.ref_table}` } : key),
+      indexes: (row.indexes || []).map((index: any) => readMysqlIndex(index, row.table_name, row.sql_mode, row.parsers?.[index.name])),
       checks: (row.checks || []).map((check: any) => ({ ...check, expression: mysqlExpressionSql(check.expression, row.sql_mode) })),
     }));
   },

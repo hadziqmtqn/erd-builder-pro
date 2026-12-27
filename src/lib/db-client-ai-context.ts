@@ -28,7 +28,7 @@ export function buildDbClientTableContext({ dbType, activeView, table, tableCoun
   }
   if (table.foreign_keys?.length) {
     lines.push('Foreign keys:', ...table.foreign_keys.map((key: any) =>
-      `  - ${key.column} -> ${key.ref_table}.${key.ref_column}${key.on_delete ? ` ON DELETE ${key.on_delete}` : ''}${key.on_update ? ` ON UPDATE ${key.on_update}` : ''}`));
+      `  - ${key.column} -> ${[key.ref_table, key.ref_column].filter(Boolean).join('.')}${key.on_delete ? ` ON DELETE ${key.on_delete}` : ''}${key.on_update ? ` ON UPDATE ${key.on_update}` : ''}`));
   }
   if (table.indexes?.length) {
     lines.push('Indexes:', ...table.indexes.map((index: any) =>

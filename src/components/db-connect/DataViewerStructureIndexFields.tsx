@@ -19,11 +19,22 @@ const patchDraft = (setDraft: Props['setDraft'], patch: Partial<StructureDraft>)
 
 export function DataViewerStructureIndexFields({ target, draft, tableColumns, setDraft }: Props) {
   if (target.kind === 'index' || target.kind === 'addIndex') {
-    return <>
+    const nameField = (
       <div className="space-y-1.5">
         <Label htmlFor="structure-index-name">Index name</Label>
         <Input id="structure-index-name" value={draft.indexName} onChange={e => patchDraft(setDraft, { indexName: e.target.value })} />
       </div>
+    );
+    if (draft.indexDefinition) return <>
+      {nameField}
+      <div className="space-y-1.5">
+        <Label>Definition</Label>
+        <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-2 font-mono text-xs">{draft.indexDefinition}</pre>
+        <p className="text-xs text-muted-foreground">This index is more than a list of columns, so you can only rename or delete it here. To change it, delete it and run its new statement with Import SQL.</p>
+      </div>
+    </>;
+    return <>
+      {nameField}
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={draft.indexUnique} onCheckedChange={checked => patchDraft(setDraft, { indexUnique: checked })} />
         Unique

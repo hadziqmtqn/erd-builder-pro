@@ -1,6 +1,3 @@
-import { Diagram } from '../types';
-import { apiFetch } from './api';
-
 /**
  * Diagram version management for optimistic locking
  * Prevents race conditions between concurrent saves
@@ -12,7 +9,11 @@ export interface DiagramVersion {
   diagramId: number | string;
   version: number;
   timestamp: number;
+  /** Versions made by this browser's own renames; see `followRenames`. */
+  renames?: number[];
 }
+
+const MAX_RENAMES = 20;
 
 /**
  * Get cached version for a diagram
@@ -37,7 +38,8 @@ export async function getCachedDiagramVersion(diagramId: number | string): Promi
  */
 export async function updateCachedDiagramVersion(
   diagramId: number | string,
-  newVersion: number
+  newVersion: number,
+  rename = false,
 ): Promise<void> {
   try {
     let versions: DiagramVersion[] = [];
@@ -46,6 +48,7 @@ export async function updateCachedDiagramVersion(
       versions = JSON.parse(stored);
     }
     
+    const renames = versions.find(v => String(v.diagramId) === String(diagramId))?.renames ?? [];
     // Remove old version for this diagram
     versions = versions.filter(v => String(v.diagramId) !== String(diagramId));
     
@@ -54,6 +57,7 @@ export async function updateCachedDiagramVersion(
       diagramId,
       version: newVersion,
       timestamp: Date.now(),
+      renames: rename ? [...renames, newVersion].slice(-MAX_RENAMES) : renames,
     });
     
     // Keep only last 100 versions
@@ -85,24 +89,16 @@ export async function clearCachedDiagramVersion(diagramId: number | string): Pro
 }
 
 /**
- * Force refresh diagram from server and update version
+ * A rename raises the version by one and leaves the content as it was, so content based on the version just before this
+ * browser's own rename is still up to date. Any other version in between is someone else's save and stops here.
  */
-export async function refreshDiagramVersion(diagramId: number | string): Promise<Diagram | null> {
+export async function followRenames(diagramId: number | string, version: number): Promise<number> {
   try {
-    const res = await apiFetch(`/api/diagrams/${diagramId}`);
-    if (!res.ok) return null;
-    
-    const diagram: Diagram = await res.json();
-    
-    if (diagram._version !== undefined) {
-      await updateCachedDiagramVersion(diagramId, diagram._version);
-    }
-    
-    return diagram;
-  } catch (err) {
-    console.error('Failed to refresh diagram version:', err);
-    return null;
-  }
+    const versions: DiagramVersion[] = JSON.parse(localStorage.getItem(VERSION_STORAGE_KEY) ?? '[]');
+    const renames = versions.find(v => String(v.diagramId) === String(diagramId))?.renames ?? [];
+    while (renames.includes(version + 1)) version++;
+  } catch { /* unreadable: the save is checked against the older version */ }
+  return version;
 }
 
 /** ERD versions are cached by plain id (legacy); every other document type is prefixed so ids never collide. */

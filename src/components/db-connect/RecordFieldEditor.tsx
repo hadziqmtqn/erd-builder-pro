@@ -10,12 +10,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import {
   createColumnHelpers,
-  datePart,
-  displayCellValue,
   formatDate,
+  formatRawCellValue,
   parseDraftDate,
+  replaceDatePart,
+  replaceTimePart,
   timePart,
 } from './data-viewer-utils';
+import { cellText } from '@/lib/db-cell';
 
 type RecordFieldEditorProps = {
   column: string;
@@ -91,7 +93,7 @@ export function RecordFieldEditor({
   if (fk) {
     const options = fkOptionsByColumn[column] || [];
     const current = draftRow[column] ?? '';
-    const values = new Set(options.map(row => String(row[fk.ref_column])));
+    const values = new Set(options.map(row => cellText(row[fk.ref_column])));
     const mergedOptions = current !== '' && !values.has(String(current))
       ? [{ [fk.ref_column]: current }, ...options]
       : options;
@@ -116,9 +118,9 @@ export function RecordFieldEditor({
           {mergedOptions.length === 0 ? (
             <div className="px-2 py-1.5 text-xs text-muted-foreground">{fkSearch ? 'No matching parent records' : 'No parent records'}</div>
           ) : mergedOptions.map((row: any) => {
-            const value = String(row[fk.ref_column]);
+            const value = cellText(row[fk.ref_column]);
             const labelColumn = Object.keys(row).find(key => key !== fk.ref_column && row[key] !== null && row[key] !== undefined);
-            const label = labelColumn ? `${value} - ${displayCellValue(labelColumn, row[labelColumn], columnHelpers)}` : value;
+            const label = labelColumn ? `${value} - ${formatRawCellValue(row[labelColumn])}` : value;
             return <SelectItem key={value} value={value} className="text-xs">{label}</SelectItem>;
           })}
         </SelectContent>
@@ -184,7 +186,7 @@ export function RecordFieldEditor({
                   const nextDate = formatDate(date);
                   setDraftRow(prev => ({
                     ...prev,
-                    [column]: isDateTimeColumn(column) ? `${nextDate} ${timePart(prev[column])}` : nextDate,
+                    [column]: isDateTimeColumn(column) ? replaceDatePart(prev[column], nextDate) : nextDate,
                   }));
                   setDatePickerOpenColumn(null);
                 }}
@@ -202,7 +204,7 @@ export function RecordFieldEditor({
               value={timePart(current)}
               onChange={e => {
                 const nextTime = e.target.value.length === 5 ? `${e.target.value}:00` : e.target.value;
-                setDraftRow(prev => ({ ...prev, [column]: `${datePart(prev[column]) || formatDate(new Date())} ${nextTime}` }));
+                setDraftRow(prev => ({ ...prev, [column]: replaceTimePart(prev[column], nextTime, formatDate(new Date())) }));
               }}
               className="h-8 min-w-0 bg-background px-2 font-mono text-xs"
             />

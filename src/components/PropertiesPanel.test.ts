@@ -28,6 +28,7 @@ vi.mock('@/hooks/useERDHistoryShortcuts', () => ({ useERDHistoryShortcuts: () =>
 vi.mock('@/contexts/FileSessionContext', () => ({ useEditorActive: () => () => true }));
 
 import { useERDSession } from '@/hooks/useERDSession';
+import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
 import { generatePostgreSQL } from '@/lib/sql-generator';
 import type { Column, Entity } from '@/types';
 import ConfirmModal from './ConfirmModal';
@@ -56,10 +57,10 @@ function elements(node: ReactNode): ReactElement<any>[] {
 }
 
 /** A table editor that stays open. Every step renders it with the table and the handler of that moment, as React does. */
-function openEditor(table: () => Entity, onUpdateEntity: () => (entity: Entity) => void) {
+function openEditor(table: () => Entity, onUpdateEntity: () => (entity: Entity) => void, waitingEditRef?: WaitingEditRef) {
   const slots: unknown[] = [];
   const render = () => {
-    const props = { selectedEntity: table(), onUpdateEntity: onUpdateEntity(), onDeleteEntity: vi.fn() };
+    const props = { selectedEntity: table(), onUpdateEntity: onUpdateEntity(), waitingEditRef, onDeleteEntity: vi.fn() };
     Object.assign(hooks, { slots, cursor: 0, runEffects: true });
     const rendered = elements(PropertiesPanel(props));
     hooks.runEffects = false;
@@ -395,4 +396,20 @@ describe('BUG-175 a new column name that another column has', () => {
     expect(keys()).toEqual(['email']);
     expect(refused()).toEqual([]);
   });
+});
+
+it('BUG-183 lets the app send the edit of a button before its 300 ms are over, and then sends it only once', () => {
+  const onUpdateEntity = vi.fn();
+  const waitingEditRef: WaitingEditRef = { current: null };
+  const editor = openEditor(() => users, () => onUpdateEntity, waitingEditRef);
+  editor.toggleKey('email');
+  expect(onUpdateEntity).not.toHaveBeenCalled();
+
+  void waitingEditRef.current!();
+  expect(onUpdateEntity).toHaveBeenCalledOnce();
+  expect(onUpdateEntity.mock.calls[0][0].columns[0]).toMatchObject({ id: 'email', is_pk: true });
+  expect(waitingEditRef.current).toBeNull();
+
+  vi.runAllTimers();
+  expect(onUpdateEntity).toHaveBeenCalledOnce();
 });

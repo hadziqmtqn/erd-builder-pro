@@ -15,7 +15,7 @@ export function DrawingEditorRoute() {
   const { id } = useParams<{ id: string }>();
 
   const {
-    activeDrawing, activeDrawingId, saveDrawing, handleDrawingChange, deleteDrawing,
+    activeDrawing, activeDrawingId, handleDrawingChange, deleteDrawing,
     isPublicView, isLoading, isDrawingItemLoading, handleDrawingSelect,
   } = ctx;
   const drawingProjectId = activeDrawing?.project_id ?? activeDrawing?.projectId;
@@ -90,7 +90,6 @@ export function DrawingEditorRoute() {
       isLoading={isDrawingItemLoading}
       activeDrawingId={isPublicView ? null : activeDrawingId}
       activeDrawing={activeDrawing}
-      saveDrawing={saveDrawing}
       handleDrawingChange={handleDrawingChange}
       deleteDrawing={deleteDrawing}
       isReadOnly={isPublicView || ctx.isReadOnlyFile(activeDrawing)}

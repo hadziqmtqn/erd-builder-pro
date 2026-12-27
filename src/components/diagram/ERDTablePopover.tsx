@@ -24,7 +24,7 @@ export const FLOATING_TABLE_EDITOR_CLASS = 'absolute z-30 h-[min(36rem,calc(100%
 
 /** Table editor that opens next to its table, or docked beside the canvas when pinned or the pane is wide (ERD-004). */
 export function ERDTablePopover({ entity, floating, onTogglePin, onClose, onBackToExplorer }: ERDTablePopoverProps) {
-  const { handleEntityUpdate, deleteEntity, setSelectedNodeId } = useWorkspace();
+  const { handleEntityUpdate, waitingTableEditRef, deleteEntity, setSelectedNodeId } = useWorkspace();
   const style: CSSProperties | undefined = floating ? { left: floating.left, top: floating.top, maxHeight: `calc(100% - ${floating.top + 12}px)` } : undefined;
 
   return (
@@ -43,6 +43,7 @@ export function ERDTablePopover({ entity, floating, onTogglePin, onClose, onBack
         key={entity.id}
         selectedEntity={entity}
         onUpdateEntity={handleEntityUpdate}
+        waitingEditRef={waitingTableEditRef}
         onBackToTables={onBackToExplorer}
         dbmlReadOnly
         onDeleteEntity={(id) => {

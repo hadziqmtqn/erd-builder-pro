@@ -2,144 +2,137 @@ import { useCallback, useRef } from 'react';
 import { DraftType } from '../types';
 import { BroadcastMessageType } from './useBroadcastChannel';
 
-// ──────────────────────────────────────────
-// Props
-// ──────────────────────────────────────────
+/** A pause this long in the drawing saves it. */
+const PAUSE = 1500;
+/** The first stroke after a quiet time is saved this soon. */
+const FIRST_SAVE = 300;
+/** While the user keeps drawing, the file is saved at least this often. */
+const MAX_INTERVAL = 3000;
+/** How often a save that waits for a reload looks again. */
+const RELOAD_CHECK = 300;
+
 export interface UseDrawingChangeHandlerParams {
   activeDrawingId: string | null;
-  /** Refs managed by parent — shared across hooks */
-  isIncomingSyncRef: React.MutableRefObject<boolean>;
+  /** The newest files, also before the next render (`useDrawings`). */
   drawingsRef: React.MutableRefObject<any[]>;
-  lastLoadedDrawingIdRef: React.MutableRefObject<string | null>;
+  isDrawingSaved: (uid: string) => boolean;
   /** Timestamp of last save — shared across all document types for focus fetch throttling */
   lastSaveCallRef: React.MutableRefObject<number>;
-  /** Parent state setters */
   setIsLocalSaving: (val: boolean) => void;
-  saveDrawing: (drawing: any) => Promise<any>;
+  saveDrawing: (drawing: any) => Promise<boolean>;
   setDrawings: React.Dispatch<React.SetStateAction<any[]>>;
   broadcastMessage: (type: any, draftType: any, id: any) => void;
   triggerDebouncedSync: () => void;
-  /** Parent state values */
   isRefreshing: boolean;
-  isDrawingItemLoading: boolean;
 }
 
-// ──────────────────────────────────────────
-// Return type
-// ──────────────────────────────────────────
 export interface UseDrawingChangeHandlerReturn {
   handleDrawingChange: (data: string) => void;
-  /** Timeout ref for auto-save — shared with useAutoSave for flushPendingSaves */
-  drawingsSaveTimeoutRef: React.MutableRefObject<NodeJS.Timeout | null>;
+  /**
+   * Saves every waiting stroke now, including those drawn meanwhile. False when that failed; it is tried again later.
+   * Turns the "Saving" state off only when no stroke waits: during a reload some still can, so callers leave it alone.
+   */
+  saveDrawingNow: () => Promise<boolean>;
 }
 
-// ──────────────────────────────────────────
-// Hook
-// ──────────────────────────────────────────
+const isDrawing = (uid: string) => (drawing: any) =>
+  String(drawing.id) === uid || (drawing.uid && String(drawing.uid) === uid);
+
 /**
- * Manages drawing content change lifecycle with:
- *  - Data dedup (skip unchanged data)
- *  - Max save interval (3s throttle)
- *  - Regular debounced save (300ms interval / 1500ms regular)
- *
- * Extracted from App.tsx to keep drawing-specific saving logic contained.
+ * Saves what is drawn (BUG-184). The file in `drawingsRef` always has the newest content, and every save writes that
+ * one, so an older change can never come after a newer one. There is one timer and one running save: what is drawn
+ * during a save waits for the next one, and the workspace counts as saving until nothing waits any more.
  */
 export function useDrawingChangeHandler(params: UseDrawingChangeHandlerParams): UseDrawingChangeHandlerReturn {
-  const {
-    activeDrawingId,
-    isIncomingSyncRef,
-    drawingsRef,
-    lastLoadedDrawingIdRef,
-    lastSaveCallRef,
-    setIsLocalSaving,
-    saveDrawing,
-    setDrawings,
-    broadcastMessage,
-    triggerDebouncedSync,
-    isRefreshing,
-    isDrawingItemLoading,
-  } = params;
+  const { activeDrawingId } = params;
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
 
-  // ── Timeout & guard refs (owned by this hook) ──
-  const drawingsSaveTimeout = useRef<NodeJS.Timeout | null>(null);
-  const drawingIsSavingRef = useRef(false);
-  const lastDrawingDataRef = useRef<string | null>(null);
-  const lastDrawingSaveTimeRef = useRef(0); // For maxSaveInterval (3s)
-  const drawingSavePendingRef = useRef(false); // Track if a save is already queued
+  const waitingRef = useRef(new Set<string>()); // files with strokes that are not saved yet
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveByRef = useRef<number | null>(null); // the latest time to save what waits now
+  const lastSaveAtRef = useRef(0);
+  const runningRef = useRef<Promise<boolean> | null>(null);
+
+  const stopTimer = () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+  };
+
+  const startTimer = (delay: number) => {
+    stopTimer();
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      // The reload decides whether the strokes still belong to the file: a restored version replaces them.
+      if (paramsRef.current.isRefreshing) startTimer(RELOAD_CHECK);
+      else void saveWaiting();
+    }, delay);
+  };
+
+  const schedule = () => {
+    const now = Date.now();
+    saveByRef.current ??= Math.max(now + FIRST_SAVE, lastSaveAtRef.current + MAX_INTERVAL);
+    startTimer(Math.min(saveByRef.current - now, PAUSE));
+  };
+
+  const saveFile = async (uid: string): Promise<boolean> => {
+    const newest = () => paramsRef.current.drawingsRef.current.find(isDrawing(uid));
+    const drawing = newest();
+    if (drawing && !paramsRef.current.isDrawingSaved(uid)) {
+      if (!await paramsRef.current.saveDrawing(drawing)) return false;
+      const { lastSaveCallRef, triggerDebouncedSync, broadcastMessage } = paramsRef.current;
+      lastSaveCallRef.current = Date.now();
+      triggerDebouncedSync();
+      broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.DRAWINGS, uid);
+      // A reload in progress may still replace what was just written, so look again when it is done.
+      if (paramsRef.current.isRefreshing) return true;
+    }
+    if (newest()?.data === drawing?.data) waitingRef.current.delete(uid);
+    return true;
+  };
+
+  const saveWaitingFiles = async (): Promise<boolean> => {
+    lastSaveAtRef.current = Date.now();
+    saveByRef.current = null;
+    let isSaved = true;
+    for (const uid of [...waitingRef.current]) {
+      isSaved = await saveFile(uid).catch(() => false) && isSaved;
+    }
+    return isSaved;
+  };
+
+  const saveWaiting = (): Promise<boolean> => {
+    stopTimer();
+    return runningRef.current ??= saveWaitingFiles().then(isSaved => {
+      runningRef.current = null;
+      if (waitingRef.current.size === 0) paramsRef.current.setIsLocalSaving(false);
+      else if (!timerRef.current) schedule();
+      return isSaved;
+    });
+  };
 
   const handleDrawingChange = useCallback((data: string) => {
     if (!activeDrawingId) return;
+    const uid = String(activeDrawingId);
+    const { drawingsRef, setDrawings, setIsLocalSaving } = paramsRef.current;
+    const drawing = drawingsRef.current.find(isDrawing(uid));
+    // No content yet means the file is still loading: its blank canvas is not a change.
+    if (!drawing || drawing.data === undefined || drawing.data === data) return;
 
-    // Prevent loop: If this change came from another tab's sync, DON'T save it back
-    if (isIncomingSyncRef.current) return;
-
-    const drawingId = activeDrawingId;
-
-    // 1️⃣ Data dedup: skip entirely if data hasn't changed
-    if (data === lastDrawingDataRef.current) return;
-    lastDrawingDataRef.current = data;
-
-    setDrawings(prev => prev.map(d => String(d.id) === String(drawingId) || (d.uid && String(d.uid) === String(drawingId)) ? { ...d, data } : d));
-
-    // 2️⃣ Max save interval: force save at most once per 3s even during continuous editing
-    const now = Date.now();
-    if (now - lastDrawingSaveTimeRef.current > 3000 && !drawingSavePendingRef.current) {
-      // Save immediately (throttled)
-      drawingSavePendingRef.current = true;
-      setIsLocalSaving(true);
-      drawingsSaveTimeout.current = setTimeout(async () => {
-        drawingSavePendingRef.current = false;
-        // SAFETY: Drawing ID Validation Guard
-        if (lastLoadedDrawingIdRef.current !== activeDrawingId) { setIsLocalSaving(false); return; }
-        if (isRefreshing || isDrawingItemLoading) { setIsLocalSaving(false); return; }
-        if (drawingIsSavingRef.current) { setIsLocalSaving(false); return; }
-
-        const currentDrawing = drawingsRef.current.find(d => String(d.id) === String(drawingId) || (d.uid && String(d.uid) === String(drawingId)));
-        if (!currentDrawing) { setIsLocalSaving(false); return; }
-
-        drawingIsSavingRef.current = true;
-        try {
-          await saveDrawing({ ...currentDrawing, data });
-          lastDrawingSaveTimeRef.current = Date.now();
-          lastSaveCallRef.current = Date.now();
-          triggerDebouncedSync();
-          broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.DRAWINGS, drawingId);
-        } finally {
-          drawingIsSavingRef.current = false;
-          setIsLocalSaving(false);
-        }
-      }, 300); // shorter debounce for interval save
-      return;
-    }
-
-    // 3️⃣ Regular debounced save: 1500ms after last change
+    setDrawings(prev => prev.map(d => isDrawing(uid)(d) ? { ...d, data } : d));
+    waitingRef.current.add(uid);
     setIsLocalSaving(true);
-    if (drawingsSaveTimeout.current) clearTimeout(drawingsSaveTimeout.current);
+    schedule();
+  }, [activeDrawingId]);
 
-    // SAFETY: Drawing ID Validation Guard
-    if (lastLoadedDrawingIdRef.current !== activeDrawingId) return;
+  const saveDrawingNow = useCallback(async () => {
+    while (waitingRef.current.size > 0) {
+      if (!await saveWaiting()) return false;
+      if (paramsRef.current.isRefreshing) break;
+    }
+    if (waitingRef.current.size === 0) paramsRef.current.setIsLocalSaving(false);
+    return true;
+  }, []);
 
-    drawingsSaveTimeout.current = setTimeout(async () => {
-      // SAFETY: Wait if still loading/refreshing
-      if (isRefreshing || isDrawingItemLoading) return;
-      if (drawingIsSavingRef.current) return;
-
-      const currentDrawing = drawingsRef.current.find(d => String(d.id) === String(drawingId) || (d.uid && String(d.uid) === String(drawingId)));
-      if (!currentDrawing) return;
-
-      drawingIsSavingRef.current = true;
-      try {
-        await saveDrawing({ ...currentDrawing, data });
-        lastDrawingSaveTimeRef.current = Date.now();
-        lastSaveCallRef.current = Date.now();
-        triggerDebouncedSync();
-        broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.DRAWINGS, drawingId);
-      } finally {
-        drawingIsSavingRef.current = false;
-        setIsLocalSaving(false);
-      }
-    }, 1500);
-  }, [activeDrawingId, saveDrawing, setDrawings, triggerDebouncedSync, isRefreshing, isDrawingItemLoading, broadcastMessage, isIncomingSyncRef, drawingsRef, lastLoadedDrawingIdRef, lastSaveCallRef, setIsLocalSaving]);
-
-  return { handleDrawingChange, drawingsSaveTimeoutRef: drawingsSaveTimeout };
+  return { handleDrawingChange, saveDrawingNow };
 }

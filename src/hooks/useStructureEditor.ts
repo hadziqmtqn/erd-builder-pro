@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { columnDefaultPatch, editableTextColumnDefault, serializeColumnDefault } from '@/lib/db-client-default-options';
+import { splitIndexColumns } from '../../shared/db-client-indexes';
 import { columnTypeOption, columnTypeWithModifiers } from '../../shared/db-column-types';
 
 export type StructureTarget =
@@ -35,6 +36,8 @@ export type StructureDraft = {
   indexColumns: string[];
   indexUnique: boolean;
   indexAlgorithm: string;
+  /** Set for an index that is more than its columns. Only its name can change. */
+  indexDefinition: string;
   checkName: string;
   checkExpression: string;
 };
@@ -122,6 +125,7 @@ export function useStructureEditor(
         indexColumns: [],
         indexUnique: false,
         indexAlgorithm: '',
+        indexDefinition: '',
         checkName: '',
         checkExpression: '',
       });
@@ -162,9 +166,10 @@ export function useStructureEditor(
       fkOnDelete: fk?.on_delete || 'NO ACTION',
       fkOnUpdate: fk?.on_update || 'NO ACTION',
       indexName: index?.name || '',
-      indexColumns: String(index?.column_name || '').split(',').map(item => item.trim()).filter(Boolean),
+      indexColumns: index?.definition ? [] : splitIndexColumns(index?.column_name),
       indexUnique: Boolean(index?.is_unique),
       indexAlgorithm: String(index?.algorithm || '').toLowerCase(),
+      indexDefinition: index?.definition || '',
       checkName: check?.name || '',
       checkExpression: check?.expression || '',
     });
@@ -179,6 +184,7 @@ export function useStructureEditor(
     if (target.kind === 'addColumn') return Boolean(draft.columnName.trim() && draft.columnType.trim());
     if (target.kind === 'addIndex') return Boolean(draft.indexName.trim() && draft.indexColumns.length > 0);
     if (target.kind === 'addCheck') return Boolean(draft.checkExpression.trim());
+    if (target.kind === 'index' && selectedIndex?.definition) return draft.indexName !== selectedIndex.name;
     if (target.kind === 'index' && selectedIndex) {
       return draft.indexName !== selectedIndex.name ||
         draft.indexUnique !== Boolean(selectedIndex.is_unique) ||
@@ -204,10 +210,16 @@ export function useStructureEditor(
       draft.fkOnUpdate !== (currentFk?.on_update || 'NO ACTION');
   }, [activeTableSchema, currentFk, dbType, draft, selectedCheck, selectedColumn, selectedIndex, target]);
 
+  // A key to another MySQL database can only be kept: `tables` holds the open database, so its target is added here.
+  const otherDatabaseTable = useMemo(() => currentFk?.ref_schema
+    ? { table_name: currentFk.ref_table, columns: [{ name: currentFk.ref_column }] }
+    : null, [currentFk]);
+  const referenceTables = useMemo(() => otherDatabaseTable ? [otherDatabaseTable, ...tables] : tables, [otherDatabaseTable, tables]);
   const referenceColumns = useMemo(() => {
+    if (otherDatabaseTable && draft?.refTable === otherDatabaseTable.table_name) return otherDatabaseTable.columns;
     const table = tables.find((item: any) => item.table_name === draft?.refTable);
     return (table?.columns || []).filter((column: any) => compatibleType(dbType, draft?.columnType || '', columnType(column)));
-  }, [dbType, draft?.columnType, draft?.refTable, tables]);
+  }, [dbType, draft?.columnType, draft?.refTable, otherDatabaseTable, tables]);
 
   const save = useCallback(async () => {
     if (!target || !draft || !isDirty) return;
@@ -248,7 +260,7 @@ export function useStructureEditor(
           on_update: draft.fkOnUpdate,
         } : undefined,
         indexName: target.kind === 'index' ? target.indexName : target.kind === 'addIndex' ? '__new__' : undefined,
-        index: target.kind === 'index' || target.kind === 'addIndex' ? {
+        index: target.kind === 'index' && draft.indexDefinition ? { name: draft.indexName } : target.kind === 'index' || target.kind === 'addIndex' ? {
           name: draft.indexName,
           columns: draft.indexColumns,
           is_unique: draft.indexUnique,
@@ -278,6 +290,7 @@ export function useStructureEditor(
     selectedColumn,
     selectedIndex,
     selectedCheck,
+    referenceTables,
     referenceColumns,
     setDraft,
     editTable: () => setTarget({ kind: 'table' }),

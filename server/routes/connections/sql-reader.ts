@@ -1,0 +1,201 @@
+import { mysqlToken, settingChangesReading } from './sql-reader-mysql.js';
+import { closingQuote, isLineComment, lineComment, quoted, unclosedComment, type SqlToken } from './sql-reader-tokens.js';
+
+export type SqlDialect = 'mysql' | 'postgresql' | 'sqlite';
+
+export type SqlStatement = {
+  /** What to send to the database: the statement without the comments before it. */
+  text: string;
+  /** `text` with its values, quoted names and comments blanked out; the same length as `text`. */
+  code: string;
+};
+
+export type SqlReading = {
+  /** The whole file with its values, quoted names and comments blanked out; the same length as the file. */
+  code: string;
+  statements: SqlStatement[];
+  /** The database may read this file differently than `code` shows. Check the raw text instead. */
+  uncertain: boolean;
+};
+
+const SEMICOLON = 59;
+const TILDE = 126;
+const SPACE = 32;
+
+const isWordStart = (c: number) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c === 95 || c >= 128;
+const isWordPart = (c: number) => isWordStart(c) || (c >= 48 && c <= 57) || c === 36;
+
+/** The value starting at an E'…': its parts on the next lines have backslash escapes too. */
+function postgresEscapeValue(sql: string, start: number): SqlToken {
+  let end = closingQuote(sql, start + 1, true);
+  while (end !== -1) {
+    let next = end;
+    let newLine = false;
+    for (;;) {
+      if (isLineComment(sql, next)) next = lineComment(sql, next, /[\n\r]/g).end;
+      else if (/[ \t\n\r\f\v]/.test(sql[next] ?? '')) {
+        newLine ||= sql[next] === '\n' || sql[next] === '\r';
+        next += 1;
+      } else break;
+    }
+    if (!newLine || sql[next] !== "'") return { kind: 'quoted', end };
+    end = closingQuote(sql, next, true);
+  }
+  return { kind: 'quoted', end: sql.length, uncertain: true };
+}
+
+function postgresComment(sql: string, start: number): SqlToken {
+  const marks = /\/\*|\*\//g;
+  marks.lastIndex = start + 2;
+  let depth = 1;
+  for (let mark = marks.exec(sql); mark; mark = marks.exec(sql)) {
+    depth += mark[0] === '/*' ? 1 : -1;
+    if (depth === 0) return { kind: 'comment', end: marks.lastIndex };
+  }
+  return unclosedComment(sql);
+}
+
+function postgresToken(sql: string, at: number): SqlToken | null {
+  switch (sql[at]) {
+    case "'":
+    case '"':
+      return quoted(sql, at, false);
+    case 'e':
+    case 'E':
+      return sql[at + 1] === "'" ? postgresEscapeValue(sql, at) : null;
+    case '-':
+      return isLineComment(sql, at) ? lineComment(sql, at, /[\n\r]/g) : null;
+    case '/':
+      return sql[at + 1] === '*' ? postgresComment(sql, at) : null;
+    case '$': {
+      const tag = /\$(?:[a-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/iy;
+      tag.lastIndex = at;
+      const mark = tag.exec(sql)?.[0];
+      if (!mark) return null;
+      const close = sql.indexOf(mark, at + mark.length);
+      return close === -1
+        ? { kind: 'quoted', end: sql.length, uncertain: true }
+        : { kind: 'quoted', end: close + mark.length };
+    }
+    default:
+      return null;
+  }
+}
+
+function sqliteToken(sql: string, at: number): SqlToken | null {
+  switch (sql[at]) {
+    case "'":
+    case '"':
+    case '`':
+      return quoted(sql, at, false);
+    case '[': {
+      const close = sql.indexOf(']', at);
+      return close === -1 ? { kind: 'quoted', end: sql.length, uncertain: true } : { kind: 'quoted', end: close + 1 };
+    }
+    case '-':
+      return isLineComment(sql, at) ? lineComment(sql, at, /\n/g) : null;
+    case '/': {
+      if (sql[at + 1] !== '*') return null;
+      const close = sql.indexOf('*/', at + 2);
+      return close === -1 ? unclosedComment(sql) : { kind: 'comment', end: close + 2 };
+    }
+    case '$':
+    case '@':
+    case '#':
+    case ':': {
+      // The name of a variable can go on in parentheses, where a quote or semicolon is part of it: @a(').
+      const variable = /[$@#:](?:[\w$\u0080-\uffff]|::)*/y;
+      variable.lastIndex = at;
+      variable.test(sql);
+      const end = variable.lastIndex;
+      return { kind: 'word', end, uncertain: end > at + 1 && sql[end] === '(' };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Splits a SQL file into statements and hides its values, quoted names and comments, by the rules of the database that
+ * will run it. Those differ: 'C:\' ends at its second quote in PostgreSQL and SQLite, but not in MySQL.
+ *
+ * PostgreSQL is read with `standard_conforming_strings` on, its default. `sqlMode` is the `sql_mode` of a MySQL connection.
+ */
+export function readSql(type: SqlDialect, sql: string, sqlMode = ''): SqlReading {
+  const masked = new Uint16Array(sql.length);
+  for (let i = 0; i < sql.length; i += 1) masked[i] = sql.charCodeAt(i);
+  const tokenAt = type === 'mysql' ? mysqlToken(sqlMode) : type === 'postgresql' ? postgresToken : sqliteToken;
+  const ranges: [number, number][] = [];
+  let uncertain = sql.includes('\0');
+  let start = -1;
+  let at = 0;
+  // The end of the MySQL version comment being read, whose content stays in the code: /*!50100 PARTITION BY … */
+  let versionEnd = -1;
+
+  const finish = (end: number) => {
+    if (start !== -1) {
+      ranges.push([start, end]);
+      if (type === 'mysql' && /^set\b/i.test(sql.slice(start, start + 4))) {
+        uncertain ||= settingChangesReading(sql.slice(start, end), decode(masked.subarray(start, end)), sqlMode);
+      }
+    }
+    start = -1;
+  };
+
+  while (at < sql.length) {
+    if (at === versionEnd) {
+      masked.fill(SPACE, at, at + 2);
+      at += 2;
+      versionEnd = -1;
+      continue;
+    }
+    const c = masked[at];
+    if (c === SEMICOLON) {
+      if (versionEnd === -1) finish(at);
+      else uncertain = true;
+      at += 1;
+      continue;
+    }
+    if (c <= SPACE || (start === -1 && c >= 128 && /\s/.test(sql[at]))) {
+      at += 1;
+      continue;
+    }
+    const token = tokenAt(sql, at);
+    if (token?.uncertain) uncertain = true;
+    if (token && versionEnd !== -1 && (token.end > versionEnd || token.versionEnd)) {
+      // A server that skips the version comment ends it at the first end mark, a server that runs it does not.
+      uncertain = true;
+      at += 1;
+      continue;
+    }
+    if (token?.kind === 'comment') {
+      masked.fill(SPACE, at, token.end);
+      versionEnd = token.versionEnd ?? versionEnd;
+      at = token.end;
+      continue;
+    }
+    if (start === -1 && versionEnd === -1) start = at;
+    if (token?.kind === 'quoted') {
+      masked.fill(TILDE, at + 1, token.end - 1);
+      if (!'\'"`['.includes(sql[at])) masked[at] = masked[token.end - 1] = 39;
+      at = token.end;
+      continue;
+    }
+    if (token) {
+      at = token.end;
+      continue;
+    }
+    at += 1;
+    if (isWordStart(c)) while (at < sql.length && isWordPart(masked[at])) at += 1;
+  }
+  finish(sql.length);
+
+  const code = decode(masked);
+  const statements = ranges.map(([from, end]) => {
+    const text = sql.slice(from, end).trimEnd();
+    return { text, code: code.slice(from, from + text.length) };
+  });
+  return { code, statements, uncertain };
+}
+
+const decode = (units: Uint16Array) => new TextDecoder('utf-16le', { ignoreBOM: true }).decode(units);

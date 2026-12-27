@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { apiFetch } from '@/lib/api';
+import { cellText } from '@/lib/db-cell';
 import { clearSchemaCache, DATA_VIEWER_STORAGE_PREFIX, getRecordCache, getSchemaCache, makeRecordFilter, OpenTableTab, RecordFilter, RecordsResult, RecordSort, setSchemaCache } from './useDataViewerHelpers';
 
 export function useDataViewer(connectionId: number | null, stateKey?: string) {
@@ -316,7 +317,7 @@ export function useDataViewer(connectionId: number | null, stateKey?: string) {
   const openRelatedRecord = useCallback((tableName: string, column: string, value: any) => {
     const nextFilters = [makeRecordFilter(column)];
     nextFilters[0].operator = '=';
-    nextFilters[0].value = String(value);
+    nextFilters[0].value = cellText(value);
 
     setOpenTabs(prev => {
       if (prev.some(tab => tab.name === tableName)) {

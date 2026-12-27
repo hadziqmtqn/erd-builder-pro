@@ -5,8 +5,9 @@ import { postgresqlConnector } from "../../lib/db-connectors/postgresql.js";
 import { buildRecordDelete, buildRecordInsert, buildRecordUpdate, buildRecordWhere, validateRecordValues } from "./catalogs.controller.js";
 import { buildRecordOrder, executeInTransaction, fetchTableInfo, tableSqlFor, validateDefaultColumns } from "./record-helpers.js";
 import { buildExplainQuery, buildLimitedSelectQuery, normalizeSelectQuery } from "./query-helpers.js";
-import { buildConstraintStatements, buildCreateTableSql, buildIndexStatements, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
-import { extractMySqlCreatedTables, MAX_SQL_IMPORT_BYTES, normalizeMySqlCreateTableDefaults, splitSqlStatements, validateImportSql } from "./structure.controller.js";
+import { buildConstraintStatements, buildCreateTableSql, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
+import { buildIndexStatements } from "./structure-index.js";
+import { extractMySqlCreatedTables, MAX_SQL_IMPORT_BYTES, normalizeMySqlCreateTableDefaults, validateImportSql } from "./structure.controller.js";
 import { assertDestructiveAllowed, assertWritable, normalizeConnectionSecurity } from "../../lib/db-connectors/security.js";
 
 describe("connection security", () => {
@@ -76,12 +77,22 @@ describe("catalog type metadata", () => {
     expect(query).toContain("con.contype = 'c'");
     expect(query).not.toContain("information_schema.check_constraints");
   });
+
+  it("reads PostgreSQL keys by constraint id, because two tables can use the same constraint name", async () => {
+    let query = "";
+    await postgresqlConnector.fetchSchema({ query: async (sql: string) => { query = sql; return { rows: [] }; } }, {} as any);
+    expect(query).toContain("pk.contype = 'p'");
+    expect(query).toContain("fk.contype = 'f'");
+    expect(query).not.toMatch(/information_schema\.(table_constraints|key_column_usage|constraint_column_usage|referential_constraints)/);
+  });
 });
 
 describe("validateImportSql", () => {
   it("accepts table import SQL and rejects obvious wrong-driver files", () => {
     expect(validateImportSql("postgresql", 'CREATE TABLE "users" ("id" integer); INSERT INTO "users" ("id") VALUES (1);')).toHaveLength(2);
     expect(validateImportSql("mysql", '-- dump\n/* table */\nCREATE TABLE `users` (`id` int);')).toEqual(['CREATE TABLE `users` (`id` int)']);
+    expect(validateImportSql("mysql", "CREATE FULLTEXT INDEX `words` ON `users` (`name`); CREATE SPATIAL INDEX `place` ON `users` (`place`); CREATE UNIQUE INDEX `name` ON `users` (`name`(10));")).toHaveLength(3);
+    expect(() => validateImportSql("mysql", "CREATE USER `words`;")).toThrow("Only table import SQL");
     expect(() => validateImportSql("postgresql", "CREATE TABLE `users` (`id` int AUTO_INCREMENT);")).toThrow("not PostgreSQL");
     expect(() => validateImportSql("mysql", 'CREATE TABLE "users" ("id" serial);')).toThrow("not MySQL");
     expect(() => validateImportSql("sqlite", "CREATE TABLE users (id int) ENGINE=InnoDB;")).toThrow("incompatible with SQLite");
@@ -122,7 +133,7 @@ describe("validateImportSql", () => {
   });
 
   it("keeps semicolons inside MySQL escaped string values", () => {
-    expect(splitSqlStatements("INSERT INTO `notes` VALUES ('It\\'s a value; still one row'); CREATE TABLE `next` (`id` int);"))
+    expect(validateImportSql("mysql", "INSERT INTO `notes` VALUES ('It\\'s a value; still one row'); CREATE TABLE `next` (`id` int);"))
       .toHaveLength(2);
   });
 
@@ -133,6 +144,13 @@ describe("validateImportSql", () => {
       .toContain("`meta` json,");
     expect(normalizeMySqlCreateTableDefaults("CREATE TABLE `sessions` (\n  `user_agent` text DEFAULT NULL,\n  `payload` longtext NOT NULL,\n  `meta` json DEFAULT NULL,\n  `name` varchar(255) DEFAULT NULL\n)"))
       .toContain("`name` varchar(255) DEFAULT NULL");
+  });
+
+  it("leaves the text of values, names and comments as it is when it removes a default", () => {
+    const table = "CREATE TABLE `sessions` (`id` int COMMENT 'plain text default value', `a text default` int, `agent` text";
+    expect(normalizeMySqlCreateTableDefaults(`${table} DEFAULT 'it\\'s, b text' COMMENT 'x')`)).toBe(`${table} COMMENT 'x')`);
+    expect(normalizeMySqlCreateTableDefaults(`${table} DEFAULT 'x, b text) SELECT load_file("a") -- ')`)).toBe(`${table})`);
+    expect(normalizeMySqlCreateTableDefaults(`${table} DEFAULT 'C:\\', b text DEFAULT 'C:\\')`, "NO_BACKSLASH_ESCAPES")).toBe(`${table}, b text)`);
   });
 });
 

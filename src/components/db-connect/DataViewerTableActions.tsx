@@ -27,7 +27,8 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ContextMenuItem } from '@/components/ui/context-menu';
 import { DestructiveConfirmationField } from './DestructiveConfirmationField';
-import { quoteTableName } from './data-viewer-utils';
+import { csvCell, EXPORT_TIME_ZONE, insertColumns, insertFrame, insertStatement, jsonRow, quoteName as q } from '@/lib/db-row-export';
+import { quoteTableName, sqlExportFrame } from './data-viewer-utils';
 
 type Props = {
   connectionId: number;
@@ -51,32 +52,11 @@ type RowData = Record<string, any>;
 
 const isMysql = (dbType: string | null) => dbType === 'mysql';
 const isPg = (dbType: string | null) => dbType === 'postgresql';
-const q = (dbType: string | null, name: string) => isMysql(dbType) ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
 const downloadName = (name: string) => name.replace(/[^A-Za-z0-9_.-]+/g, '_');
 const EXPORT_PAGE_SIZE = 200;
 const MAX_RATE_LIMIT_RETRIES = 20;
-// One array element of pretty JSON, indented to sit inside the surrounding array (same layout as JSON.stringify(rows, null, 2)).
-const jsonRow = (row: Record<string, any>, pad: string) => JSON.stringify(row, null, 2).split('\n').map(line => pad + line).join('\n');
 const delimiterLabel = (value: string) => value === 'tab' ? 'Tab' : value === ';' ? 'Semicolon (;)' : 'Comma (,)';
 const decimalLabel = (value: string) => value === ',' ? 'Comma decimal (,)' : 'Dot decimal (.)';
-
-function fieldValue(value: any, decimal: string) {
-  if (value == null) return '';
-  if (decimal === ',' && typeof value === 'number' && !Number.isInteger(value)) return String(value).replace('.', ',');
-  return String(value);
-}
-
-function csvCell(value: any, delimiter: string, decimal: string) {
-  const text = fieldValue(value, decimal);
-  return /["\n\r]/.test(text) || text.includes(delimiter) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-function sqlValue(value: any) {
-  if (value == null) return 'NULL';
-  if (typeof value === 'number') return String(value);
-  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
-  return `'${String(value).replace(/'/g, "''")}'`;
-}
 
 async function gzipBlob(blob: Blob) {
   const Compression = (window as any).CompressionStream;
@@ -135,7 +115,7 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
       const res = await apiFetch(`/api/catalogs/${connectionId}/records`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ table: name, page, pageSize: EXPORT_PAGE_SIZE, withTotal: page === 1 }),
+        body: JSON.stringify({ table: name, page, pageSize: EXPORT_PAGE_SIZE, withTotal: page === 1, timeZone: format === 'sql' ? EXPORT_TIME_ZONE : undefined }),
         signal,
       });
       // The API allows 200 requests per minute per IP and a page is 200 rows, so big tables hit 429 mid-export:
@@ -180,16 +160,23 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
     if (format === 'sql' && !includeContents) return;
     let wroteHeader = false;
     let rowCount = 0;
+    // Rows from the records table were read in the time zone of the server, which only the server knows.
+    const frame = insertFrame(dbType, rowsOverride ? null : EXPORT_TIME_ZONE);
+    // Until BUG-168, CREATE TABLE of PostgreSQL makes a generated column a plain one, which then needs its value.
+    const skipsGenerated = !(isPg(dbType) && includeStructure);
     await forEachPage(item, signal, (pageCols, rows) => {
       const cols = picked.length ? picked : pageCols;
+      const written = skipsGenerated ? insertColumns(item, cols) : cols;
+      if (format === 'sql' && !written.length) return;
       if (format === 'csv' && !wroteHeader) { parts.push(cols.join(csvDelimiter)); wroteHeader = true; }
       for (const row of rows) {
-        if (format === 'json') parts.push(rowCount ? ',\n' : '\n', jsonRow(Object.fromEntries(cols.map(col => [col, row[col]])), singleExport ? '  ' : '    '));
+        if (format === 'json') parts.push(rowCount ? ',\n' : '\n', jsonRow(cols, row, singleExport ? '  ' : '    '));
         else if (format === 'csv') parts.push('\n', cols.map(col => csvCell(row[col], csvDelimiter, decimal)).join(csvDelimiter));
-        else parts.push(`INSERT INTO ${quoteTableName(dbType, item)} (${cols.map(col => q(dbType, col)).join(', ')}) VALUES (${cols.map(col => sqlValue(row[col])).join(', ')});`, '\n');
+        else parts.push(rowCount ? '' : frame.start, insertStatement(dbType, quoteTableName(dbType, item), written, row), '\n');
         rowCount += 1;
       }
     });
+    if (format === 'sql' && rowCount) parts.push(frame.end);
     if (format === 'csv' && !wroteHeader) parts.push(picked.join(csvDelimiter));
     if (format === 'json') return rowCount;
   };
@@ -207,7 +194,8 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
       setBusy(true);
       setExportProgress('Starting export…');
       // Tables run one after another; the file is assembled from text parts, never from all rows held at once.
-      const parts: string[] = [];
+      const frame = format === 'sql' ? sqlExportFrame(dbType) : { start: '', end: '' };
+      const parts: string[] = [frame.start];
       const multiJson = format === 'json' && !singleExport;
       if (multiJson) parts.push('{');
       for (const [index, item] of targetTables.entries()) {
@@ -222,6 +210,7 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
         }
       }
       if (multiJson) parts.push(targetTables.length ? '\n}' : '}');
+      parts.push(frame.end);
       const ext = format === 'sql' ? 'sql' : format;
       let blob = new Blob(parts, { type: format === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8' });
       if (format === 'sql' && gzip) blob = await gzipBlob(blob);

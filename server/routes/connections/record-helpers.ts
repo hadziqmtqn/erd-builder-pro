@@ -26,6 +26,12 @@ const DATE_TYPES = new Set(["date"]);
 const TIME_TYPES = new Set(["time", "time without time zone", "time with time zone"]);
 const DATETIME_TYPES = new Set(["timestamp", "timestamp without time zone", "timestamp with time zone", "datetime"]);
 
+const IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_$]*$/;
+
+export function assertIdentifier(value: string, label: string) {
+  if (!IDENTIFIER_RE.test(value || "")) throw new Error(`Invalid ${label}`);
+}
+
 export function quoteIdentifier(type: string, name: string) {
   return type === "mysql" ? `\`${name.replace(/`/g, "``")}\`` : `"${name.replace(/"/g, '""')}"`;
 }
@@ -73,7 +79,7 @@ function isValidTimeText(value: string) {
 }
 
 function isValidDateTimeText(value: string) {
-  const match = value.match(/^(\d{4}-\d{2}-\d{2})[ T]((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?)([+-]\d{2}:?\d{2}|Z)?$/);
+  const match = value.match(/^(\d{4}-\d{2}-\d{2})[ T]((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?)([+-]\d{2}(?::?\d{2}){0,2}|Z)?$/);
   return !!match && isValidDateText(match[1]) && isValidTimeText(match[2]);
 }
 

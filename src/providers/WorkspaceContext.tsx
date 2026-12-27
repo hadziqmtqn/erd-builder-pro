@@ -3,6 +3,7 @@ import { Node, Edge, OnNodesChange, OnEdgesChange, OnConnect } from '@xyflow/rea
 import { BroadcastMessageType } from '../hooks/useBroadcastChannel';
 import { Entity, AppView, Project } from '../types';
 import type { FileAccessRole } from '@/lib/fileOwnership';
+import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
 
 export interface FlowchartExportHandler {
   exportAll: () => void;
@@ -101,7 +102,7 @@ export interface WorkspaceContextValue {
   handleDiagramSelect: (id: any, setActiveDiagramId?: (id: any) => void, options?: { silent?: boolean }) => Promise<void>;
   handleDrawingSelect: (uid: string, options?: { silent?: boolean }) => Promise<void>;
   handleFlowchartSelect: (id: any, options?: { silent?: boolean }) => Promise<void>;
-  refreshActiveDocument: () => Promise<void>;
+  refreshActiveDocument: (unwanted?: () => boolean) => Promise<void>;
   refreshTeamScope: () => Promise<void>;
   flushPendingSaves: () => Promise<void>;
   teamScopeVersion: number;
@@ -112,7 +113,8 @@ export interface WorkspaceContextValue {
   cancelPendingNoteSaves: () => void;
   handleDrawingChange: (data: string) => void;
   handleFlowchartChange: (nodes: any[], edges: any[]) => void;
-  handleEntityUpdate: (entity: Entity, options?: { immediate?: boolean }) => Promise<void>;
+  handleEntityUpdate: (entity: Entity, options?: { immediate?: boolean }) => Promise<void | boolean>;
+  waitingTableEditRef: WaitingEditRef;
 
   // Sidebar
   handleSidebarDiagramCreate: (title: string, projectId?: string | null, options?: { silent?: boolean }) => Promise<any>;
@@ -259,7 +261,7 @@ export interface WorkspaceContextValue {
     nodes: Node<Entity>[],
     edges: Edge[],
     viewport: any,
-    options?: { expectedVersion?: number; retryCount?: number; dbmlSource?: string | null }
+    options?: { dbmlSource?: string | null }
   ) => Promise<void | boolean>;
   saveNote: (note: any) => Promise<boolean>;
   saveDrawing: (drawing: any) => Promise<boolean>;

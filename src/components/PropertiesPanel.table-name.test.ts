@@ -184,11 +184,10 @@ describe('BUG-176 a table name that another table has', () => {
     expect(app.error).not.toHaveBeenCalled();
   });
 
-  it('is refused by the canvas too, and then nothing is saved', async () => {
+  it('is taken back by the workspace too, and the other edits are saved', async () => {
     await open(users, posts);
     await step(() => page.workspace.handleEntityUpdate(table('t2', 'users', 'title'), { immediate: true }));
-    await expectSaved('users(email) posts(title body)');
-    expect(page.workspace.canUndo).toBe(false);
+    await expectSaved('users(email) posts(title)');
     expect(app.error).toHaveBeenCalledTimes(1);
   });
 });

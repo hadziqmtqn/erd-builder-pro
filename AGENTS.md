@@ -58,6 +58,22 @@ Editor onUpdate → handleNoteChange (debounced 800ms)
 
 `saveNote` calls `setNotes` directly — redundant with debounced handler but harmless.
 
+### Save Chain (Drawings, BUG-184)
+```
+Excalidraw onChange → useDrawingReports (at the end of a stroke, every 500 ms during one, on close)
+  → handleDrawingChange → drawingsRef (the newest content, synchronous) → one timer, one running save (at least every 3s)
+```
+
+- Never save content captured earlier: `useDrawingChangeHandler` reads the newest file from `drawingsRef` when a save starts, and what is drawn during a save waits for the next one. The workspace counts as saving until nothing waits.
+- Never push the canvas's own content back with `updateScene`: it replaces everything on the canvas, a stroke in progress included. `useDrawingReports` pushes only content that came from elsewhere, compared with `drawingContentKey`, because the server signs image URLs again on every load.
+- A silent `selectDrawing` keeps newer strokes unless the file was really replaced (`reloadedDrawingData`), such as by Restore version. Kept strokes stay based on the version they were drawn on: then `selectDrawing` calls neither `showServer` nor `showDraft`, or the save would overwrite a teammate's newer version (BUG-185).
+
+### Which version a save is based on (BUG-185)
+A save must send the version of the content its own editor shows, or the server cannot refuse an edit that would overwrite someone else's. Each `WorkspaceProvider` (the page, every split-view pane, every tab) has its own `ShownDocuments` (`src/lib/shown-documents.ts`).
+- A loader calls `showServer` or `showDraft` only for content it really puts on screen. Reading a file for anything else, or dropping a late answer, must not call them.
+- Save drafts of an open file with `shown.save(...)`, not `localPersistence.saveDraft(...)`: the draft then keeps its `base_version`, and an edit made during an upload continues from the uploaded version (`src/lib/draft-lineage.ts`).
+- The version cache in localStorage (`diagram_versions`) is shared by all tabs and moves on every read. It only stands in for drafts without a base, and records this browser's own renames.
+
 ### Cross-Feature Session Scoping
 **Architecture decision**: Use `project_id` on `ai_chat_sessions` as truth source, **not** `referenced_file_info` (JSONB). `referenced_file_info` is a cache that goes stale — files deleted/moved invalidate references. With `project_id`, dynamic queries of all files per project run on every `sendMessage()` — always fresh, zero maintenance.
 
@@ -163,7 +179,8 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 - Row click highlights the item: the table (or both tables of a relationship) gets the `erd-node-focus` ring and its lines `edge-animated-active`; every other table stays solid (the owner asked for no dimming). The camera moves only when `isVisibleBesidePanel` says the target is not fully visible in the area the Explorer leaves free (`src/lib/erd-panel-geometry.ts`).
 - Clicking a relationship line in an editable diagram opens its editor in the Explorer; `AppLayout`'s `RelationshipPropertiesModal` opens only for a read-only or production-database diagram; a DB Client view opens its own modal from `DbClientEditorRoute` (BUG-128).
 - **Table editor** (`ERDTablePopover`, wraps `PropertiesPanel`; its DBML tab is read-only with Copy): opened by Edit in the table menu, double-click, or ✎ in the Explorer (`useEditERDTable()` from table nodes, a stable function). Floating (384 px) next to the table on the side `choosePopoverSide` picks (away from related tables), after at most one camera move; pan, zoom and drag are locked until Esc, an empty-area click or close. Clicking another table moves it. Pin docks it beside the canvas; by default it docks when the pane is at least `DOCK_MIN_WIDTH` (1100 px) wide, and on phones.
-- **Open table editor (BUG-174)**: `PropertiesPanel` edits its own copy of the table, held by `useEditingEntity`. When the table changes outside the editor (Undo, Redo, a reload, Import SQL), the copy follows it and keeps only the edits that are not sent yet; `rebaseTable` (`src/lib/table-rebase.ts`) moves them onto the new version field by field. Send an edit with the hook's `syncWithParent`, which puts it on the latest version of the table and sends nothing for a field that was left unchanged. It also checks the new names in every edit: a column name that another column has (BUG-175) and a table name that another table on this canvas has (BUG-176) never go out, and the column or the table gets its name on the canvas back (`src/lib/column-names.ts`, `src/lib/table-names.ts`). `updateEntity` refuses such a table name too and then returns false, so that `handleEntityUpdate` never saves a table that the canvas does not have.
+- **Open table editor (BUG-174)**: `PropertiesPanel` edits its own copy of the table, held by `useEditingEntity`. When the table changes outside the editor (Undo, Redo, a reload, Import SQL), the copy follows it and keeps only the edits that are not sent yet; `rebaseTable` (`src/lib/table-rebase.ts`) moves them onto the new version field by field. Send an edit with the hook's `syncWithParent`, which puts it on the latest version of the table and sends nothing for a field that was left unchanged. It also checks the new names in every edit: a column name that another column has (BUG-175) and a table name that another table on this canvas has (BUG-176) never go out, and the column or the table gets its name on the canvas back (`src/lib/column-names.ts`, `src/lib/table-names.ts`). `handleEntityUpdate` checks the table name again against the canvas of the file that the edit was made in, because React Flow may be empty or hold the next file by then: the old name stays and the other edits are saved. A refused name is not a failed save, so it never returns false and never keeps the file open.
+- **Edit that waits in the table editor (BUG-183)**: an edit made with a button is sent after 300 ms, and until then neither the canvas nor the auto-save knows about it. `waitingTableEditRef` (`src/hooks/useWaitingTableEdit.ts`) holds it. `flushPendingSaves`, a hidden tab, a change of file or view, and closing the editor send it at once; until the browser has stored it, closing the page asks first, and `flushPendingSaves` waits for a save that already runs. `handleEntityUpdate` then saves it to the file it was made in, even when the next file is already rendered: a handler that can run late compares its own `activeDiagramId` with `openCanvasRef`, never writes to the canvas of another file, and skips a table that is gone. An empty canvas is never saved while its file loads.
 - **DBML drawer** (`ERDDBMLDrawer`): the full editable schema at the bottom of the canvas, height resizable (20–85 %), mounted while closed so an unapplied draft survives.
 - **DBML text belongs to the user**: after a canvas change, write saved DBML only through `syncDBMLWithCanvas(text, nodes, edges)` (`src/lib/dbml-canvas-sync.ts`), never with plain `erdToDBML()`. It writes only the changed lines again, keeps comments and blocks the canvas does not hold (`TableGroup`, `Project`), and gives the earlier text back after Undo. It never throws, so its text cannot stop a save: what it cannot update is generated from the canvas.
 - **Index with an expression (BUG-173)**: a DBML line such as ``(email, `lower(status)`)`` is in the text only, never on the canvas or in an export, because an index there has only columns and would be a stricter rule on the ones that are left. `carryExpressionIndexes` (`src/lib/dbml-expression-indexes.ts`) keeps the line when its table is written again. Older versions saved the index on the columns that were left, so every reader of a stored canvas passes it through `withoutNarrowedIndexes`.
@@ -238,11 +255,31 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - `project.access_granted` and `project.role_changed` (NOT-001.8, `server/lib/project-notifications.ts`) come from `setProjectAccess` and `clearProjectAccess` when the stored role really changed; the audit event id is the `source_event_id`. The member hears about it, and so does the Project creator when someone else made the change (their row also names the member). There is no `project.access_revoked`: an active member never drops below the default Commenter.
 - `team.member_added` and `team.member_removed` (NOT-001.9, `server/lib/team-notifications.ts`) come from the Self-host Team service: adding or reactivating a member, and deactivating, banning or quarantining one. The member and the Team's other active Managers hear about it, without the actor; Managers' rows name the member. A removed member gets no link and sees the item as a Team they can no longer open. Cloud refuses these mutations (members come from SaaS, NOT-002), so the runtime never creates these events there.
 
+## DB Client Indexes (BUG-180)
+
+- An index can be more than its columns: an expression, `WHERE`, `INCLUDE`, an order, a prefix length and so on. The connectors compare what the database says about it with an index on only its columns (`server/lib/db-connectors/index-definition.ts`). When the two differ, the index gets a `definition`, the statement that creates it, and its `column_name` holds every part instead of a list of columns.
+- Never write an index with a `definition` from its columns: that is another rule, often a stricter one. The structure panel only renames or deletes it, and the table SQL prints the `definition`. A new name alone never drops and adds an index again (`structure-index.ts`).
+- MySQL takes a deleted column out of a composite UNIQUE index and keeps the rest, so Delete Column drops that index in the same statement and the dialog names it (`shared/db-client-indexes.ts`).
+- CI has no PostgreSQL or MySQL server. After a change to a connector or a structure statement run `npm run test:db-client:integration`; `docker-compose.integration.yml` has both servers.
+
+## DB Client Keys (BUG-187)
+
+- A PostgreSQL constraint name is unique per table only. Read keys from `pg_constraint` by table id, never by name from `information_schema`, and look them up per table: a CTE with the keys of every table is read again for each table.
+- The column form sends the foreign key of its column with every save. `foreignKeyStatements` (`structure-foreign-key.ts`) leaves one that did not change alone, refuses to change one over several columns, and keeps a replaced one `DEFERRABLE`.
+
 ## Public Share Links (BUG-142)
 
 - `/view/<kind>/<uid>` and `/share/<kind>/<uid>` open one file read-only, also for guests. `usePublicDocument` loads it in `App` before `WorkspaceProvider` mounts; the provider never fetches it, or mounting it would repeat the request.
 - Every `getPublic` controller uses `isShareOwner` (`server/lib/share-access.ts`): only the creator who can still open the file's Team skips the access token and expiry. Read the visitor with `resolveRequestUserId`, never with `supabase.auth` directly (it is null outside Supabase mode).
 - A 401 from `/api/<feature>/public/` asks for the access token, so the global 401 interceptor ignores it.
+
+## DB Client Values (BUG-193)
+
+- The DB Client reads rows only through `readRows` (`server/lib/db-connectors/exact-rows.ts`). It takes every value as the database writes it, before the driver makes a Date, a Buffer or a rounded number of it. A value that is more than text, a number or a boolean travels as a small object (`DbCell` in `src/lib/db-cell.ts`: `hex`, `number`, `json`, `array`).
+- Show and edit such a value with `cellText`, write it in a JSON export with `cellJson`, and write SQL and CSV only with `src/lib/db-row-export.ts`. Never use `String(value)`, `JSON.stringify(row)` or `new Date()` on a row. The server turns the objects of a key or a changed row back with `rowParameters`.
+- A MySQL `TIMESTAMP` depends on the time zone of the session: a SQL export reads it in UTC and its file sets the same time zone around the INSERT lines (`insertFrame`).
+- The MCP tool `db_query_read_only` reads through `readRows` too and writes its rows with `jsonRow` (BUG-195). `runReadOnlyQuery` returns JSON text: never parse and stringify it again, or the numbers inside a JSON column are rounded.
+- `npm run test:db-client:integration` writes every column type out and in again on MySQL and PostgreSQL.
 
 ## Account Update — Mode-Aware
 
@@ -260,7 +297,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 |---------|---------|-----|
 | Stale session list after auth | `listSessions` returns same data after login | Remove `getUserId()` guard — server extracts JWT |
 | Stale table list after delete | Empty/missing slots on page 1 | `tableRefreshKey` counter in context triggers re-fetch |
-| ERD double-save on column edit | 2 saves for 1 change | 100ms guard in auto-save — skip if direct save just happened |
+| ERD double-save on column edit | 2 saves for 1 change | `saveCanvas` in `useAutoSave` skips a canvas that the last save already wrote (`isCanvasSaved` in `useDiagrams`); the auto-save still syncs and broadcasts. Never skip an edit by the time since the last save: that lost the last edit (BUG-181). References are compared, so a direct save passes the canvas's own `edges`, not React Flow's styled `getEdges()` |
 | Auto-generated docs lost on reload | ERD/Flowchart content disappears | Call `triggerDebouncedSync()` after `saveDiagram`/`saveFlowchart` in mount effect |
 | Prisma cache stale after schema switch | Wrong model in queries | `rm -rf node_modules/.prisma/client` before regenerate |
 | `projectId` in `sendMessage` stale | Callback references old project | Use ref not state — breaks dependency chain |
@@ -284,6 +321,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - `isGuestCheck()` = `isGuestRef.current || sessionStorage.getItem('auth_mode') === 'guest'`
 - `apiFetch()` for all API calls — set `VITE_API_URL` to migrate backend
 - `cleanIdentifier()` strips backticks/quotes/brackets from SQL identifiers
+- DB Client: a MySQL foreign key to another database has `ref_schema`, and its `ref_table` is `database.table`. The schema holds only the open database, so follow a key (ERD line, parent rows) only when `foreignKeysWithinDatabase()` gives it, and never look its table up by the bare name: saving would move the key (BUG-192)
 - `sortOrder` column → handle rebuild via `updateNodeInternals`
 - Global 401 interceptor in `main.tsx` — respects `API_BASE_URL` prefix
 - `res.on("close")` (not `req.on("close")`) for AI proxy — req fires too early

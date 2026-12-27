@@ -5,6 +5,7 @@ import { mergeAttributes } from '@tiptap/core';
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import { Copy, Database, GitBranch, MoreHorizontal, Play, Square } from 'lucide-react';
 import { apiFetch, isInstalledApp } from '@/lib/api';
+import { cellText } from '@/lib/db-cell';
 import { Button } from '@/components/ui/button';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -74,11 +75,6 @@ function loadCatalogs() {
       });
   }
   return catalogsPromise;
-}
-
-function cellText(value: unknown) {
-  if (value === null || value === undefined) return '';
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
 function ExecutableCodeBlockView({ node, editor, updateAttributes, getPos }: NodeViewProps) {

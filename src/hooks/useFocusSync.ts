@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
+import { toast } from 'sonner';
 import { localPersistence } from '../lib/localPersistence';
-import { getCachedDiagramVersion } from '../lib/diagramVersioning';
+import { apiFetch } from '../lib/api';
+import { documentVersion, type ShownDocuments } from '../lib/shown-documents';
 import { DraftType } from '../types';
 
 const RESUME_CHECK_DELAY = 60_000;
@@ -18,29 +20,19 @@ export interface UseFocusSyncParams {
   activeNoteUid: string | null;
   activeDrawingId: string | null;
   activeFlowchartId: number | string | null;
-  selectDiagram: (...args: any[]) => any;
   selectNote: (...args: any[]) => any;
   selectDrawing: (...args: any[]) => any;
   selectFlowchart: (...args: any[]) => any;
-  setActiveDiagramId: (id: any) => void;
-  diagrams: any[];
   notes: any[];
   drawings: any[];
   flowcharts: any[];
   setIsRefreshing: (v: boolean) => void;
   getContentVersion: () => number;
+  /** Loads the open file's latest version in place; `unwanted` drops the answer. */
+  refreshActiveDocument: (unwanted?: () => boolean) => Promise<void>;
+  shownDocuments: ShownDocuments;
   /** Shared ref for timing last save — set by auto-save hooks */
   lastSaveCallRef: React.MutableRefObject<number>;
-}
-
-type ItemSnapshot = {
-  version: number | null;
-  updatedAt: number;
-};
-
-function readVersion(item: any): number | null {
-  const value = Number(item?._version ?? item?.version);
-  return Number.isFinite(value) ? value : null;
 }
 
 function readUpdatedAt(item: any): number {
@@ -48,17 +40,6 @@ function readUpdatedAt(item: any): number {
   if (typeof value === 'number') return value;
   const timestamp = new Date(value || 0).getTime();
   return Number.isFinite(timestamp) ? timestamp : 0;
-}
-
-function snapshot(item: any): ItemSnapshot {
-  return { version: readVersion(item), updatedAt: readUpdatedAt(item) };
-}
-
-function isRemoteNewer(remote: ItemSnapshot, baseline: ItemSnapshot): boolean {
-  if (remote.version !== null && baseline.version !== null) {
-    return remote.version > baseline.version;
-  }
-  return remote.updatedAt > baseline.updatedAt;
 }
 
 function isEditingControlFocused(): boolean {
@@ -69,8 +50,9 @@ function isEditingControlFocused(): boolean {
 /**
  * Refreshes only after a meaningful absence from the app.
  *
- * ERD uses a read-only version probe first. Other document types retain their
- * existing draft-staleness check, but never reload while a local save is active.
+ * ERD first reads the server's version and compares it with the one on the canvas; only a newer one reloads it, so
+ * Undo survives when nobody else saved (BUG-185). Other document types retain their existing draft-staleness check,
+ * but never reload while a local save is active.
  */
 export function useFocusSync(params: UseFocusSyncParams) {
   const {
@@ -85,24 +67,24 @@ export function useFocusSync(params: UseFocusSyncParams) {
     activeNoteUid,
     activeDrawingId,
     activeFlowchartId,
-    selectDiagram,
     selectNote,
     selectDrawing,
     selectFlowchart,
-    setActiveDiagramId,
-    diagrams,
     notes,
     drawings,
     flowcharts,
     setIsRefreshing,
     getContentVersion,
     lastSaveCallRef,
+    refreshActiveDocument,
+    shownDocuments,
   } = params;
+  const latest = useRef(params);
+  latest.current = params;
 
   const lastFocusFetchRef = useRef(0);
   const lastInactiveAtRef = useRef(Date.now());
   const focusSyncRunningRef = useRef(false);
-  const lastSeenDiagramRef = useRef<Record<string, ItemSnapshot>>({});
 
   useEffect(() => {
     const markInactive = () => {
@@ -130,25 +112,19 @@ export function useFocusSync(params: UseFocusSyncParams) {
         if (view === 'erd' && activeDiagramId) {
           if (await localPersistence.hasPendingSync(DraftType.ERD, activeDiagramId)) return;
 
-          const remote = await selectDiagram(activeDiagramId, setActiveDiagramId, { silent: true, probe: true });
-          if (!remote) return;
-
-          const key = String(activeDiagramId);
-          const current = diagrams.find(d => String(d.id) === key || String(d.uid) === key);
-          const cachedVersion = await getCachedDiagramVersion(activeDiagramId);
-          const baseline = lastSeenDiagramRef.current[key] || {
-            version: cachedVersion ?? readVersion(current),
-            updatedAt: readUpdatedAt(current),
-          };
-          const remoteSnapshot = snapshot(remote);
-
-          if (isRemoteNewer(remoteSnapshot, baseline)) {
-            beginRefresh();
-            const refreshed = await selectDiagram(activeDiagramId, setActiveDiagramId, { silent: true });
-            if (refreshed) lastSeenDiagramRef.current[key] = remoteSnapshot;
-          } else {
-            lastSeenDiagramRef.current[key] = remoteSnapshot;
-          }
+          const lastSave = lastSaveCallRef.current;
+          // An edit made while the answers are on their way is kept; the server refuses it if it is based on an older version.
+          const isStale = () => latest.current.isLocalSaving || lastSaveCallRef.current !== lastSave
+            || String(latest.current.activeDiagramId) !== String(activeDiagramId);
+          const response = await apiFetch(`/api/diagrams/${activeDiagramId}`);
+          if (!response.ok) return;
+          const remote = documentVersion(await response.json());
+          const shown = await shownDocuments.version(DraftType.ERD, activeDiagramId);
+          if (remote === null || (shown !== null && remote <= shown)) return;
+          if (isStale() || await localPersistence.hasPendingSync(DraftType.ERD, activeDiagramId)) return;
+          await refreshActiveDocument(isStale);
+          // The offer to load that version (`offerLatestVersion`) has nothing left to do.
+          if ((await shownDocuments.version(DraftType.ERD, activeDiagramId) ?? -1) >= remote) toast.dismiss(`conflict:erd:${activeDiagramId}`);
         } else if (view === 'notes' && activeNoteUid) {
           const draft = await localPersistence.getDraft(DraftType.NOTES, activeNoteUid);
           const cloudItem = notes.find(n => String(n.uid) === String(activeNoteUid));
@@ -164,7 +140,7 @@ export function useFocusSync(params: UseFocusSyncParams) {
           const isStale = cloudItem && draft && !draft.sync_pending && readUpdatedAt(cloudItem) > draft.updated_at;
           if (isStale) {
             beginRefresh();
-            await localPersistence.deleteDraft(DraftType.DRAWINGS, activeDrawingId);
+            await shownDocuments.dropUploaded(DraftType.DRAWINGS, activeDrawingId, draft);
             await selectDrawing(activeDrawingId, { silent: true });
           }
         } else if (view === 'flowchart' && activeFlowchartId) {
@@ -196,8 +172,7 @@ export function useFocusSync(params: UseFocusSyncParams) {
   }, [
     isOnline, isAuthenticated, isPublicView, isRefreshing, isSyncing, isLocalSaving,
     view, activeDiagramId, activeNoteUid, activeDrawingId, activeFlowchartId,
-    selectDiagram, selectNote, selectDrawing, selectFlowchart,
-    setActiveDiagramId, diagrams, notes, drawings, flowcharts,
-    setIsRefreshing, getContentVersion, lastSaveCallRef,
+    selectNote, selectDrawing, selectFlowchart, notes, drawings, flowcharts,
+    setIsRefreshing, getContentVersion, lastSaveCallRef, refreshActiveDocument, shownDocuments,
   ]);
 }

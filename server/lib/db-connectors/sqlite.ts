@@ -2,7 +2,9 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import initSqlJs from "sql.js";
-import type { ConnectionInfo, ConnectorClient, TableSchema, DbConnector } from "./types.js";
+import type { ConnectionInfo, ConnectorClient, ForeignKeySchema, TableSchema, DbConnector } from "./types.js";
+import { readSqliteIndex } from "./index-definition.js";
+import { logger } from "../logger.js";
 
 type CachedDatabase = { db: any; signature: string; refs: number };
 // ponytail: one in-process SQLite handle per file; mtime/size changes trigger a reload.
@@ -25,6 +27,70 @@ function getSql() {
 function fileSignature(path: string) {
   const stat = fs.statSync(path);
   return `${stat.mtimeMs}:${stat.size}`;
+}
+
+/** Overwrites the file in place. It is not emptied first, so a full disk still has room to put `original` back. */
+function overwriteFile(path: string, content: Uint8Array, original: Uint8Array) {
+  const write = (bytes: Uint8Array) => {
+    fs.writeFileSync(path, bytes, { flag: "r+" });
+    fs.truncateSync(path, bytes.length);
+  };
+  try {
+    write(content);
+  } catch (err) {
+    try { write(original); } catch (restoreErr) { logger.error({ err: restoreErr }, "Could not put the SQLite file back after a failed write"); }
+    throw err;
+  }
+}
+
+/**
+ * Changes a database file completely or not at all (BUG-196). `change` works on its own copy, so when it fails, nothing
+ * of it is left in the copy that the other requests share.
+ */
+export async function changeSqliteFile(path: string, change: (db: any) => void) {
+  const SQL = await getSql();
+  // Nothing may wait from here to the write, or two changes at the same time would overwrite each other.
+  const original = fs.readFileSync(path);
+  const db = new SQL.Database(new Uint8Array(original)); // sql.js writes into the bytes it is given
+  try {
+    change(db);
+    overwriteFile(path, db.export(), original);
+  } finally {
+    db.close();
+  }
+  // The shared copy is old now, even when the size and time of the file are the same. Its last reader closes it.
+  const shared = databases.get(path);
+  databases.delete(path);
+  if (shared?.refs === 0) shared.db.close();
+}
+
+/** A table and its rows from `PRAGMA table_info`: cid, name, type, notnull, dflt_value, pk. */
+type TableInfo = { name: string; columns: any[][] };
+
+/** SQLite takes names that differ only in the case of the letters A to Z as the same name. */
+const nameKey = (name: string) => name.replace(/[A-Z]+/g, letters => letters.toLowerCase());
+
+/**
+ * The foreign keys from `PRAGMA foreign_key_list`, which repeats the names as the key wrote them and gives no parent
+ * column when the key names none. SQLite then takes the primary key of the parent, in the order of that key.
+ */
+function readForeignKeys(tableName: string, rows: any[][], tables: Map<string, TableInfo>): ForeignKeySchema[] {
+  return rows.map(([id, position, refTable, column, refColumn, on_update, on_delete]) => {
+    const parent = tables.get(nameKey(refTable));
+    const primaryKey = (parent?.columns || []).filter(item => item[5] > 0).sort((a, b) => a[5] - b[5]);
+    const isWholeKey = primaryKey.length === rows.filter(row => row[0] === id).length;
+    const target = refColumn === null
+      ? isWholeKey && primaryKey[position]
+      : parent?.columns.find(item => nameKey(item[1]) === nameKey(refColumn));
+    return {
+      column,
+      ref_table: parent?.name ?? refTable,
+      ref_column: target ? target[1] : refColumn ?? "",
+      constraint_name: `fk_${tableName}_${column}`,
+      on_update,
+      on_delete,
+    };
+  });
 }
 
 export const sqliteConnector: DbConnector = {
@@ -74,40 +140,38 @@ export const sqliteConnector: DbConnector = {
     const tables = db.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name");
     if (!tables.length) return [];
 
+    // A foreign key needs the columns of its parent, so the columns of every table come first.
+    const tableInfo = new Map<string, TableInfo>(tables[0].values.map(([name]: any[]) =>
+      [nameKey(name), { name, columns: db.exec(`PRAGMA table_info("${name}")`)[0]?.values || [] }]));
+
     const rows: TableSchema[] = [];
-    for (const t of tables[0].values) {
-      const tableName = t[0] as string;
-      const colInfo = db.exec(`PRAGMA table_info("${tableName}")`);
-      const columns = colInfo[0]?.values.map((col: any[]) => ({
+    for (const { name: tableName, columns: colInfo } of tableInfo.values()) {
+      const columns = colInfo.map(col => ({
         name: col[1],
         type: col[2],
         column_default: col[4],
-        is_pk: col[5] === 1,
+        is_pk: col[5] > 0, // the position in the primary key, from 1
         is_nullable: col[3] === 0,
         sort_order: col[0] + 1,
-      })) || [];
+      }));
 
       // Fetch foreign keys
       const fkInfo = db.exec(`PRAGMA foreign_key_list("${tableName}")`);
-      const foreign_keys = fkInfo[0]?.values.map((fk: any[]) => ({
-        column: fk[3],      // "from" — source column
-        ref_table: fk[2],    // "table" — target table
-        ref_column: fk[4],   // "to" — target column
-        constraint_name: `fk_${tableName}_${fk[3]}`,
-        on_update: fk[5],
-        on_delete: fk[6],
-      })) || [];
+      const foreign_keys = readForeignKeys(tableName, fkInfo[0]?.values || [], tableInfo);
 
       const indexInfo = db.exec(`PRAGMA index_list("${tableName}")`);
       const indexes = indexInfo[0]?.values.map((idx: any[]) => {
-        const cols = db.exec(`PRAGMA index_info("${idx[1]}")`);
-        return {
+        // The last field tells the parts of the index from the columns that SQLite adds to find the row.
+        const parts = db.exec(`PRAGMA index_xinfo("${idx[1]}")`)[0]?.values.filter((part: any[]) => part[5] === 1) || [];
+        return readSqliteIndex({
           name: idx[1],
           algorithm: 'BTREE',
           is_unique: idx[2] === 1,
           is_primary: idx[3] === 'pk',
-          column_name: cols[0]?.values.map((col: any[]) => col[2]).join(',') || '',
-        };
+          is_partial: idx[4] === 1,
+          parts: parts.map((part: any[]) => ({ column: part[2], is_descending: part[3] === 1, collation: part[4] })),
+          sql: db.exec("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", [idx[1]])[0]?.values[0][0] ?? null,
+        });
       }) || [];
 
       rows.push({ table_name: tableName, columns, foreign_keys, indexes });

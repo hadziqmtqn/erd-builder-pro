@@ -18,11 +18,17 @@ export interface ConnectionInfo {
 
 export interface ForeignKeySchema {
   column: string;
+  /** The `table_name` of the parent, or `database.table` when `ref_schema` is there. */
   ref_table: string;
+  /** Empty when the database itself cannot tell which column a SQLite key points to. */
   ref_column: string;
+  /** MySQL: the database of the parent, only when that is not the open one. The schema then has no such table. */
+  ref_schema?: string;
   constraint_name?: string;
   on_delete?: string;
   on_update?: string;
+  /** PostgreSQL: `DEFERRABLE` or `DEFERRABLE INITIALLY DEFERRED`. Only there when the foreign key is deferrable. */
+  deferrable?: string;
 }
 
 export interface ColumnSchema {
@@ -47,6 +53,23 @@ export interface ColumnSchema {
   is_fk?: boolean;
   ref_table?: string;
   ref_column?: string;
+}
+
+export interface IndexSchema {
+  name: string;
+  algorithm?: string | null;
+  is_unique: boolean;
+  is_primary?: boolean;
+  /** The columns, separated by commas. With `definition`, everything the index is made of, such as `(email) WHERE (active)`. */
+  column_name: string;
+  /**
+   * The statement that makes the index again. Only there when an index on its columns would be another one: it has an
+   * expression, WHERE, INCLUDE, DESC, a prefix length and so on. Such an index can be renamed or deleted, never rewritten.
+   * SQLite has no statement for the index of a UNIQUE or PRIMARY KEY rule, so there it is the rule.
+   */
+  definition?: string;
+  /** MySQL, next to `definition`: the column of each part, null for an expression. */
+  columns?: (string | null)[];
 }
 
 export function erdColumnType(column: ColumnSchema): string {
@@ -74,13 +97,7 @@ export interface TableSchema {
   comment?: string | null;
   columns: ColumnSchema[];
   foreign_keys?: ForeignKeySchema[];
-  indexes?: {
-    name: string;
-    algorithm?: string | null;
-    is_unique: boolean;
-    column_name: string;
-    is_primary?: boolean;
-  }[];
+  indexes?: IndexSchema[];
   checks?: { name?: string | null; expression: string }[];
 }
 

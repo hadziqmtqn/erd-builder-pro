@@ -31,6 +31,7 @@ import { shouldOfferInstall, usePWAInstall } from '../hooks/usePWAInstall';
 import { useRealtimeSync } from '../hooks/useRealtimeSync';
 import { openFileEventsPath, useFileChanges } from '../hooks/useFileChanges';
 import { documentVersionKey, getCachedDiagramVersion } from '../lib/diagramVersioning';
+import { ShownDocuments } from '../lib/shown-documents';
 import { useERDSession } from '../hooks/useERDSession';
 import { usePublicErdCanvas } from '../hooks/usePublicErdCanvas';
 import { useSQLGenerator } from '../hooks/useSQLGenerator';
@@ -44,6 +45,7 @@ import { useSidebarHandlers } from '../hooks/useSidebarHandlers';
 import { useTrashHandlers } from '../hooks/useTrashHandlers';
 import { useWorkspaceCallbacks } from '../hooks/useWorkspaceCallbacks';
 import { useAutoSave } from '../hooks/useAutoSave';
+import { useWaitingTableEdit } from '../hooks/useWaitingTableEdit';
 import { useDiagramNavigation } from '../hooks/useDiagramNavigation';
 import { useNoteNavigation } from '../hooks/useNoteNavigation';
 import { useFlowchartNavigation } from '../hooks/useFlowchartNavigation';
@@ -58,6 +60,7 @@ import { useActiveItemGuard } from '../hooks/useActiveItemGuard';
 
 // Lib & Types
 import { getSharePathInfo } from '../lib/urlUtils';
+import { takeBackDuplicateTableName, tellDuplicateTableName } from '../lib/table-names';
 import { toast } from 'sonner';
 import { Entity, DraftType, AppView } from '../types';
 
@@ -195,7 +198,6 @@ export function WorkspaceProvider({
   );
   const lastLoadedDiagramIdRef = useRef<any>(null);
   const lastLoadedNoteIdRef = useRef<any>(null);
-  const lastLoadedDrawingIdRef = useRef<string | null>(null);
   const lastLoadedFlowchartIdRef = useRef<any>(null);
   const lastProcessedDrawingUrlRef = useRef('');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -206,7 +208,6 @@ export function WorkspaceProvider({
 
   // Stable state refs
   const notesRef = useRef<any[]>([]);
-  const drawingsRef = useRef<any[]>([]);
   const flowchartsRef = useRef<any[]>([]);
   const nodesRef = useRef<any[]>([]);
   const edgesRef = useRef<any[]>([]);
@@ -234,15 +235,18 @@ export function WorkspaceProvider({
   const { handleExportSQL } = useSQLGenerator();
   const { handleExportImage } = useImageExporter();
 
+  // What this workspace itself shows: the page, each split-view pane and each tab can hold another version of a file.
+  const [shownDocuments] = useState(() => new ShownDocuments());
+
   // Use props instead of local hook
   const isPublicView = _isPublicView;
   const publicData = _publicData;
 
   const {
     diagrams, setDiagrams, activeDiagramId, setActiveDiagramId,
-    fetchDiagrams, createDiagram, updateDiagram, deleteDiagram, restoreDiagram, deleteDiagramPermanent, moveDiagramToProject, saveDiagram: saveDiagramRaw,
+    fetchDiagrams, createDiagram, updateDiagram, deleteDiagram, restoreDiagram, deleteDiagramPermanent, moveDiagramToProject, saveDiagram: saveDiagramRaw, isCanvasSaved,
     diagramsTotal, isLoading: isDiagramsLoading,
-  } = useDiagrams(isAuthenticated, view, isGuest);
+  } = useDiagrams(isAuthenticated, view, isGuest, shownDocuments);
 
   // A Team file opens read-only unless the user created it or holds Editor or Manager access to its Project; it is
   // then never written to the local draft or the server (DATA-004, COL-004). The Project list arrives further down, so read it by ref.
@@ -257,9 +261,13 @@ export function WorkspaceProvider({
   const getFileAccessRole = useCallback((file: any) => fileAccessRole(file, currentUserId, isGuest, projectRoleOf(file)), [currentUserId, isGuest, projectRoleOf]);
   const diagramListRef = useRef(diagrams);
   diagramListRef.current = diagrams;
+  /** The canvas that is rendered now. A handler of an earlier render can still run while the next file opens. */
+  const openCanvasRef = useRef({ id: activeDiagramId, nodes: [] as Node<Entity>[], edges: [] as Edge[], isLoading: false });
   const saveDiagram = useCallback<typeof saveDiagramRaw>(async (...args) => {
     const diagram = diagramListRef.current.find((item: any) => String(item.id) === String(activeDiagramId) || String(item.uid) === String(activeDiagramId));
     if (isReadOnlyFile(diagram)) return;
+    // The canvas is empty until its file has loaded. Saving that would delete every table of the file (BUG-183).
+    if (openCanvasRef.current.isLoading && args[0].length === 0) return;
     return saveDiagramRaw(...args);
   }, [activeDiagramId, isReadOnlyFile, saveDiagramRaw]);
 
@@ -288,7 +296,8 @@ export function WorkspaceProvider({
     undo, redo, canUndo, canRedo, takeSnapshot, isItemLoading: isERDItemLoading, saveCounter,
     onNodeDragStop, onMoveEnd,
     extractColumnIdFromHandle, getRelationKey, dedupeEdgesByRelation,
-  } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions, view === 'erd');
+  } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions, view === 'erd', shownDocuments);
+  openCanvasRef.current = { id: activeDiagramId, nodes, edges, isLoading: isERDItemLoading };
 
   usePublicErdCanvas(isPublicView && view === 'erd' ? publicData : null, setNodes, setEdges, viewportRef);
 
@@ -321,7 +330,7 @@ export function WorkspaceProvider({
     fetchNotes, createNote, updateNote, deleteNote, moveNoteToProject, saveNote: saveNoteRaw,
     restoreNote, deleteNotePermanent,
     notesTotal, isLoading: isNotesLoading, isItemLoading: isNoteItemLoading, selectNote, duplicateNote,
-  } = useNotes(isGuest);
+  } = useNotes(isGuest, shownDocuments);
 
   const {
     projects, setProjects, activeProjectId, setActiveProjectId, fetchProjects,
@@ -332,19 +341,19 @@ export function WorkspaceProvider({
   projectListRef.current = projects;
 
   const {
-    drawings, setDrawings, activeDrawingUid: activeDrawingId, setActiveDrawingUid: setActiveDrawingId,
+    drawings, drawingsRef, setDrawings, isDrawingSaved, activeDrawingUid: activeDrawingId, setActiveDrawingUid: setActiveDrawingId,
     fetchDrawings, createDrawing, updateDrawing, deleteDrawing, moveDrawingToProject, saveDrawing: saveDrawingRaw,
     restoreDrawing, deleteDrawingPermanent,
     drawingsTotal,
     isLoading: isDrawingsLoading, isItemLoading: isDrawingItemLoading, selectDrawing, duplicateDrawing,
-  } = useDrawings(isGuest);
+  } = useDrawings(isGuest, shownDocuments);
 
   const {
     flowcharts, setFlowcharts, activeFlowchartId, setActiveFlowchartId,
     fetchFlowcharts, createFlowchart, updateFlowchart, deleteFlowchart, moveFlowchartToProject, saveFlowchart: saveFlowchartRaw,
     restoreFlowchart, deleteFlowchartPermanent, flowchartsTotal,
     isLoading: isFlowchartsLoading, isItemLoading: isFlowchartItemLoading, selectFlowchart,
-  } = useFlowcharts(isGuest);
+  } = useFlowcharts(isGuest, shownDocuments);
 
   const saveNote = useCallback<typeof saveNoteRaw>(async (note, options) => (
     isReadOnlyFile(note) ? true : saveNoteRaw(note, options)
@@ -370,7 +379,7 @@ export function WorkspaceProvider({
     } else if (view === 'notes' && dataType === DraftType.NOTES && String(id) === String(activeNoteUid)) {
       await selectNote(String(id), { silent: true });
     } else if (view === 'drawings' && dataType === DraftType.DRAWINGS && String(id) === String(activeDrawingId)) {
-      await selectDrawing(String(id), { silent: true });
+      await selectDrawing(String(id), { silent: true, keepUnsaved: true });
     } else if (view === 'flowchart' && dataType === DraftType.FLOWCHART && String(id) === String(activeFlowchartId)) {
       await selectFlowchart(String(id), { silent: true });
     }
@@ -379,11 +388,10 @@ export function WorkspaceProvider({
   // Sync refs with latest state
   useEffect(() => {
     notesRef.current = notes;
-    drawingsRef.current = drawings;
     flowchartsRef.current = flowcharts;
     nodesRef.current = nodes;
     edgesRef.current = edges;
-  }, [notes, drawings, flowcharts, nodes, edges]);
+  }, [notes, flowcharts, nodes, edges]);
 
   // ── Computed values ──
   const {
@@ -408,9 +416,8 @@ export function WorkspaceProvider({
 
   // Last loaded refs
   useEffect(() => {
-    if (activeDrawingId && !isDrawingItemLoading) lastLoadedDrawingIdRef.current = activeDrawingId;
     if (activeFlowchartId && !isFlowchartItemLoading) lastLoadedFlowchartIdRef.current = activeFlowchartId;
-  }, [activeDrawingId, isDrawingItemLoading, activeFlowchartId, isFlowchartItemLoading]);
+  }, [activeFlowchartId, isFlowchartItemLoading]);
 
   // Active item guard
   useActiveItemGuard({
@@ -422,24 +429,29 @@ export function WorkspaceProvider({
   });
 
   // ── Handlers ──
-  const handleEntityUpdate = useCallback(async (updatedEntity: Entity, options?: { immediate?: boolean }) => {
-    const current = nodesRef.current.find(node => node.id === updatedEntity.id);
-    if (current && JSON.stringify(current.data) === JSON.stringify(updatedEntity)) return;
-    if (!updateEntity(updatedEntity)) return;
+  const handleEntityUpdate = useCallback(async (editedEntity: Entity, options?: { immediate?: boolean }) => {
+    // An edit sent while its file closes belongs to the canvas of this handler, and must not touch the next file.
+    const isFileOpen = openCanvasRef.current.id === activeDiagramId;
+    const canvas = isFileOpen ? openCanvasRef.current : { nodes, edges };
+    // The table editor checks a new name too, but not when its canvas is gone. The other edits are saved (BUG-176).
+    const updatedEntity = takeBackDuplicateTableName(editedEntity, canvas.nodes, tellDuplicateTableName);
+    const current = canvas.nodes.find(node => node.id === updatedEntity.id);
+    if (!current || JSON.stringify(current.data) === JSON.stringify(updatedEntity)) return;
+    if (isFileOpen && !updateEntity(updatedEntity)) return;
     if (options?.immediate) {
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current);
         setIsLocalSaving(false);
       }
-      const currentNodes = nodesRef.current.map(node =>
+      const currentNodes = canvas.nodes.map(node =>
         node.id === updatedEntity.id ? { ...node, data: updatedEntity } : node,
       );
-      await saveDiagram(currentNodes, edgesRef.current, viewportRef.current);
+      if (await saveDiagram(currentNodes, canvas.edges, viewportRef.current) === false) return false;
       lastSaveCallRef.current = Date.now();
       syncDrafts();
       broadcastNodeUpdate(updatedEntity.id, updatedEntity);
     }
-  }, [updateEntity, saveDiagram, viewportRef, syncDrafts, broadcastNodeUpdate]);
+  }, [activeDiagramId, nodes, edges, updateEntity, saveDiagram, viewportRef, syncDrafts, broadcastNodeUpdate]);
 
   const { handleNoteChange, notesSaveTimeout, noteCloudSyncTimeoutRef } = useNoteChangeHandler({
     activeNoteUid, isIncomingSyncRef, notesRef, lastLoadedNoteIdRef,
@@ -453,10 +465,10 @@ export function WorkspaceProvider({
     noteCloudSyncTimeoutRef.current = null;
   }, [notesSaveTimeout, noteCloudSyncTimeoutRef]);
 
-  const { handleDrawingChange, drawingsSaveTimeoutRef } = useDrawingChangeHandler({
-    activeDrawingId, isIncomingSyncRef, drawingsRef, lastLoadedDrawingIdRef,
+  const { handleDrawingChange, saveDrawingNow } = useDrawingChangeHandler({
+    activeDrawingId, drawingsRef, isDrawingSaved,
     lastSaveCallRef, setIsLocalSaving, saveDrawing, setDrawings,
-    broadcastMessage, triggerDebouncedSync, isRefreshing, isDrawingItemLoading,
+    broadcastMessage, triggerDebouncedSync, isRefreshing,
   });
 
   const { handleFlowchartChange, flowchartsSaveTimeoutRef } = useFlowchartChangeHandler({
@@ -465,20 +477,20 @@ export function WorkspaceProvider({
     broadcastMessage, triggerDebouncedSync, isRefreshing, isFlowchartItemLoading,
   });
 
-  const { saveTimeoutRef, flushPendingSaves } = useAutoSave({
-    saveCounter, isLocalSavingRef, isIncomingSyncRef, lastLoadedDiagramIdRef,
+  const { saveTimeoutRef, flushPendingSaves: flushAutoSave } = useAutoSave({
+    saveCounter, isLocalSavingRef, lastLoadedDiagramIdRef,
     lastSaveCallRef, isAuthenticated, isGuest,
     view, isPublicView, activeDiagramId, nodes, edges, viewportRef,
-    saveDiagram, setIsLocalSaving, triggerDebouncedSync, broadcastMessage,
+    saveDiagram, isCanvasSaved, setIsLocalSaving, triggerDebouncedSync, broadcastMessage,
     isRefreshing, isERDItemLoading,
     activeNoteUid, notes, saveNote,
-    activeDrawingId, drawings, saveDrawing,
+    activeDrawingId, drawings, saveDrawing: saveDrawingNow,
     activeFlowchartId, flowcharts, saveFlowchart,
     notesSaveTimeoutRef: notesSaveTimeout,
-    drawingsSaveTimeoutRef,
     flowchartsSaveTimeoutRef,
     syncDrafts,
   });
+  const { waitingTableEditRef, updateTable, flushPendingSaves } = useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts });
 
   // ── Navigation hooks ──
   const { handleDiagramSelect } = useDiagramNavigation({
@@ -513,14 +525,19 @@ export function WorkspaceProvider({
     lastProcessedDrawingUrlRef.current = targetPath;
     if (pathnameRef.current !== targetPath) navigate(targetPath, { replace: true });
     await selectDrawing(uid);
-    lastLoadedDrawingIdRef.current = uid;
   }
 
-  const refreshActiveDocument = useCallback(async () => {
+  const openFilesRef = useRef<Record<string, unknown>>({});
+  openFilesRef.current = { erd: activeDiagramId, notes: activeNoteUid, drawings: activeDrawingId, flowchart: activeFlowchartId };
+
+  /** Loads the open file's latest version in place. The answer is dropped when another file was opened, or `unwanted` says so. */
+  const refreshActiveDocument = useCallback(async (unwanted?: () => boolean) => {
+    const file = openFilesRef.current[view];
+    const isStale = () => openFilesRef.current[view] !== file || !!unwanted?.();
     setIsRefreshing(true);
     try {
       if (view === 'erd' && activeDiagramId) {
-        const restored = await selectDiagram(activeDiagramId, setActiveDiagramId, { silent: true, force: true });
+        const restored = await selectDiagram(activeDiagramId, setActiveDiagramId, { silent: true, force: true, isStale });
         if (restored) {
           setDiagrams(prev => prev.map(diagram =>
             String(diagram.id) === String(restored.id) || String(diagram.uid) === String(restored.uid)
@@ -529,11 +546,11 @@ export function WorkspaceProvider({
           ));
         }
       } else if (view === 'notes' && activeNoteUid) {
-        await selectNote(activeNoteUid, { silent: true, contentVersionAtStart: getContentVersion() });
+        await selectNote(activeNoteUid, { silent: true, contentVersionAtStart: getContentVersion(), isStale });
       } else if (view === 'drawings' && activeDrawingId) {
-        await selectDrawing(activeDrawingId, { silent: true });
+        await selectDrawing(activeDrawingId, { silent: true, isStale });
       } else if (view === 'flowchart' && activeFlowchartId) {
-        await selectFlowchart(String(activeFlowchartId), { silent: true });
+        await selectFlowchart(String(activeFlowchartId), { silent: true, isStale });
       }
     } catch (error) {
       console.error('Failed to refresh restored document:', error);
@@ -685,7 +702,7 @@ export function WorkspaceProvider({
         const n = notes.find(n => String(n.uid) === String(activeNoteUid));
         if (n) saveNote(n);
       } else if (view === 'drawings' && activeDrawingId) {
-        const d = drawings.find(d => String(d.uid ?? d.id) === String(activeDrawingId));
+        const d = drawingsRef.current.find(d => String(d.uid ?? d.id) === String(activeDrawingId));
         if (d) saveDrawing(d);
       } else if (view === 'flowchart' && activeFlowchartId) {
         const f = flowcharts.find(f => String(f.uid ?? f.id) === String(activeFlowchartId));
@@ -850,8 +867,8 @@ export function WorkspaceProvider({
   useFocusSync({
     isOnline, isAuthenticated, isPublicView, isRefreshing, isSyncing, isLocalSaving, view,
     activeDiagramId, activeNoteUid, activeDrawingId, activeFlowchartId,
-    selectDiagram, selectNote, selectDrawing, selectFlowchart, setActiveDiagramId,
-    diagrams, notes, drawings, flowcharts, setIsRefreshing, getContentVersion, lastSaveCallRef,
+    selectNote, selectDrawing, selectFlowchart, notes, drawings, flowcharts,
+    setIsRefreshing, getContentVersion, lastSaveCallRef, refreshActiveDocument, shownDocuments,
   });
 
   // Table view pagination
@@ -1102,7 +1119,7 @@ export function WorkspaceProvider({
   // These close over canvas state or are recreated on every render; fixed identities keep the context value
   // stable while dragging.
   const stableHandlers = useStableHandlers({
-    handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, handleEntityUpdate, handleSidebarDiagramCreate,
+    handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, handleEntityUpdate: updateTable, handleSidebarDiagramCreate,
     handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate, handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
     handleHeaderExportSQL, executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
     addEntity, duplicateEntity, deleteEntity, deleteEdge, handleEdgeUpdate, handleEdgeFlip,
@@ -1163,7 +1180,7 @@ export function WorkspaceProvider({
     featureLabel, initialShareSettings, currentActiveId,
 
     handleNoteSelect, handleFlowchartSelect,
-    refreshTeamScope, flushPendingSaves: flushCurrentPendingSaves, teamScopeVersion,
+    refreshTeamScope, flushPendingSaves: flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion,
     handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange,
 
     isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
@@ -1248,7 +1265,7 @@ export function WorkspaceProvider({
     featureLabel, initialShareSettings, currentActiveId,
     // Navigation/Content/Entity handlers — stable enough via hooks
     handleNoteSelect, handleFlowchartSelect,
-    refreshTeamScope, flushCurrentPendingSaves, teamScopeVersion, isTeamScopeRefreshing,
+    refreshTeamScope, flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion, isTeamScopeRefreshing,
     handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange,
     // Modal states — all booleans/strings
     isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
