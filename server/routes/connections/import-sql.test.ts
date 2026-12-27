@@ -10,7 +10,7 @@ vi.mock("./middleware.js", () => ({ buildCatalogConnectionInfo: () => ({ type: t
 vi.mock("../../lib/db-connectors/registry.js", async importActual => {
   const actual = await importActual<typeof import("../../lib/db-connectors/registry.js")>();
   const send = async (sql: unknown) => { target.sent.push(sql); return [[{ sql_mode: target.sqlMode }]]; };
-  const recorder = { connect: async () => ({ client: { query: send, execute: send }, release: () => {} }), fetchSchema: async () => [] };
+  const recorder = { connect: async () => ({ client: { query: send, execute: send, destroy: () => { target.sent.push("destroy"); } }, release: () => {} }), fetchSchema: async () => [] };
   return { ...actual, getConnector: (type: string) => type === "sqlite" ? actual.getConnector(type) : recorder };
 });
 
@@ -104,7 +104,7 @@ describe("statements that Import SQL does not support", () => {
   });
 
   it("checks the whole text when the file changes how MySQL reads it", () => {
-    for (const setting of ["SET NAMES gbk", "SET sql_mode='NO_BACKSLASH_ESCAPES'"]) {
+    for (const setting of ["SET sql_mode='NO_BACKSLASH_ESCAPES'", "/*!40101 SET sql_mode=DEFAULT */"]) {
       expect(() => validateImportSql("mysql", `${setting}; INSERT INTO notes VALUES ('load_file');`)).toThrow("Unsupported SQL statement");
     }
   });
@@ -282,5 +282,6 @@ describe("importing the file", () => {
     expect(await send(String.raw`INSERT INTO notes VALUES ('C:\'); INSERT INTO notes VALUES ('Serial; C:\');`)).toEqual({ success: true, statements: 2 });
     expect(target.sent).toContain(String.raw`INSERT INTO notes VALUES ('Serial; C:\')`);
     expect(target.sent).toContain("SET character_set_client = utf8mb4");
+    expect(target.sent.at(-1)).toBe("destroy");
   });
 });

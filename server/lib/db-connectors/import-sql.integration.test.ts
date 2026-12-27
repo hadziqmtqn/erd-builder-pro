@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionInfo } from "./types.js";
 
 const target = vi.hoisted(() => ({ info: {} as ConnectionInfo }));
@@ -39,6 +39,11 @@ suite("Import SQL into PostgreSQL", () => {
     const sql = `-- Serial numbers\nCREATE TABLE "integration_import" ("id" int, "grant" text);\n${inserts.join("\n")}`;
     expect(await send(sql)).toEqual({ success: true, statements: values.length + 1 });
     expect(await query('SELECT "grant" FROM integration_import ORDER BY id')).toEqual(values);
+  });
+
+  it("accepts START TRANSACTION", async () => {
+    expect(await send("START TRANSACTION; CREATE TABLE integration_import (id int); INSERT INTO integration_import VALUES (1); COMMIT;")).toEqual({ success: true, statements: 2 });
+    expect(await query("SELECT id FROM integration_import")).toEqual([1]);
   });
 
   it.each([
@@ -82,5 +87,87 @@ suite("Import SQL into MySQL", () => {
     expect(await send(sql)).toEqual({ error: expect.stringMatching(/Only table import SQL is supported|Unsupported SQL statement/) });
     expect(await query("SELECT count(*) FROM integration_import")).toEqual([0]);
     expect(await query("SELECT admin FROM integration_other")).toEqual([0]);
+  });
+
+  describe("BUG-198 the settings of the file", () => {
+    const table = "`integration_import` (`id` int NOT NULL AUTO_INCREMENT, `seen` timestamp NULL, `name` varchar(50), PRIMARY KEY (`id`)) ENGINE=InnoDB";
+    const mode = "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION";
+    const settings = "SELECT @@sql_mode, @@time_zone, @@foreign_key_checks, @@unique_checks, @@autocommit, @@sql_notes, @@character_set_client, @@collation_connection, @OLD_SQL_MODE";
+    const rows = "SELECT id, UNIX_TIMESTAMP(seen), name FROM integration_import ORDER BY id";
+    // 20:00 in +05:45. mysqldump writes +00:00, but a test server can be in that time zone itself.
+    const moment = Date.UTC(2026, 11, 27, 14, 15) / 1000;
+    const mysqldump = `/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
+/*!50503 SET NAMES utf8mb4 */;
+/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
+/*!40103 SET TIME_ZONE='+05:45' */;
+/*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
+/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;
+/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
+/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
+DROP TABLE IF EXISTS \`integration_import\`;
+CREATE TABLE ${table};
+LOCK TABLES \`integration_import\` WRITE;
+/*!40000 ALTER TABLE \`integration_import\` DISABLE KEYS */;
+INSERT INTO \`integration_import\` VALUES (0,'2026-12-27 20:00:00','it\\'s'),(5,NULL,'é');
+/*!40000 ALTER TABLE \`integration_import\` ENABLE KEYS */;
+UNLOCK TABLES;
+/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
+/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
+/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;
+/*!40014 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS */;
+/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
+/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
+`;
+    const phpMyAdmin = `SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
+SET AUTOCOMMIT = 0;
+START TRANSACTION;
+SET time_zone = "+05:45";
+/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
+/*!40101 SET NAMES utf8mb4 */;
+CREATE TABLE ${table};
+INSERT INTO \`integration_import\` (\`id\`, \`seen\`, \`name\`) VALUES
+(0, '2026-12-27 20:00:00', 'it\\'s'),
+(5, NULL, 'é');
+COMMIT;
+/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
+`;
+    const workbench = `SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0;
+SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0;
+SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='${mode}';
+CREATE TABLE IF NOT EXISTS ${table};
+START TRANSACTION;
+INSERT INTO \`integration_import\` (\`name\`) VALUES ('it\\'s');
+COMMIT;
+SET SQL_MODE=@OLD_SQL_MODE;
+SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
+SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS;
+`;
+    let before: unknown[];
+    beforeAll(async () => { before = await query(settings); });
+
+    it.each([
+      ["mysqldump", mysqldump, [0, moment, "it's", 5, null, "é"]],
+      ["phpMyAdmin", phpMyAdmin, [0, moment, "it's", 5, null, "é"]],
+      ["MySQL Workbench", workbench, [1, null, "it's"]],
+    ])("gives the rows that MySQL gives for a file of %s, and ends with the import", async (_tool, sql, expected) => {
+      expect(await send(sql)).toEqual({ success: true, statements: expect.any(Number) });
+      expect(await query(rows)).toEqual(expected);
+      expect(await query(settings)).toEqual(before);
+    });
+
+    it.each([
+      ["fails", "INSERT INTO missing VALUES (1);"],
+      ["is refused", "SET wait_timeout=1;"],
+    ])("ends with an import that %s", async (_how, last) => {
+      const own = "SET NAMES latin1; SET sql_mode='ANSI_QUOTES,ALLOW_INVALID_DATES', time_zone='-05:00', foreign_key_checks=0; SET unique_checks=0, autocommit=0; SET @OLD_SQL_MODE='';";
+      expect(await send(`${own} CREATE TABLE integration_import (id int); ${last}`)).toEqual({ error: expect.any(String) });
+      expect(await query("SHOW TABLES LIKE 'integration_import'")).toEqual([]);
+      expect(await query(settings)).toEqual(before);
+    });
+
+    it("keeps the letters of a file that names another character set", async () => {
+      expect(await send("/*!40101 SET NAMES latin1 */; SET NAMES latin1; CREATE TABLE integration_import (name varchar(50)) CHARSET=utf8mb4; INSERT INTO integration_import VALUES ('é Привет');")).toEqual({ success: true, statements: 2 });
+      expect(await query("SELECT name FROM integration_import")).toEqual(["é Привет"]);
+    });
   });
 });

@@ -94,12 +94,14 @@ suite("BUG-193 exact values on MySQL", () => {
     const table = "(id INT PRIMARY KEY AUTO_INCREMENT, v INT, twice INT GENERATED ALWAYS AS (v * 2) STORED)";
     await admin.query(`DROP TABLE IF EXISTS values_source, values_copy; CREATE TABLE values_source ${table}; CREATE TABLE values_copy ${table};
       INSERT INTO values_source (id, v) VALUES (5, 4); UPDATE values_source SET id = 0`);
+    const settings = async () => {
+      const { client, release } = await getConnector("mysql").connect(mysqlInfo);
+      try { return (await client.query("SELECT @@session.time_zone AS zone, @@session.sql_mode AS mode"))[0]; } finally { release(); }
+    };
+    const before = await settings();
     await exportAndImport(mysqlInfo);
     expect((await admin.query("SELECT * FROM values_copy"))[0]).toEqual([{ id: 0, v: 4, twice: 8 }]);
-    const { client, release } = await getConnector("mysql").connect(mysqlInfo);
-    const [[settings]] = await client.query("SELECT @@session.time_zone = @@global.time_zone AS zone, @@session.sql_mode = @@global.sql_mode AS mode");
-    release();
-    expect(settings).toEqual({ zone: 1, mode: 1 });
+    expect(await settings()).toEqual(before);
   });
 
   it("finds a row by a date and by bytes, and saves what the user sees", async () => {

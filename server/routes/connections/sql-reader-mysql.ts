@@ -37,25 +37,3 @@ function blockComment(sql: string, at: number): SqlToken {
   const uncertain = sql[at + 2] === '+' && /['"`]/.test(sql.slice(at, close));
   return { kind: 'comment', end: close + 2, uncertain };
 }
-
-const SETTING = /^(?:@@(?:session\.|global\.)?)?(?:foreign_key_checks|unique_checks|sql_log_bin|sql_notes|autocommit|time_zone|gtid_purged|character_set_(?:results|connection)|collation_[a-z_]+)\s*:?=/i;
-const USER_VARIABLE = /^@[\w$.]+\s*:?=/;
-// Every other client character set could read a quote or backslash as half of a character.
-const CHARACTER_SET = /^(?:names\s*|(?:@@(?:session\.)?)?character_set_client\s*:?=\s*)(['"]?)(?:utf8|utf8mb3|utf8mb4|latin1|ascii|binary)\1(?:\s+collate\s+(['"]?)\w+\2)?$/i;
-const SQL_MODE = /^(?:@@(?:session\.)?)?sql_mode\s*:?=\s*(['"])([a-z_, ]*)\1$/i;
-// The modes that change quotes or escapes, and the old names for groups of modes with ANSI_QUOTES.
-const READING_MODES = /NO_BACKSLASH_ESCAPES|\b(?:ANSI_QUOTES|ANSI|DB2|MAXDB|MSSQL|ORACLE|POSTGRESQL)\b/i;
-
-/** Whether a SET statement can change how MySQL reads the statements after it. `code` is its masked text. */
-export function settingChangesReading(text: string, code: string, sqlMode: string): boolean {
-  let from = 3;
-  // A comma inside a value is masked, so these are the commas between two settings.
-  return code.slice(3).split(',').some(part => {
-    const setting = text.slice(from, from + part.length).trim();
-    const settingCode = part.trim();
-    from += part.length + 1;
-    if (SETTING.test(settingCode) || USER_VARIABLE.test(settingCode) || CHARACTER_SET.test(setting)) return false;
-    const mode = SQL_MODE.exec(setting);
-    return !mode || READING_MODES.test(mode[2]) || READING_MODES.test(sqlMode);
-  });
-}

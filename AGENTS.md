@@ -279,6 +279,12 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - A MySQL `TIMESTAMP` depends on the time zone of the session: a SQL export reads it in UTC and its file sets the same time zone around the INSERT lines (`insertFrame`).
 - `npm run test:db-client:integration` writes every column type out and in again on MySQL and PostgreSQL.
 
+## DB Client Import SQL (BUG-198)
+
+- `readSql` (`server/routes/connections/sql-reader.ts`) splits a file by the rules of the database that runs it. Look for words in its `code`, where values, names and comments are hidden, and never split or search the raw text.
+- A MySQL file may change only the session settings that `mysql-settings.ts` lists. It runs `sql_mode`, `time_zone`, `foreign_key_checks` and user variables, because the rows depend on them. The others are accepted and left out: the text always reaches MySQL as UTF-8, and every statement is committed on its own. `/*!40101 SET … */` counts as a statement, and the reading follows the `sql_mode` that the file sets.
+- The session of a MySQL import is destroyed afterwards, also after an error, so its settings never reach the connection pool.
+
 ## Account Update — Mode-Aware
 
 | Mode | Behavior |
