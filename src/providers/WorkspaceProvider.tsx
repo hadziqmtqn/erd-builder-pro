@@ -241,7 +241,7 @@ export function WorkspaceProvider({
 
   const {
     diagrams, setDiagrams, activeDiagramId, setActiveDiagramId,
-    fetchDiagrams, createDiagram, updateDiagram, deleteDiagram, restoreDiagram, deleteDiagramPermanent, moveDiagramToProject, saveDiagram: saveDiagramRaw,
+    fetchDiagrams, createDiagram, updateDiagram, deleteDiagram, restoreDiagram, deleteDiagramPermanent, moveDiagramToProject, saveDiagram: saveDiagramRaw, isCanvasSaved,
     diagramsTotal, isLoading: isDiagramsLoading,
   } = useDiagrams(isAuthenticated, view, isGuest);
 
@@ -475,10 +475,10 @@ export function WorkspaceProvider({
   });
 
   const { saveTimeoutRef, flushPendingSaves: flushAutoSave } = useAutoSave({
-    saveCounter, isLocalSavingRef, isIncomingSyncRef, lastLoadedDiagramIdRef,
+    saveCounter, isLocalSavingRef, lastLoadedDiagramIdRef,
     lastSaveCallRef, isAuthenticated, isGuest,
     view, isPublicView, activeDiagramId, nodes, edges, viewportRef,
-    saveDiagram, setIsLocalSaving, triggerDebouncedSync, broadcastMessage,
+    saveDiagram, isCanvasSaved, setIsLocalSaving, triggerDebouncedSync, broadcastMessage,
     isRefreshing, isERDItemLoading,
     activeNoteUid, notes, saveNote,
     activeDrawingId, drawings, saveDrawing,

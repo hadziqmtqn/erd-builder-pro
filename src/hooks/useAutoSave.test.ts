@@ -11,7 +11,7 @@ function params(view: string): UseAutoSaveParams {
     notes: [{ uid: 'note' }], drawings: [{ id: 'drawing' }], flowcharts: [{ uid: 'flowchart' }],
     nodes: [], edges: [], viewportRef: { current: {} }, lastSaveCallRef: { current: 0 },
     notesSaveTimeoutRef: { current: null }, drawingsSaveTimeoutRef: { current: null }, flowchartsSaveTimeoutRef: { current: null },
-    saveDiagram: vi.fn().mockResolvedValue(undefined), saveNote: vi.fn().mockResolvedValue(true),
+    saveDiagram: vi.fn().mockResolvedValue(undefined), isCanvasSaved: () => false, saveNote: vi.fn().mockResolvedValue(true),
     saveDrawing: vi.fn().mockResolvedValue(true), saveFlowchart: vi.fn().mockResolvedValue(true),
     setIsLocalSaving: vi.fn(), syncDrafts: vi.fn().mockResolvedValue(undefined),
   } as unknown as UseAutoSaveParams;
