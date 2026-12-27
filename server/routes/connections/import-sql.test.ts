@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import initSqlJs from "sql.js";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const target = vi.hoisted(() => ({ type: "sqlite", path: "", sqlMode: "", sent: [] as unknown[] }));
 vi.mock("./catalogs.service.js", () => ({ findCatalogById: async () => ({ id: 1 }) }));
@@ -14,6 +14,7 @@ vi.mock("../../lib/db-connectors/registry.js", async importActual => {
   return { ...actual, getConnector: (type: string) => type === "sqlite" ? actual.getConnector(type) : recorder };
 });
 
+import { sqliteConnector } from "../../lib/db-connectors/sqlite.js";
 import { importStructureSql, validateImportSql } from "./structure.controller.js";
 
 const TYPES = ["mysql", "postgresql", "sqlite"] as const;
@@ -179,6 +180,86 @@ describe("importing the file", () => {
       expect(await send(sql)).toEqual({ error: expect.stringMatching(/Only table import SQL is supported|Unsupported SQL statement/) });
     }
     expect(await rows("SELECT admin FROM users")).toEqual([0]);
+  });
+
+  describe("BUG-196 an import into SQLite that fails", () => {
+    const SHOP = ["CREATE TABLE customers (id integer primary key, name text)", "INSERT INTO customers VALUES (1, 'Budi'), (2, 'Sari')"];
+    const REPLACE = "DROP TABLE customers;\nCREATE TABLE customers (id integer primary key, name text, email text);\n";
+    const NAMES = "SELECT name FROM customers ORDER BY id";
+    const TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name";
+    /** What the DB Client shows, which is read through the connector and not from the file. */
+    const shown = async (sql: string) => {
+      const { client, release } = await sqliteConnector.connect({ type: "sqlite", database: target.path });
+      try { return client.exec(sql)[0]?.values.flat() ?? []; } finally { release(); }
+    };
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it("leaves no table behind, so the corrected file can be imported", async () => {
+      await sqliteFile(...SHOP);
+      const half = "CREATE TABLE half (id int);\nINSERT INTO half VALUES (1);\n";
+      expect(await send(`${half}INSERT INTO missing VALUES (1);`)).toEqual({ error: expect.stringContaining("no such table") });
+      expect(await shown(TABLES)).toEqual(["customers"]);
+      expect(await send(half)).toEqual({ success: true, statements: 2 });
+      expect(await shown("SELECT id FROM half")).toEqual([1]);
+      expect(await rows("SELECT id FROM half")).toEqual([1]);
+    });
+
+    it("keeps the rows of a table that the file dropped, also after another import", async () => {
+      await sqliteFile(...SHOP);
+      expect(await send(`${REPLACE}INSERT INTO customers VALUES (1, 'Budi');`)).toEqual({ error: expect.stringContaining("3 columns") });
+      expect(await shown(NAMES)).toEqual(["Budi", "Sari"]);
+      expect(await send("CREATE TABLE other (id int);")).toEqual({ success: true, statements: 1 });
+      expect(await shown(NAMES)).toEqual(["Budi", "Sari"]);
+      expect(await rows(NAMES)).toEqual(["Budi", "Sari"]);
+    });
+
+    it.each([["cannot be opened", 0], ["is full halfway", 0.5]])("keeps the old content when the disk %s", async (_name, part) => {
+      await sqliteFile(...SHOP);
+      const before = fs.readFileSync(target.path);
+      const write = fs.writeFileSync;
+      vi.spyOn(fs, "writeFileSync").mockImplementationOnce((path, data: any, options) => {
+        if (part) write(path, data.subarray(0, data.length * part), options);
+        throw new Error("ENOSPC: no space left on device");
+      });
+      expect(await send(`${REPLACE}CREATE TABLE big (body text);\nINSERT INTO big VALUES ('${"x".repeat(50_000)}');`)).toEqual({ error: expect.stringContaining("ENOSPC") });
+      expect(fs.readFileSync(target.path).equals(before)).toBe(true);
+      expect(await shown(NAMES)).toEqual(["Budi", "Sari"]);
+      expect(await send("CREATE TABLE other (id int);")).toEqual({ success: true, statements: 1 });
+      expect(await rows(NAMES)).toEqual(["Budi", "Sari"]);
+    });
+
+    it("does not disturb a request that is reading the database", async () => {
+      await sqliteFile(...SHOP);
+      const reader = await sqliteConnector.connect({ type: "sqlite", database: target.path });
+      const read = () => reader.client.exec(NAMES)[0].values.flat();
+      await send(`${REPLACE}INSERT INTO customers VALUES (1, 'Budi');`);
+      expect(read()).toEqual(["Budi", "Sari"]);
+      await send("INSERT INTO customers VALUES (3, 'Tono');");
+      expect(read()).toEqual(["Budi", "Sari"]);
+      reader.release();
+      expect(await shown(NAMES)).toEqual(["Budi", "Sari", "Tono"]);
+    });
+  });
+
+  it("shows the imported rows when the size and time of the SQLite file stay the same", async () => {
+    await sqliteFile("CREATE TABLE notes (body text)");
+    const { atime, mtime } = fs.statSync(target.path);
+    fs.utimesSync(target.path, atime, mtime);
+    const connect = () => sqliteConnector.connect({ type: "sqlite", database: target.path });
+    (await connect()).release();
+    const { size } = fs.statSync(target.path);
+    await send("INSERT INTO notes VALUES ('a');");
+    fs.utimesSync(target.path, atime, mtime);
+    expect(fs.statSync(target.path).size).toBe(size);
+    const { client, release } = await connect();
+    expect(client.exec("SELECT body FROM notes")[0]?.values).toEqual([["a"]]);
+    release();
+  });
+
+  it("keeps the rows of both SQLite files that are imported at the same time", async () => {
+    await sqliteFile("CREATE TABLE notes (body text)");
+    await Promise.all([send("INSERT INTO notes VALUES ('a');"), send("INSERT INTO notes VALUES ('b');")]);
+    expect((await rows("SELECT body FROM notes")).sort()).toEqual(["a", "b"]);
   });
 
   it("sends PostgreSQL one statement at a time, in a way that cannot hold a second one", async () => {
