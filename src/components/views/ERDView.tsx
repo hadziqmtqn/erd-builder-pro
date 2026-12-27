@@ -185,7 +185,7 @@ const ERDViewComponent = ({
   const { registerContentHandler, setSelectionText, setActionContextData, setRightPanelMode } = useAIAction();
   const editorActive = useEditorActive();
   const { getViewport, getNodes, getEdges, setViewport, setCenter } = useReactFlow();
-  const { resolvedTheme, activeDiagram, syncDrafts, hasPendingSyncs, isLocalSaving,
+  const { resolvedTheme, activeDiagram, flushPendingSaves, syncDrafts, hasPendingSyncs, isLocalSaving,
     handleEdgeUpdate, handleEdgeFlip, deleteEdge } = useWorkspace();
   const bgColor = resolvedTheme === 'dark' ? '#222' : '#ccc';
   const isProductionDb = isDbClient;
@@ -197,7 +197,8 @@ const ERDViewComponent = ({
     editable: !isReadOnly && !isProductionDb && Boolean(saveDiagram),
     pending: isLocalSaving || hasPendingSyncs,
     push: async () => {
-      await saveDiagram?.(getNodes() as Node<Entity>[], getEdges(), getViewport());
+      // Not saveDiagram: the auto-save would then save the same edit again (BUG-181).
+      await flushPendingSaves();
       await syncDrafts();
     },
   });
@@ -285,10 +286,11 @@ const ERDViewComponent = ({
     const currentNodes = getNodes() as Node<Entity>[];
     if (currentNodes.length === 0) return;
 
-    void saveDiagram(currentNodes, getEdges(), getViewport())
+    // Not getEdges(): those are the styled copies that are drawn, and the auto-save would save the same drag again (BUG-181).
+    void saveDiagram(currentNodes, edgesRef.current, getViewport())
       .then(() => triggerDebouncedSync?.())
       .catch(error => console.error('Error saving ERD after node drag:', error));
-  }, [getEdges, getNodes, getViewport, saveDiagram, triggerDebouncedSync]);
+  }, [getNodes, getViewport, saveDiagram, triggerDebouncedSync]);
 
   const handleNodeDragStopLocal = useCallback(() => {
     onNodeDragStop?.();

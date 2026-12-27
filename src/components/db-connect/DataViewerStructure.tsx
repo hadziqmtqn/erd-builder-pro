@@ -104,7 +104,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
               {foreignKeys.length === 0 ? (
                 <TableRow><TableCell colSpan={5} className="h-20 text-center text-muted-foreground">No relations</TableCell></TableRow>
               ) : foreignKeys.map((fk: any) => (
-                <TableRow key={`${fk.constraint_name || fk.column}-${fk.ref_table}`}>
+                <TableRow key={`${fk.constraint_name}-${fk.column}-${fk.ref_table}`}>
                   <ValueCell value={fk.constraint_name} />
                   <ValueCell value={fk.column} />
                   <ValueCell value={`${fk.ref_table}(${fk.ref_column})`} />

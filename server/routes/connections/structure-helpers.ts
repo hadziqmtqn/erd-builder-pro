@@ -1,6 +1,6 @@
-import { replaceMysqlForeignKey } from "./mysql-foreign-key.js";
 import { assertIdentifier, quoteIdentifier, tableSqlFor } from "./record-helpers.js";
 import { sqlTextWriter, type SqlTextWriter } from "./sql-literals.js";
+import { foreignKeyStatements, type StructureForeignKeyPatch } from "./structure-foreign-key.js";
 import { createIndexSql, type StructureIndexPatch } from "./structure-index.js";
 import { splitIndexColumns, uniqueIndexesDroppedWithColumn } from "../../../shared/db-client-indexes.js";
 import {
@@ -20,15 +20,6 @@ type StructureColumnPatch = {
   extra?: string | null;
   comment?: string | null;
   enum_values?: string[];
-};
-
-type StructureForeignKeyPatch = {
-  enabled?: boolean;
-  ref_table?: string;
-  ref_column?: string;
-  constraint_name?: string | null;
-  on_delete?: string | null;
-  on_update?: string | null;
 };
 
 type StructurePatch = {
@@ -59,7 +50,6 @@ type StructurePatch = {
 const TYPE_RE = /^[A-Za-z][A-Za-z0-9_\s(),.[\]]{0,120}$/;
 const EXTRA_RE = /^[A-Za-z0-9_\s(),]*$/;
 const DEFAULT_FUNCTIONS = new Set(["CURRENT_TIMESTAMP", "CURRENT_DATE", "CURRENT_TIME", "NULL"]);
-const FK_ACTIONS = new Set(["CASCADE", "SET NULL", "SET DEFAULT", "RESTRICT", "NO ACTION"]);
 const SQLITE_TYPES = new Set(["integer", "text", "real", "blob", "numeric"]);
 const DRIVER_TYPES = {
   mysql: new Set(MYSQL_COLUMN_TYPES.map(value => value.toLowerCase())),
@@ -197,12 +187,6 @@ function constraintName(table: string, column: string) {
   return `fk_${table}_${column}`.replace(/[^A-Za-z0-9_$]/g, "_").slice(0, 60);
 }
 
-function fkAction(value: any) {
-  const action = String(value || "NO ACTION").trim().toUpperCase();
-  if (!FK_ACTIONS.has(action)) throw new Error("Invalid foreign key action");
-  return action;
-}
-
 function assertCheckExpression(value: any) {
   const expression = String(value || '').trim();
   if (!expression || expression.length > 2000 || /[\0;]|--|\/\*/.test(expression)) throw new Error('Invalid check expression');
@@ -242,12 +226,6 @@ function normalizeType(type: string, value: string) {
     .replace(/^smallserial$/, "smallint")
     .replace(/^character varying/, "varchar")
     .trim();
-}
-
-function assertCompatibleType(type: string, sourceType: string, refColumn: any) {
-  if (normalizeType(type, sourceType) !== normalizeType(type, columnType(refColumn))) {
-    throw new Error("Foreign key column type must match the referenced column type");
-  }
 }
 
 function assertTableRenameAllowed(currentTable: string, nextTable: string, schema: any[]) {
@@ -418,34 +396,14 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     statements.push(`COMMENT ON COLUMN ${workingTableSql}.${nextColumnSql} IS ${commentValueSql(type, patch.column.comment, sqlText)}`);
   }
 
-  const oldFk = (tableSchema.foreign_keys || []).find((fk: any) => fk.column === currentColumn);
-  const replacesMysqlFk = type === "mysql" && !isNewColumn && Boolean(oldFk?.constraint_name) && Boolean(patch.foreignKey?.enabled);
-  if (!isNewColumn && oldFk?.constraint_name && !replacesMysqlFk) {
-    statements.push(type === "postgresql"
-      ? `ALTER TABLE ${workingTableSql} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(type, oldFk.constraint_name)}`
-      : `ALTER TABLE ${workingTableSql} DROP FOREIGN KEY ${quoteIdentifier(type, oldFk.constraint_name)}`);
-  }
-  if (patch.foreignKey?.enabled) {
-    const refTable = String(patch.foreignKey.ref_table || "");
-    const refColumn = String(patch.foreignKey.ref_column || "");
-    const refTableSchema = schema.find((item: any) => item.table_name === refTable);
-    assertIdentifier(refTableSchema ? baseName(refTableSchema) : refTable, "referenced table");
-    assertIdentifier(refColumn, "referenced column");
-    const refColumnSchema = refTableSchema?.columns?.find((column: any) => column.name === refColumn);
-    if (schema.length > 0 && !refColumnSchema) throw new Error("Invalid referenced column");
-    if (refColumnSchema) assertCompatibleType(type, nextType, refColumnSchema);
-    const name = String(patch.foreignKey.constraint_name || constraintName(nextTable, nextColumn));
-    assertIdentifier(name, "foreign key constraint name");
-    const onDelete = fkAction(patch.foreignKey.on_delete);
-    const onUpdate = fkAction(patch.foreignKey.on_update);
-    const foreignKeySql = `FOREIGN KEY (${nextColumnSql}) REFERENCES ${refTableSchema ? tableSqlFor(type, refTableSchema) : quoteIdentifier(type, refTable)} (${quoteIdentifier(type, refColumn)}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`;
-    if (replacesMysqlFk) {
-      const nextFk = { constraint_name: name, ref_table: refTable, ref_column: refColumn, on_delete: onDelete, on_update: onUpdate };
-      statements.push(...replaceMysqlForeignKey(workingTableSql, oldFk, nextFk, foreignKeySql, tableSchema, schema));
-    } else {
-      statements.push(`ALTER TABLE ${workingTableSql} ADD CONSTRAINT ${quoteIdentifier(type, name)} ${foreignKeySql}`);
-    }
-  }
+  const hasTypeOf = (other: any) => normalizeType(type, nextType) === normalizeType(type, columnType(other));
+  statements.push(...foreignKeyStatements(type, workingTableSql, patch.foreignKey, {
+    current: isNewColumn ? undefined : (tableSchema.foreign_keys || []).find((fk: any) => fk.column === currentColumn && fk.constraint_name),
+    defaultName: constraintName(nextTable, nextColumn),
+    columnSql: nextColumnSql,
+    keepsType: !isNewColumn && hasTypeOf(existingColumn),
+    hasTypeOf,
+  }, tableSchema, schema));
 
   return statements;
 }
