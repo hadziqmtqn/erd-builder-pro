@@ -181,12 +181,12 @@ export default function PropertiesPanel({
     }),
   });
 
-  /** Shows text that is still being typed; `left` is what leaving the field makes of it. */
-  const updateColumnLocal = (colId: string, updates: Partial<Column>, left: Partial<Column> = updates) => {
+  /** Shows text that is still being typed; `left` is what leaving the field sends, the same as its `onBlur`. */
+  const updateColumnLocal = (colId: string, updates: Partial<Column>, left?: Entity) => {
     typeText({
       ...editingEntity,
       columns: editingEntity.columns.map(c => c.id === colId ? { ...c, ...updates } : c),
-    }, withColumn(colId, left));
+    }, left);
   };
 
   const updateColumnSync = (colId: string, updates: Partial<Column>, immediate: boolean = false) => {
@@ -470,7 +470,7 @@ export default function PropertiesPanel({
                   }}
                   placeholder="Column name"
                   value={col.name}
-                  onChange={(e) => updateColumnLocal(col.id, { name: e.target.value }, { name: e.target.value.trim() })}
+                  onChange={(e) => updateColumnLocal(col.id, { name: e.target.value }, withColumn(col.id, { name: e.target.value.trim() }))}
                   onBlur={(e) => updateColumnSync(col.id, { name: e.target.value.trim() })}
                   className="h-8 min-w-0 flex-1 text-xs font-bold bg-background/50 border-border/50 focus-visible:ring-1 shadow-sm transition-all"
                 />
@@ -512,7 +512,10 @@ export default function PropertiesPanel({
                     type="number"
                     min={1}
                     value={col.max_length ?? ''}
-                    onChange={(e) => updateColumnLocal(col.id, { max_length: optionalInt(e.target.value) })}
+                    onChange={(e) => {
+                      const typed = { max_length: optionalInt(e.target.value) };
+                      updateColumnLocal(col.id, typed, withColumn(col.id, typed));
+                    }}
                     onBlur={(e) => updateColumnSync(col.id, { max_length: optionalInt(e.target.value) })}
                     placeholder="Max"
                     className="h-8 px-2 text-[10px] bg-background/50 border-border/50"
@@ -525,7 +528,10 @@ export default function PropertiesPanel({
                     type="number"
                     min={1}
                     value={col.numeric_precision ?? ''}
-                    onChange={(e) => updateColumnLocal(col.id, { numeric_precision: optionalInt(e.target.value) })}
+                    onChange={(e) => {
+                      const typed = { numeric_precision: optionalInt(e.target.value) };
+                      updateColumnLocal(col.id, typed, withColumn(col.id, typed));
+                    }}
                     onBlur={(e) => updateColumnSync(col.id, { numeric_precision: optionalInt(e.target.value) })}
                     placeholder="Prec"
                     className="h-8 px-2 text-[10px] bg-background/50 border-border/50"
@@ -534,7 +540,10 @@ export default function PropertiesPanel({
                     type="number"
                     min={0}
                     value={col.numeric_scale ?? ''}
-                    onChange={(e) => updateColumnLocal(col.id, { numeric_scale: optionalInt(e.target.value) })}
+                    onChange={(e) => {
+                      const typed = { numeric_scale: optionalInt(e.target.value) };
+                      updateColumnLocal(col.id, typed, withColumn(col.id, typed));
+                    }}
                     onBlur={(e) => updateColumnSync(col.id, { numeric_scale: optionalInt(e.target.value) })}
                     placeholder="Scale"
                     className="h-8 px-2 text-[10px] bg-background/50 border-border/50"
@@ -619,7 +628,7 @@ export default function PropertiesPanel({
                       <Input
                         id={`default-${col.id}`}
                         value={col.default_value ?? (Boolean(col.is_nullable) ? 'NULL' : '')}
-                        onChange={(e) => updateColumnLocal(col.id, { default_value: e.target.value }, { default_value: e.target.value.trim() || null })}
+                        onChange={(e) => updateColumnLocal(col.id, { default_value: e.target.value }, withColumn(col.id, { default_value: e.target.value.trim() || null }))}
                         onBlur={(e) => updateColumnSync(col.id, { default_value: e.target.value.trim() || null })}
                         placeholder="NULL, 0, CURRENT_TIMESTAMP, 'pending'"
                         className="h-8 text-sm"
@@ -631,7 +640,7 @@ export default function PropertiesPanel({
                       <Textarea
                         id={`comment-${col.id}`}
                         value={col.comment || ''}
-                        onChange={(e) => updateColumnLocal(col.id, { comment: e.target.value }, { comment: e.target.value.trim() })}
+                        onChange={(e) => updateColumnLocal(col.id, { comment: e.target.value }, withColumn(col.id, { comment: e.target.value.trim() }))}
                         onBlur={(e) => updateColumnSync(col.id, { comment: e.target.value.trim() })}
                         placeholder="Add a comment"
                         className="min-h-20 resize-y text-sm"

@@ -3,7 +3,7 @@ import { useReactFlow, type Node } from '@xyflow/react';
 import { toast } from 'sonner';
 import { takeBackDuplicateNames } from '@/lib/column-names';
 import { takeBackDuplicateTableName, takeBackEmptyNames, tellDuplicateTableName } from '@/lib/table-names';
-import { rebaseTable, same } from '@/lib/table-rebase';
+import { looksSame, rebaseTable, same } from '@/lib/table-rebase';
 import type { Entity } from '@/types';
 import type { WaitingEditRef } from './useWaitingTableEdit';
 
@@ -31,6 +31,7 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
   latest.current = { selectedEntity, onUpdateEntity };
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typedEditRef = useRef<WaitingEditRef['current']>(null);
+  const typedLeftRef = useRef<Entity | null>(null);
   const ownWaitingEditRef: WaitingEditRef = useRef(null);
   const waitingEditRef = sharedWaitingEditRef ?? ownWaitingEditRef;
   const { getNodes } = useReactFlow<Node<Entity>>();
@@ -48,11 +49,20 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
   // A closed editor no longer follows the table, so its edit goes out while it closes.
   useEffect(() => () => { void waitingEditRef.current?.(); }, [waitingEditRef]);
   // Text that was put back as it was is no edit.
-  useEffect(() => { if (same(editingEntity, base)) forgetTypedEdit(); }, [editingEntity, base]);
+  useEffect(() => {
+    if (same(editingEntity, base) || (base && typedLeftRef.current && looksSame(typedLeftRef.current, base))) forgetTypedEdit();
+  }, [editingEntity, base]);
 
   /** Takes back each new name that another table on this canvas, or another column of the table, has. */
   const takeBackNames = (edited: Entity, canvas: Entity, onRefused?: typeof tell) =>
     takeBackDuplicateNames(takeBackDuplicateTableName(edited, getNodes(), onRefused?.table), canvas, onRefused?.column);
+
+  /**
+   * Whether leaving a field changes nothing: its text is as it was, also after `left`, what its handler makes of it, has
+   * lost the spaces around it, or its name was taken back.
+   */
+  const isNoEdit = (shown: Entity, left: Entity, canvas: Entity) =>
+    same(takeBackNames(shown, canvas), canvas) || looksSame(left, canvas);
 
   /** An edit on top of the version of this moment. */
   const onLatest = (edited: Entity) => {
@@ -71,7 +81,7 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
     if (!immediate) forgetTypedEdit();
     const updated = takeBackNames(draft, base, tell);
     // Leaving a field that is unchanged, or whose name was refused, is no edit, even where its handler fills in a default.
-    if (!immediate && same(takeBackNames(editingEntity, base), base)) return setEditingEntity(base);
+    if (!immediate && isNoEdit(editingEntity, updated, base)) return setEditingEntity(base);
 
     setEditingEntity(onLatest(updated));
     if (!immediate) return latest.current.onUpdateEntity(onLatest(updated));
@@ -97,13 +107,13 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
   const typeText = (typed: Entity, left: Entity = typed) => {
     setEditingEntity(typed);
     if (!base) return;
+    typedLeftRef.current = left;
     waitingEditRef.current = typedEditRef.current = () => {
       cancelPendingSync();
       const { selectedEntity: table } = latest.current;
       const updated = takeBackNames(takeBackEmptyNames(left, base), base, tell);
       // As in `syncWithParent`: a name that was taken back is no edit.
-      const isUnchanged = same(takeBackNames(takeBackEmptyNames(typed, base), base), base);
-      const edited = isUnchanged && table ? table : onLatest(updated);
+      const edited = isNoEdit(takeBackEmptyNames(typed, base), updated, base) && table ? table : onLatest(updated);
       if (table?.id === updated.id) setEditingEntity(edited);
       if (edited !== table) return latest.current.onUpdateEntity(edited, { immediate: true });
     };

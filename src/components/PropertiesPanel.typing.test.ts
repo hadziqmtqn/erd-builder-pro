@@ -16,6 +16,8 @@ const users: Entity = {
   id: 'users', name: 'users', x: 0, y: 0, color: '#000', constraints: [], indexes: [],
   columns: [column('email'), column('price', { type: 'DECIMAL', max_length: null }), column('status', { type: 'ENUM', max_length: null, enum_values: 'a' })],
 };
+/** The same table as an import can leave it: nullable columns without a default value, length or comment. */
+const imported: Entity = { ...users, columns: users.columns.map(({ default_value: _default, max_length: _length, ...rest }) => rest) };
 const posts: Entity = { ...users, id: 'posts', name: 'posts', columns: [column('title')] };
 
 function elements(node: ReactNode): ReactElement<any>[] {
@@ -39,8 +41,8 @@ function Editor(props: Parameters<typeof PropertiesPanel>[0]) {
   return null;
 }
 /** One ERD file with its open table editor, and what the app does when it is left. */
-function App({ isShared }: { isShared: boolean }) {
-  const [table, setTable] = useState(users);
+function App({ isShared, start }: { isShared: boolean; start: Entity }) {
+  const [table, setTable] = useState(start);
   const [{ file, editing }, show] = useState({ file: 'shop', editing: true });
   const handleEntityUpdate = useCallback(async (edited: Entity, options?: { immediate?: boolean }) => {
     sent.push({ table: edited, file, ...options });
@@ -57,10 +59,10 @@ function App({ isShared }: { isShared: boolean }) {
 
 let root: Root;
 const step = (run: () => unknown) => act(async () => { await run(); });
-async function openEditor({ isShared = true } = {}) {
+async function openEditor({ isShared = true, start = users } = {}) {
   const noElement = { nodeType: 1, tagName: 'DIV', addEventListener() {}, removeEventListener() {}, ownerDocument: document };
   root = createRoot(noElement as unknown as HTMLElement);
-  await step(() => root.render(h(App, { isShared })));
+  await step(() => root.render(h(App, { isShared, start })));
 }
 const find = (matches: (props: any) => boolean, column?: string) => {
   const drawn = column ? elements(page.drawn.find(element => element.props['data-column-id'] === column)) : page.drawn;
@@ -78,7 +80,7 @@ const FIELDS: Record<string, { props: () => any; text: string; saved?: string; r
   'a comment': { props: placeholder('email', 'Add a comment'), text: 'work address ', saved: 'work address', read: table => table.columns[0].comment },
 };
 const type = (field: string, value = FIELDS[field].text) => step(() => FIELDS[field].props().onChange({ target: { value } }));
-const blur = (field: string) => step(() => { const { value, onBlur } = FIELDS[field].props(); onBlur({ target: { value } }); });
+const blur = (field: string) => step(() => { const { value, onBlur } = FIELDS[field].props(); onBlur({ target: { value: String(value) } }); });
 const clickKey = (column: string) => step(() => find(props => props['aria-label']?.startsWith('Primary key'), column).onClick());
 const setMore = (isOpen: boolean) => step(() => find(props => props.onOpenChange, 'email').onOpenChange(isOpen));
 const hide = () => step(() => {
@@ -236,5 +238,49 @@ describe('BUG-188 text that is still being typed in the table editor', () => {
     await step(() => page.change({ ...users, columns: [...users.columns, column('phone')] }));
     await LEAVE['the editor closes']();
     expect(names()).toBe('mail price status phone');
+  });
+
+  it.each(Object.keys(FIELDS))('sends for %s exactly what a click outside the field sends', async field => {
+    const results: Entity[] = [];
+    for (const leave of [() => blur(field), LEAVE['Back opens another file']]) {
+      if (results.length) await step(() => root.unmount());
+      sent = [];
+      await openEditor({ start: imported });
+      await type(field);
+      await leave();
+      expect(sent).toHaveLength(1);
+      results.push(sent[0].table);
+    }
+    expect(results[1]).toEqual(results[0]);
+  });
+
+  it('keeps an empty default value empty when only the ENUM values change', async () => {
+    await openEditor({ start: imported });
+    await type('ENUM values');
+    await LEAVE['the editor closes']();
+    expect(page.table.columns[2]).toEqual({ ...imported.columns[2], enum_values: 'a, b' });
+  });
+
+  // What the field shows when nothing was typed, and text that leaving the field turns into that again.
+  const unchanged = [['a column name', 'email '], ['a comment', ''], ['a comment', ' '], ['a default value', 'NULL '], ['a default value', ''], ['a length', '']];
+  const starts = [['a table made here', { ...users, columns: users.columns.map(item => ({ ...item, max_length: null })) }], ['an imported table', imported]] as const;
+  it.each(starts.flatMap(([name, start]) => unchanged.map(([field, text]) => [field, text, name, start] as const)))('is no edit when %s becomes "%s" in %s', async (field, text, _, start) => {
+    await openEditor({ start });
+    await type(field, field === 'a length' ? '7' : 'x');
+    expect(isWarned()).toBe(true);
+    await type(field, text);
+    expect(isWarned()).toBe(false);
+    await blur(field);
+    await type(field, text);
+    await LEAVE['the tab is hidden']();
+    await LEAVE['the editor closes']();
+    expect(sent).toEqual([]);
+  });
+
+  it('is an edit when the spaces around a name on the canvas are removed', async () => {
+    await openEditor({ start: { ...users, columns: [{ ...users.columns[0], name: 'email ' }, ...users.columns.slice(1)] } });
+    await type('a column name', 'email');
+    await LEAVE['the editor closes']();
+    expect(names()).toBe('email price status');
   });
 });
