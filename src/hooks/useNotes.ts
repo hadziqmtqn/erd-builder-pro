@@ -2,12 +2,14 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 import { Note, DraftType } from '../types';
 import { localPersistence } from '../lib/localPersistence';
+import { ShownDocuments } from '../lib/shown-documents';
 import { findGuestFile } from '../lib/guest-files';
 import { saveTitleCache, saveContentCache } from '../utils/titleCache';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
 
-export function useNotes(isGuest: boolean = false) {
+export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocuments) {
+  const shown = useRef(shownDocuments ?? new ShownDocuments()).current;
   const [notes, setNotes] = useState<Note[]>([]);
   const [activeNoteUid, setActiveNoteUid] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -170,6 +172,7 @@ export function useNotes(isGuest: boolean = false) {
         if (!newNote.uid) {
           newNote.uid = noteUid;
         }
+        shown.showServer(DraftType.NOTES, newNote.uid, newNote);
         setNotes(prev => [newNote, ...prev]);
         toast.success('Note created successfully');
         return newNote;
@@ -305,7 +308,7 @@ export function useNotes(isGuest: boolean = false) {
         }
       }
 
-      await localPersistence.saveDraft(DraftType.NOTES, note.uid || note.id, dataToSave, isSyncPending);
+      await shown.save(DraftType.NOTES, note.uid || note.id, dataToSave, isSyncPending);
 
       setNotes(prev => prev.map(n => String(n.uid ?? n.id) === String(note.uid ?? note.id) ? { ...n, content: note.content } : n));
       return true;
@@ -371,6 +374,8 @@ export function useNotes(isGuest: boolean = false) {
     /** Note from sidebar/projects data with content — used as fallback
      *  if not in notesRef.current yet (ref is stale before next render). */
     fallbackNote?: Note;
+    /** The answer is dropped when this says another file was opened meanwhile. */
+    isStale?: () => boolean;
   }) => {
     // Use notesRef.current OR fallbackNote (direct from caller, no render wait)
     const note = notesRef.current.find(n => n.uid === uid) || options?.fallbackNote;
@@ -398,6 +403,13 @@ export function useNotes(isGuest: boolean = false) {
         }
       })() : findGuestFile('notes', uid);
 
+      // Another tab may upload the draft after the server answered; it is then newer than that answer.
+      const draftAtStart = await localPersistence.getDraft(DraftType.NOTES, uid);
+      const latestDraft = async () => {
+        const latest = await localPersistence.getDraft(DraftType.NOTES, uid);
+        return draftAtStart?.sync_pending && draftAtStart.updated_at === latest?.updated_at ? draftAtStart : latest;
+      };
+
       // Step 2: Check if we already have content (from notes state or fallbackNote)
       const existingNote = notesRef.current.find(n => n.uid === uid) || options?.fallbackNote;
       const hasContent = existingNote?.content !== undefined && existingNote.content !== null && existingNote.content !== '';
@@ -416,7 +428,9 @@ export function useNotes(isGuest: boolean = false) {
         // Keep isItemLoading true — show "Loading..." spinner during background refresh.
         // Background refresh: apply API content, then check draft
         const fullNote = await apiPromise;
+        if (options?.isStale?.()) return;
         if (fullNote && !fullNote.is_deleted && versionCheck()) {
+          shown.showServer(DraftType.NOTES, uid, fullNote);
           setNotes(prev => {
             const exists = prev.some(n => n.uid === uid);
             if (exists) return prev.map(n => n.uid === uid ? { ...n, ...fullNote } : n);
@@ -425,13 +439,14 @@ export function useNotes(isGuest: boolean = false) {
         }
 
         // Step 3: Check draft AFTER API content (draft wins if sync_pending AND has real content)
-        const draft = await localPersistence.getDraft(DraftType.NOTES, uid);
+        const draft = await latestDraft();
         if (draft && draft.sync_pending && versionCheck()) {
           try {
             const parsed = JSON.parse(draft.data);
             // Only apply draft if it has real content — guard against empty drafts
             // from buggy previous sessions overwriting valid API content.
             if (parsed.content || !fullNote?.content) {
+              shown.showDraft(DraftType.NOTES, uid, draft);
               setNotes(prev => {
                 const exists = prev.some(n => n.uid === uid);
                 if (exists) return prev.map(n => n.uid === uid ? { ...n, content: parsed.content } : n);
@@ -445,9 +460,11 @@ export function useNotes(isGuest: boolean = false) {
       } else {
         // No cached content — block on API fetch
         const fullNote = await apiPromise;
+        if (options?.isStale?.()) return;
         if (fullNote && !fullNote.is_deleted) {
           const shouldApplyServerContent = versionCheck();
           if (shouldApplyServerContent) {
+            shown.showServer(DraftType.NOTES, uid, fullNote);
             setNotes(prev => {
               const exists = prev.some(n => n.uid === uid);
               if (exists) return prev.map(n => n.uid === uid ? { ...n, ...fullNote } : n);
@@ -458,11 +475,12 @@ export function useNotes(isGuest: boolean = false) {
         setIsItemLoading(false);
 
         // Step 3: Check draft (same guard — don't overwrite API content with empty draft)
-        const draft = await localPersistence.getDraft(DraftType.NOTES, uid);
+        const draft = await latestDraft();
         if (draft && draft.sync_pending && versionCheck()) {
           try {
             const parsed = JSON.parse(draft.data);
             if (parsed.content || !fullNote?.content) {
+              shown.showDraft(DraftType.NOTES, uid, draft);
               setNotes(prev => {
                 const exists = prev.some(n => n.uid === uid);
                 if (exists) return prev.map(n => n.uid === uid ? { ...n, content: parsed.content } : n);
