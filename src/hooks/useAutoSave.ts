@@ -34,7 +34,6 @@ export interface UseAutoSaveParams {
   // For flushPendingSaves
   // For flushPendingSaves
   notesSaveTimeoutRef: { current: NodeJS.Timeout | null };
-  drawingsSaveTimeoutRef: { current: NodeJS.Timeout | null };
   flowchartsSaveTimeoutRef: { current: NodeJS.Timeout | null };
   syncDrafts: () => Promise<void>;
   nodes: Node<Entity>[];
@@ -55,7 +54,7 @@ export function useAutoSave(params: UseAutoSaveParams) {
     activeNoteUid, notes, saveNote,
     activeDrawingId, drawings, saveDrawing,
     activeFlowchartId, flowcharts, saveFlowchart,
-    notesSaveTimeoutRef, drawingsSaveTimeoutRef, flowchartsSaveTimeoutRef,
+    notesSaveTimeoutRef, flowchartsSaveTimeoutRef,
     syncDrafts,
   } = params;
 
@@ -82,9 +81,10 @@ export function useAutoSave(params: UseAutoSaveParams) {
             });
           }
         } else if (view === 'drawings' && activeDrawingId) {
-          const d = drawings.find(d => String(d.id) === String(activeDrawingId));
+          const d = drawings.find(d => String(d.id) === String(activeDrawingId) || String(d.uid) === String(activeDrawingId));
           if (d) {
-            saveDrawing(d).then(() => {
+            saveDrawing(d).then(isSaved => {
+              if (!isSaved) return;
               setIsLocalSaving(false);
               triggerDebouncedSync();
             });
@@ -192,7 +192,6 @@ export function useAutoSave(params: UseAutoSaveParams) {
 
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     if (notesSaveTimeoutRef.current) clearTimeout(notesSaveTimeoutRef.current);
-    if (drawingsSaveTimeoutRef.current) clearTimeout(drawingsSaveTimeoutRef.current);
     if (flowchartsSaveTimeoutRef.current) clearTimeout(flowchartsSaveTimeoutRef.current);
 
     try {

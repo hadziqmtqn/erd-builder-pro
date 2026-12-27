@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
 import { useAutoSave, type UseAutoSaveParams } from './useAutoSave';
 import { flushWorkspaceEditors, PANE_FLUSH_CHILDREN } from '@/lib/file-panes';
 
@@ -10,10 +11,10 @@ function params(view: string): UseAutoSaveParams {
     activeDiagramId: 'erd', activeNoteUid: 'note', activeDrawingId: 'drawing', activeFlowchartId: 'flowchart',
     notes: [{ uid: 'note' }], drawings: [{ id: 'drawing' }], flowcharts: [{ uid: 'flowchart' }],
     nodes: [], edges: [], viewportRef: { current: {} }, lastSaveCallRef: { current: 0 },
-    notesSaveTimeoutRef: { current: null }, drawingsSaveTimeoutRef: { current: null }, flowchartsSaveTimeoutRef: { current: null },
+    notesSaveTimeoutRef: { current: null }, flowchartsSaveTimeoutRef: { current: null },
     saveDiagram: vi.fn().mockResolvedValue(undefined), saveNote: vi.fn().mockResolvedValue(true),
     saveDrawing: vi.fn().mockResolvedValue(true), saveFlowchart: vi.fn().mockResolvedValue(true),
-    setIsLocalSaving: vi.fn(), syncDrafts: vi.fn().mockResolvedValue(undefined),
+    setIsLocalSaving: vi.fn(), triggerDebouncedSync: vi.fn(), syncDrafts: vi.fn().mockResolvedValue(undefined),
   } as unknown as UseAutoSaveParams;
 }
 
@@ -64,5 +65,37 @@ describe('SH-002 pending local save', () => {
     state.drawings = [{ id: 7, uid: 'drawing' }];
     await useAutoSave(state).flushPendingSaves();
     expect(state.saveDrawing).toHaveBeenCalledWith(state.drawings[0]);
+  });
+});
+
+describe('BUG-184 hiding the tab with a waiting stroke', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function hideTab(state: UseAutoSaveParams) {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
+    vi.stubGlobal('document', page);
+    vi.mocked(useEffect).mockClear();
+    useAutoSave(state);
+    vi.mocked(useEffect).mock.calls[0][0]();
+    page.dispatchEvent(new Event('visibilitychange'));
+    await Promise.resolve();
+  }
+
+  // A signed-in user's file has a numeric id and is open by its uid; a guest's file has the uid as its id.
+  it.each([{ id: 7, uid: 'drawing' }, { id: 'drawing', uid: 'drawing' }])('saves and uploads the Drawing %o', async drawing => {
+    const state = params('drawings');
+    state.drawings = [drawing];
+    await hideTab(state);
+    expect(state.saveDrawing).toHaveBeenCalledWith(drawing);
+    expect(state.setIsLocalSaving).toHaveBeenCalledWith(false);
+    expect(state.triggerDebouncedSync).toHaveBeenCalledOnce();
+  });
+
+  it('keeps warning about unsaved strokes when that save fails', async () => {
+    const state = params('drawings');
+    vi.mocked(state.saveDrawing).mockResolvedValue(false);
+    await hideTab(state);
+    expect(state.saveDrawing).toHaveBeenCalledOnce();
+    expect(state.setIsLocalSaving).not.toHaveBeenCalled();
   });
 });

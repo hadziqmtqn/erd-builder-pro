@@ -58,6 +58,16 @@ Editor onUpdate → handleNoteChange (debounced 800ms)
 
 `saveNote` calls `setNotes` directly — redundant with debounced handler but harmless.
 
+### Save Chain (Drawings, BUG-184)
+```
+Excalidraw onChange → useDrawingReports (at the end of a stroke, every 500 ms during one, on close)
+  → handleDrawingChange → drawingsRef (the newest content, synchronous) → one timer, one running save (at least every 3s)
+```
+
+- Never save content captured earlier: `useDrawingChangeHandler` reads the newest file from `drawingsRef` when a save starts, and what is drawn during a save waits for the next one. The workspace counts as saving until nothing waits.
+- Never push the canvas's own content back with `updateScene`: it replaces everything on the canvas, a stroke in progress included. `useDrawingReports` pushes only content that came from elsewhere, compared with `drawingContentKey`, because the server signs image URLs again on every load.
+- A silent `selectDrawing` keeps newer strokes unless the file was really replaced (`reloadedDrawingData`), such as by Restore version.
+
 ### Cross-Feature Session Scoping
 **Architecture decision**: Use `project_id` on `ai_chat_sessions` as truth source, **not** `referenced_file_info` (JSONB). `referenced_file_info` is a cache that goes stale — files deleted/moved invalidate references. With `project_id`, dynamic queries of all files per project run on every `sendMessage()` — always fresh, zero maintenance.
 
