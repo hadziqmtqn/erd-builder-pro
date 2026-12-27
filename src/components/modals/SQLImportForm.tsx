@@ -118,8 +118,8 @@ export function SQLImportForm({
       if (activeDiagramId && saveDiagram && triggerDebouncedSync && broadcastMessage && setIsLocalSaving && viewportRef && lastLoadedDiagramIdRef) {
         lastLoadedDiagramIdRef.current = activeDiagramId;
         setIsLocalSaving(true);
+        // The auto-save turns "Saving" off: a newer edit may be waiting by the time this save ends (BUG-181).
         saveDiagram(result.nodes, result.edges, viewportRef.current).then(() => {
-          setIsLocalSaving(false);
           triggerDebouncedSync();
           broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.ERD, activeDiagramId);
         });

@@ -260,7 +260,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 |---------|---------|-----|
 | Stale session list after auth | `listSessions` returns same data after login | Remove `getUserId()` guard — server extracts JWT |
 | Stale table list after delete | Empty/missing slots on page 1 | `tableRefreshKey` counter in context triggers re-fetch |
-| ERD double-save on column edit | 2 saves for 1 change | 100ms guard in auto-save — skip if direct save just happened |
+| ERD double-save on column edit | 2 saves for 1 change | `saveCanvas` in `useAutoSave` skips a canvas that the last save already wrote (`isCanvasSaved` in `useDiagrams`); the auto-save still syncs and broadcasts. Never skip an edit by the time since the last save: that lost the last edit (BUG-181). References are compared, so a direct save passes the canvas's own `edges`, not React Flow's styled `getEdges()` |
 | Auto-generated docs lost on reload | ERD/Flowchart content disappears | Call `triggerDebouncedSync()` after `saveDiagram`/`saveFlowchart` in mount effect |
 | Prisma cache stale after schema switch | Wrong model in queries | `rm -rf node_modules/.prisma/client` before regenerate |
 | `projectId` in `sendMessage` stale | Callback references old project | Use ref not state — breaks dependency chain |
