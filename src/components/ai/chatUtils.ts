@@ -206,15 +206,15 @@ export interface TableColumnMutations {
 
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-/** Every complete JSON object in a text, never a part of one: a piece of an answer that was cut off must not be applied. */
+/** Every JSON object in a text, or none when one has no end: an answer that was cut off must not be applied in part. */
 function jsonObjects(text: string): unknown[] {
   const objects: unknown[] = [];
-  let start = text.indexOf('{');
-  while (start !== -1) {
-    const json = extractJsonObject(text, start);
-    if (!json) break;
+  const start = /\{\s*(?:["}]|$)/g; // Any other brace, as in prose or DBML, starts no JSON.
+  for (let match = start.exec(text); match; match = start.exec(text)) {
+    const json = extractJsonObject(text, match.index);
+    if (!json) return [];
     try { objects.push(JSON.parse(json)); } catch { /* not JSON */ }
-    start = text.indexOf('{', start + json.length);
+    start.lastIndex = match.index + json.length;
   }
   return objects;
 }
@@ -240,7 +240,9 @@ function readTableMutations(value: unknown): TableColumnMutations[] {
 /** The column changes in an answer of the "Edit Columns" tool: {"users": {"mutations": [...]}}, or {"mutations": [...]} without a table name. */
 export function extractColumnMutations(content: string): TableColumnMutations[] {
   const read = (text: string) => jsonObjects(text).flatMap(readTableMutations);
-  const inBlocks = getCodeBlocks(content).flatMap(read);
+  // An odd number of fences leaves the last code block open. The whole text is read then, which shows whether its JSON was cut off.
+  const closed = content.split('```').length % 2 === 1;
+  const inBlocks = closed ? getCodeBlocks(content).flatMap(read) : [];
   return inBlocks.length > 0 ? inBlocks : read(content);
 }
 
