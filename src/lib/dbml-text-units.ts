@@ -63,6 +63,13 @@ export const lastNameIn = (path: string) => namesIn(path).at(-1) ?? '';
 const enumNameOf = (unit: DBMLUnit) => namesIn(unit.lines[0].code)[1];
 export const textOf = (unit: DBMLUnit) => unit.lines.map(line => line.raw).join('\n');
 
+/** What an index line names before its settings: columns, and expressions as they are written, in backticks. */
+export function indexPartsIn(code: string): string[] {
+  const tokens = [...code.matchAll(DBML_TOKEN_RE)].map(([token]) => token);
+  const settings = tokens.indexOf('[');
+  return tokens.slice(0, settings < 0 ? undefined : settings).flatMap(token => (token.startsWith('`') ? [token] : spelledNamesIn(token)));
+}
+
 export const tableNameIn = (code: string) => lastNameIn(TABLE_RE.exec(code)?.[2] ?? '');
 
 export function readTableHeader(unit: DBMLUnit) {
@@ -159,7 +166,11 @@ function keyLines(unit: DBMLUnit, rename = (name: string) => name) {
       return `${opened} {`;
     }
     if (section === 'checks ') return section + (code.match(VALUE_RE)?.[0] ?? code);
-    if (section) return section + namesIn(code.split('[')[0]).map(rename).join(',') + (/[[,]\s*pk\b/i.test(code) ? ' pk' : '');
+    if (section) {
+      // A column can be in backticks too. An expression is not the index on the columns in it.
+      const parts = indexPartsIn(code).map(part => part.replace(/^`(\w+)`$/, '$1')).map(part => (part.startsWith('`') ? part : rename(part.toLowerCase())));
+      return section + parts.join(',') + (/[[,]\s*pk\b/i.test(code) ? ' pk' : '');
+    }
     if (NOTE_RE.test(code)) return 'note:';
     const column = COLUMN_RE.exec(code)?.[0];
     return column === undefined ? code : `name ${rename(lastNameIn(column))}`;

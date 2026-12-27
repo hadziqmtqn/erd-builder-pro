@@ -30,9 +30,9 @@ import { edgeToRelationship } from '@/lib/diagram-payload';
 import { constrainTableChanges, separateTables, alignErdHandles } from '@/lib/erd-geometry';
 import { autoLayoutERD } from '@/lib/autoLayoutERD';
 import { readRememberedViewport, readSavedViewport, rememberViewport } from '@/lib/erd-viewport';
-import { erdToDBML } from '@/lib/dbml-converter';
+import { syncDBMLWithCanvas } from '@/lib/dbml-canvas-sync';
 import { applyToErdContent } from '@/components/ai/actions/erdActions';
-import { loadDbmlCore } from '@/lib/dbml-core';
+import { loadDbmlCore, preloadDbmlCore } from '@/lib/dbml-core';
 import { computeSchemaDiff, type DiffResult } from '@/lib/schema-diff';
 import { mergeSchemaChanges } from '@/lib/schema-merge';
 import { SchemaDiffOverlay } from '@/components/diagram/SchemaDiffOverlay';
@@ -80,14 +80,19 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
   const persistedViewport = useMemo(() => readRememberedViewport(document.uid ?? document.id) ?? readSavedViewport(document), [document]);
   const savedViewport = persistedViewport ?? { x: 0, y: 0, zoom: 1 };
   const viewportRef = useRef(savedViewport);
+  const dbmlRef = useRef<string>(document.dbml_source ?? document.dbmlSource ?? '');
   nodesRef.current = nodes;
   edgesRef.current = edges;
   const persist = useCallback((nextNodes: Node<Entity>[], nextEdges: Edge[]) => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
+    const timer = saveTimer.current = setTimeout(async () => {
+      // The DBML text belongs to the user: only what changed on the canvas is written again (BUG-173). The canvas is
+      // saved without the parser too, with the text as it was.
+      await loadDbmlCore().catch(() => null);
+      if (saveTimer.current !== timer) return; // A later change saves the whole ERD.
+      const dbmlSource = dbmlRef.current = syncDBMLWithCanvas(dbmlRef.current, nextNodes, nextEdges);
       const entities = nextNodes.map(node => ({ ...node.data, x: node.position.x, y: node.position.y }));
       const relationships = nextEdges.map(edgeToRelationship);
-      const dbmlSource = erdToDBML(nextNodes, nextEdges);
       try {
         if (isGuest) {
           const item = await findGuestFile('erd', document.uid ?? document.id);
@@ -115,6 +120,8 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
       }
     }, 350);
   }, [document.id, document.uid, isGuest]);
+
+  useEffect(preloadDbmlCore, []);
 
   useEffect(() => {
     if (!previewSchema || !previewKey) return;

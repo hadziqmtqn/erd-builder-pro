@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { Diagram, Entity } from '../types';
+import { withoutNarrowedIndexes } from './dbml-expression-indexes';
 import { markForeignKeyColumns } from './erd-foreign-keys';
 
 /** Fix double "col-" prefix from buggy parseSQLToERD output.
@@ -10,7 +11,7 @@ function fixDoubleColPrefix(h: string | null | undefined): string | null | undef
 }
 
 /** Canvas nodes and edges for a diagram as the API returns it; the editor and public links share it. */
-export function erdCanvasFromDiagram(diagram: Pick<Diagram, 'entities' | 'relationships'>): { nodes: Node<Entity>[]; edges: Edge[] } {
+export function erdCanvasFromDiagram(diagram: Pick<Diagram, 'entities' | 'relationships' | 'dbml_source' | 'dbmlSource'>): { nodes: Node<Entity>[]; edges: Edge[] } {
   const flowNodes: Node<Entity>[] = diagram.entities.map(e => {
     return {
       id: e.id,
@@ -58,5 +59,6 @@ export function erdCanvasFromDiagram(diagram: Pick<Diagram, 'entities' | 'relati
     };
   });
 
-  return { nodes: markForeignKeyColumns(flowNodes, flowEdges), edges: flowEdges };
+  const nodes = withoutNarrowedIndexes(flowNodes, diagram.dbml_source ?? diagram.dbmlSource ?? '');
+  return { nodes: markForeignKeyColumns(nodes, flowEdges), edges: flowEdges };
 }

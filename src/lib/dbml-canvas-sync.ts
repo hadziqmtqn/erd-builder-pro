@@ -2,6 +2,7 @@ import type { Edge, Node } from '@xyflow/react';
 import type { Entity } from '@/types';
 import { dbmlToERD, erdToDBML } from './dbml-converter';
 import { isDbmlCoreLoaded } from './dbml-core';
+import { carryExpressionIndexes } from './dbml-expression-indexes';
 import {
   bodyStart, DBML_COMMENT_RE, DBML_PATH, lastNameIn, matchDBMLNames, readDBMLUnits, readTableHeader, renameTableHeader, spellAsIn,
   textOf, type DBMLLine, type DBMLNames, type DBMLUnit,
@@ -221,6 +222,10 @@ function writeChanges(text: string, schema: string | null, generated: string, wa
   // In a table with an alias or settings the app reads an enum as text. That enum is not on the canvas, and it stays.
   for (const unit of units) {
     if (unit.kind === 'enum' && !before.has(unit.key) && !canvas.has(unit.key)) unit.key = '';
+  }
+
+  for (const unit of units.filter(item => item.kind === 'table')) {
+    carryExpressionIndexes(unit, names, before.get(unit.key), after.get(unit.key), canvas.get(unit.key));
   }
 
   // The app reads `<>` as a table with two relations, which the text does not name.

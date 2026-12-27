@@ -1,5 +1,6 @@
 import { type Edge, type Node } from '@xyflow/react';
 import type { Entity } from '@/types';
+import { withoutNarrowedIndexes } from '@/lib/dbml-expression-indexes';
 import { styleErdEdges } from '@/lib/erd-edge-style';
 
 function parseData(value: unknown) {
@@ -56,7 +57,7 @@ export function diagramState(document: any) {
   const nodes = entities.map(normalizeEntity) as Node<Entity>[];
   const nodeById = new Map<string, Node<Entity>>(nodes.map(node => [node.id, node]));
   return {
-    nodes,
+    nodes: withoutNarrowedIndexes(nodes, document.dbml_source ?? document.dbmlSource ?? ''),
     edges: relationships.map((relationship: any) => {
       const source = String(relationship.source ?? relationship.source_entity_id ?? relationship.sourceEntityId ?? '');
       const target = String(relationship.target ?? relationship.target_entity_id ?? relationship.targetEntityId ?? '');

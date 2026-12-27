@@ -523,16 +523,17 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
     const tableMetadata = modelMetadata.get(node.data.name.toLowerCase());
     if (tableMetadata) {
       node.data.comment = tableMetadata.comment;
-      node.data.constraints = tableMetadata.constraints.map((constraint: any) => ({
-        ...constraint,
+      // An expression, such as `lower(status)`, is no column. It stays in place of an id, so its index does not fit and
+      // goes as a whole: on the columns that are left it would be a stricter rule (BUG-173).
+      const withColumnIds = (item: any) => ({
+        ...item,
         entity_id: node.id,
-        column_ids: constraint.column_names.map((name: string) => node.data.columns.find(column => column.name.toLowerCase() === name.toLowerCase())?.id).filter(Boolean),
-      }));
-      node.data.indexes = tableMetadata.indexes.map((index: any) => ({
-        ...index,
-        entity_id: node.id,
-        column_ids: index.column_names.map((name: string) => node.data.columns.find(column => column.name.toLowerCase() === name.toLowerCase())?.id).filter(Boolean),
-      }));
+        column_ids: item.column_names.map((name: string) => node.data.columns.find(column => column.name.toLowerCase() === name.toLowerCase())?.id ?? name),
+      });
+      Object.assign(node.data, fitTableDetails({
+        constraints: tableMetadata.constraints.map(withColumnIds),
+        indexes: tableMetadata.indexes.map(withColumnIds),
+      }, node.data.columns));
     } else {
       // The table that DBML makes for a `<>` relation is not in the model, so its key is read from the columns.
       const key = node.data.columns.filter(column => column.is_pk);
