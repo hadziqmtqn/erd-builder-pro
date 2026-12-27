@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const app = vi.hoisted(() => ({ file: {} as any, error: vi.fn() }));
 vi.mock('@/lib/localPersistence', () => ({
   setDraftOwner: () => {},
+  getDraftOwner: () => '',
   localPersistence: new Proxy({}, {
     get: (_, method: string) => async (value: any) => {
       if (method === 'saveResource') app.file = structuredClone(value);

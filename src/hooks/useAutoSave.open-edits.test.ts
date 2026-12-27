@@ -5,6 +5,7 @@ vi.mock('react', async original => ({
   useRef: (current: unknown) => ({ current }),
   useCallback: (callback: unknown) => callback,
   useEffect: () => {},
+  useLayoutEffect: () => {},
 }));
 vi.mock('../utils/titleCache', () => ({ saveContentCache: vi.fn() }));
 

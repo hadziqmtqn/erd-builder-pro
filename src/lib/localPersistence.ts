@@ -34,6 +34,9 @@ export function setDraftOwner(userId: string | null | undefined): void {
   currentOwner = userId ? String(userId) : '';
 }
 
+/** The user that drafts are written for now; empty for a guest and after signing out. */
+export const getDraftOwner = (): string => currentOwner;
+
 /** A draft is usable by its owner, and by anyone when it has no owner (made before CLD-012). */
 export function draftBelongsTo(draft: Pick<Draft, 'owner_user_id'>, owner: string): boolean {
   return !draft.owner_user_id || draft.owner_user_id === owner;
