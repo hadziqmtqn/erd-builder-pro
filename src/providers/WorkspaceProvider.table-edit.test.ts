@@ -7,18 +7,20 @@ const disk = vi.hoisted(() => ({ drafts: new Map<string, any>(), files: {} as Re
 const server = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as { uid: string; entities: any[] }[], delay: 0, auth: {} as any }));
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
 
-vi.mock('@/lib/localPersistence', () => {
+vi.mock('@/lib/localPersistence', async () => {
+  const { draftLineage } = await import('@/lib/draft-lineage');
   const draftKey = (type: string, id: string) => `${type}:${id}`;
   const store: Record<string, (...args: any[]) => unknown> = {
     getDraft: (type: string, id: string) => disk.drafts.get(draftKey(type, id)),
-    saveDraft: (type: string, id: string, data: string, isPending: boolean) => {
+    saveDraft: (type: string, id: string, data: string, isPending: boolean, base: any, updatedAt: number) => {
       if (disk.isFull) throw new Error('No space left');
-      disk.drafts.set(draftKey(type, id), { type, id, data, sync_pending: isPending, updated_at: Date.now() });
+      const key = draftKey(type, id);
+      disk.drafts.set(key, { type, id, data, sync_pending: isPending, updated_at: updatedAt, ...draftLineage(disk.drafts.get(key), base, updatedAt) });
     },
     getAllPendingSyncs: () => [...disk.drafts.values()].filter(draft => draft.sync_pending),
-    markSynced: (type: string, id: string, updatedAt: number) => {
-      const draft = disk.drafts.get(draftKey(type, id));
-      if (draft?.updated_at === updatedAt) draft.sync_pending = false;
+    markSynced: (sent: any, version: number) => {
+      const draft = disk.drafts.get(draftKey(sent.type, sent.id));
+      Object.assign(draft, { base_version: version, sync_pending: draft.updated_at !== sent.updated_at });
     },
     getResource: (id: string) => disk.files[id],
     getAllResources: (type: string) => Object.values(disk.files).filter(file => file.type === type),
@@ -44,7 +46,9 @@ vi.mock('@/lib/api', async original => ({
     const [, uid] = path.match(/^\/api\/(?:diagrams|notes)(?:\/save)?\/([^/?]+)$/) ?? [];
     if (!uid) return Response.json(path.includes('/events') ? null : { data: [], total: 0 }, { status: path.includes('/events') ? 404 : 200 });
     if (init?.method === 'POST') {
-      const { entities } = JSON.parse(String(init.body));
+      const { entities, expectedVersion } = JSON.parse(String(init.body));
+      const { version } = server.files[uid];
+      if (expectedVersion !== version) return Response.json({ currentVersion: version }, { status: 409 });
       server.saves.push({ uid, entities });
       Object.assign(server.files[uid], { entities, version: server.files[uid].version + 1 });
     }
@@ -194,6 +198,18 @@ describe('BUG-183 an edit that waits in the table editor', () => {
     await wait(3000);
     expect(describeTables(page.tables)).toBe('posts(title)');
     expect(saved('shop')).toBe('users(email! phone) orders(total)');
+    expect(saved('blog')).toBe('posts(title)');
+  });
+
+  it('is refused when a teammate saved its file in the meantime, also while another ERD opens', async () => {
+    await openShop();
+    Object.assign(server.files.shop, { version: 2, entities: [table('users', 'email', 'added_by_teammate')] });
+    server.files.blog.version = 2;
+    await clickRequired('email');
+    await open('blog');
+    await wait(3000);
+    expect(uploads('shop')).toEqual([]);
+    expect(saved('shop')).toBe('users(email added_by_teammate)');
     expect(saved('blog')).toBe('posts(title)');
   });
 
