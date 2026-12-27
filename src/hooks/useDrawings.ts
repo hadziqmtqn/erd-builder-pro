@@ -6,6 +6,7 @@ import { ShownDocuments } from '../lib/shown-documents';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
 import { reloadedDrawingData } from '../lib/drawing-content';
+import { loadDrawing, type DrawingLoadFailure } from '../lib/drawing-load';
 
 const matchesDrawingId = (drawing: Drawing, uid: string | number) =>
   String(drawing.id) === String(uid) || String(drawing.uid) === String(uid);
@@ -29,6 +30,8 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
   const [activeDrawingUid, setActiveDrawingUid] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isItemLoading, setIsItemLoading] = useState(false);
+  const [drawingLoadFailure, setDrawingLoadFailure] = useState<DrawingLoadFailure | null>(null);
+  const lastOpenRef = useRef(0);
 
   const [drawingsTotal, setDrawingsTotal] = useState(0);
   const [hasMoreDrawings, setHasMoreFiles] = useState(false);
@@ -394,11 +397,12 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
    */
   const selectDrawing = async (uid: string, options?: { silent?: boolean; keepUnsaved?: boolean; isStale?: () => boolean }) => {
     const storedAtStart = storedDataOf(uid);
-    /** The content to show for what was loaded; null when loading failed. */
-    const receiveData = (key: string, loaded: string | null): string => {
+    const open = options?.silent ? lastOpenRef.current : ++lastOpenRef.current;
+    /** The content to show for what was loaded. */
+    const receiveData = (key: string, loaded: string): string => {
       if (!options?.silent) {
-        storedDataRef.current.set(key, loaded ?? '');
-        return loaded ?? '';
+        storedDataRef.current.set(key, loaded);
+        return loaded;
       }
       const current = findDrawing(uid)?.data;
       if (current !== undefined && options.keepUnsaved && !isDrawingSaved(uid)) return current;
@@ -435,66 +439,54 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
         const draftData = normalizeDrawingData(draftPayload?.data);
         const draftShouldWin = !!localDraft?.sync_pending && !!draftData;
 
-        let effectiveData: string | null = null;
-        let serverDrawing: any = null;
-
-        try {
-          const res = await apiFetch(`/api/drawings/${uid}`);
-          if (res.ok) {
-            const d = await res.json();
-            if (!d.is_deleted) {
-              serverDrawing = d;
-              effectiveData = normalizeDrawingData(d.data);
-              if (draftShouldWin) {
-                effectiveData = draftData;
-              }
-            }
-          }
-        } catch (err) {
-          // Network/server failure — fall back to local draft entirely; a reload keeps what is on the canvas
-          effectiveData = options?.silent ? null : draftData;
-        }
-
+        const { drawing: serverDrawing, failure, isUnreachable } = await loadDrawing(uid);
         if (options?.isStale?.()) return;
-        if (draftShouldWin && !effectiveData) {
-          effectiveData = draftData;
-        }
-        const loadedData = effectiveData;
-        effectiveData = receiveData(String(serverDrawing?.uid ?? uid), loadedData);
 
-        // Only proceed if we have a valid drawing (even with empty data)
-        if (effectiveData !== null) {
-          const shownId = String(serverDrawing?.uid ?? uid);
-          // Strokes that stay on the canvas were drawn on the version it showed before, not on this one.
-          if (effectiveData === loadedData) {
-            if (localDraft && draftShouldWin) shown.showDraft(DraftType.DRAWINGS, shownId, localDraft);
-            else if (serverDrawing) shown.showServer(DraftType.DRAWINGS, shownId, serverDrawing);
-          }
-          setDrawings(prev => {
-            const exists = prev.some(existing => matchesDrawingId(existing, uid));
-            const mergedDrawing = draftShouldWin && draftPayload
-              ? {
-                  ...(serverDrawing || { uid, id: uid }),
-                  ...draftPayload,
-                  uid: (serverDrawing?.uid ?? uid),
-                  id: (serverDrawing?.id ?? uid),
-                  data: effectiveData,
-                }
-              : {
-                  ...(serverDrawing || { uid, id: uid }),
-                  data: effectiveData,
-                };
-            if (exists) {
-              return prev.map(existing => matchesDrawingId(existing, uid)
-                ? { ...existing, ...mergedDrawing }
-                : existing
-              );
-            }
-            // Drawing not yet in state — use server response if available, else minimal entry
-            return [{ ...mergedDrawing } as Drawing, ...prev];
-          });
-          setActiveDrawingUid(String((serverDrawing?.uid ?? uid)));
+        // Without a connection, the copy this browser saved last still opens; a reload keeps what is on the canvas.
+        const useCopy = draftShouldWin || (!!isUnreachable && !options?.silent && !!draftData);
+        const loadedData = useCopy ? draftData : serverDrawing ? normalizeDrawingData(serverDrawing.data) : null;
+        if (loadedData === null) {
+          if (options?.silent || open !== lastOpenRef.current) return;
+          // The page can open a file twice at once; the other answer already shows it.
+          if (activeDrawingUidRef.current === uid && findDrawing(uid)?.data !== undefined) return;
+          // No file is open now, so there is no canvas and nothing to save (BUG-202).
+          setDrawingLoadFailure({ uid, reason: failure ?? 'failed' });
+          setActiveDrawingUid(null);
+          return;
         }
+
+        const shownId = String(serverDrawing?.uid ?? uid);
+        const effectiveData = receiveData(shownId, loadedData);
+        // Strokes that stay on the canvas were drawn on the version it showed before, not on this one.
+        if (effectiveData === loadedData) {
+          if (localDraft && useCopy) shown.showDraft(DraftType.DRAWINGS, shownId, localDraft);
+          else if (serverDrawing) shown.showServer(DraftType.DRAWINGS, shownId, serverDrawing);
+        }
+        setDrawings(prev => {
+          const exists = prev.some(existing => matchesDrawingId(existing, uid));
+          const mergedDrawing = draftShouldWin && draftPayload
+            ? {
+                ...(serverDrawing || { uid, id: uid }),
+                ...draftPayload,
+                uid: (serverDrawing?.uid ?? uid),
+                id: (serverDrawing?.id ?? uid),
+                data: effectiveData,
+              }
+            : {
+                ...(serverDrawing || { uid, id: uid }),
+                data: effectiveData,
+              };
+          if (exists) {
+            return prev.map(existing => matchesDrawingId(existing, uid)
+              ? { ...existing, ...mergedDrawing }
+              : existing
+            );
+          }
+          // Drawing not yet in state — use server response if available, else minimal entry
+          return [{ ...mergedDrawing } as Drawing, ...prev];
+        });
+        setDrawingLoadFailure(null);
+        setActiveDrawingUid(shownId);
       }
     } finally {
       setIsItemLoading(false);
@@ -522,5 +514,6 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
     selectDrawing,
     isLoading,
     isItemLoading,
+    drawingLoadFailure,
   };
 }
