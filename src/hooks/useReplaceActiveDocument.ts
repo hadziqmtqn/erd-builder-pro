@@ -4,7 +4,7 @@ import { DraftType } from '../types';
 import { apiFetch } from '../lib/api';
 import type { OpenFileEdits } from '../lib/open-file-edits';
 import { serializePaneSync } from '../lib/pane-sync';
-import { LOAD_LATEST_EVENT, requestLoadLatest, setAsideDraft, type LoadLatestRequest } from './useSyncService';
+import { LOAD_LATEST_EVENT, loadLatestVersion, setAsideDraft, type LoadLatestRequest } from './useSyncService';
 
 /** The open Note or Flowchart, with what its feature offers to replace the content. */
 export interface ReplaceableDocument {
@@ -61,7 +61,7 @@ export function useReplaceActiveDocument(
         id: `load-latest:${type}:${uid}`,
         duration: Infinity,
         description: 'Your edits are still here and nothing was overwritten.',
-        action: { label: 'Try again', onClick: () => { requestLoadLatest({ type, id: uid }); } },
+        action: { label: 'Try again', onClick: () => loadLatestVersion(type, uid) },
       });
     } finally {
       edits.replacing = null;

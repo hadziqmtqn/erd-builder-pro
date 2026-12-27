@@ -143,4 +143,27 @@ describe('Load latest (BUG-191)', () => {
     expect(resolved).toHaveBeenCalledOnce();
     expect([...drafts]).toEqual([['notes:file:recovery', 'mine']]);
   });
+
+  it('is asked again from "Try again", also after the user has opened another file', async () => {
+    const { replace } = setup();
+    respond = async () => new Response('{}', { status: 500 });
+    await replace();
+    const tryAgain = toastError.mock.calls[0][1].action.onClick;
+    const resolved = vi.fn();
+    window.addEventListener('document-conflict-resolved', resolved);
+
+    await tryAgain();
+    expect(resolved).toHaveBeenCalledOnce();
+    expect([...drafts]).toEqual([['notes:file:recovery', 'mine']]);
+
+    drafts.clear();
+    drafts.set('notes:file', 'mine');
+    const replaceAgain = vi.fn(async () => {});
+    useLoadLatestRequests(DraftType.NOTES, { id: 1, uid: 'file' }, replaceAgain);
+    effects.forEach(effect => effect());
+    await tryAgain();
+    expect(replaceAgain).toHaveBeenCalledOnce();
+    expect(resolved).toHaveBeenCalledOnce();
+    expect([...drafts]).toEqual([['notes:file', 'mine']]);
+  });
 });

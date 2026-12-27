@@ -335,6 +335,14 @@ export async function setAsideDraft(type: DraftType, id: string | number): Promi
   await localPersistence.deleteDraft(type, id);
 }
 
+/** Load latest: the editor that shows the file loads it. When none does, the draft makes way, so the file opens with it. */
+export async function loadLatestVersion(type: DraftType, id: string | number): Promise<void> {
+  if (requestLoadLatest({ type, id: String(id) })) return;
+  await setAsideDraft(type, id);
+  await clearCachedDiagramVersion(documentVersionKey(type, id));
+  window.dispatchEvent(new CustomEvent('document-conflict-resolved'));
+}
+
 /** Offers the server's latest version of an open file in place; any local draft is kept as a recovery copy first. */
 export function offerLatestVersion(
   type: DraftType,
@@ -347,12 +355,7 @@ export function offerLatestVersion(
     description: message.description,
     action: {
       label: 'Load latest',
-      onClick: async () => {
-        if (requestLoadLatest({ type, id: String(id) })) return;
-        await setAsideDraft(type, id);
-        await clearCachedDiagramVersion(documentVersionKey(type, id));
-        window.dispatchEvent(new CustomEvent('document-conflict-resolved'));
-      },
+      onClick: () => loadLatestVersion(type, id),
     },
   });
 }
