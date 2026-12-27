@@ -59,7 +59,7 @@ export default function PropertiesPanel({
   headerActions,
   dbmlReadOnly = false,
 }: PropertiesPanelProps) {
-  const { editingEntity, setEditingEntity, syncWithParent, cancelPendingSync } = useEditingEntity(selectedEntity, onUpdateEntity, waitingEditRef);
+  const { editingEntity, setEditingEntity, typeText, syncWithParent, cancelPendingSync, sendWaitingEdit } = useEditingEntity(selectedEntity, onUpdateEntity, waitingEditRef);
   const [activeEditorTab, setActiveEditorTab] = useState<'properties' | 'schema' | 'dbml'>('properties');
   const [openAttributeColumnId, setOpenAttributeColumnId] = useState<string | null>(null);
   const [auditColumnSelection, setAuditColumnSelection] = useState<Record<string, boolean>>(
@@ -98,7 +98,7 @@ export default function PropertiesPanel({
   if (!selectedEntity || !editingEntity) return null;
 
   const handleEntityNameChange = (name: string) => {
-    setEditingEntity({ ...editingEntity, name });
+    typeText({ ...editingEntity, name });
   };
 
   const handleColorChange = (color: string) => {
@@ -168,11 +168,25 @@ export default function PropertiesPanel({
     syncWithParent(updated, true); // CRITICAL: Immediate save for normalization
   };
 
-  const updateColumnLocal = (colId: string, updates: Partial<Column>) => {
-    setEditingEntity({
+  /** The table with an edit of one column, as it is sent. */
+  const withColumn = (colId: string, updates: Partial<Column>): Entity => ({
+    ...editingEntity,
+    columns: editingEntity.columns.map(c => {
+      if (c.id !== colId) return c;
+      const next = { ...c, ...updates };
+      const defaultValue = normalizeColumnDefault(next.default_value, Boolean(next.is_nullable));
+      return Boolean(next.is_nullable) && !defaultValue
+        ? { ...next, default_value: 'NULL' }
+        : { ...next, default_value: defaultValue };
+    }),
+  });
+
+  /** Shows text that is still being typed; `left` is what leaving the field makes of it. */
+  const updateColumnLocal = (colId: string, updates: Partial<Column>, left: Partial<Column> = updates) => {
+    typeText({
       ...editingEntity,
       columns: editingEntity.columns.map(c => c.id === colId ? { ...c, ...updates } : c),
-    });
+    }, withColumn(colId, left));
   };
 
   const updateColumnSync = (colId: string, updates: Partial<Column>, immediate: boolean = false) => {
@@ -185,18 +199,7 @@ export default function PropertiesPanel({
         ...(!supportsNumericPrecision(updates.type) && { numeric_precision: null, numeric_scale: null }),
       };
     }
-    const updated = {
-      ...editingEntity,
-      columns: editingEntity.columns.map(c => {
-        if (c.id !== colId) return c;
-        const next = { ...c, ...updates };
-        const defaultValue = normalizeColumnDefault(next.default_value, Boolean(next.is_nullable));
-        return Boolean(next.is_nullable) && !defaultValue
-          ? { ...next, default_value: 'NULL' }
-          : { ...next, default_value: defaultValue };
-      }),
-    };
-    syncWithParent(updated, immediate);
+    syncWithParent(withColumn(colId, updates), immediate);
   };
 
   const handleReorder = (reorderedColumns: Column[]) => {
@@ -467,7 +470,7 @@ export default function PropertiesPanel({
                   }}
                   placeholder="Column name"
                   value={col.name}
-                  onChange={(e) => updateColumnLocal(col.id, { name: e.target.value })}
+                  onChange={(e) => updateColumnLocal(col.id, { name: e.target.value }, { name: e.target.value.trim() })}
                   onBlur={(e) => updateColumnSync(col.id, { name: e.target.value.trim() })}
                   className="h-8 min-w-0 flex-1 text-xs font-bold bg-background/50 border-border/50 focus-visible:ring-1 shadow-sm transition-all"
                 />
@@ -571,7 +574,11 @@ export default function PropertiesPanel({
 
                 <Popover
                   open={openAttributeColumnId === col.id}
-                  onOpenChange={(open) => setOpenAttributeColumnId(open ? col.id : null)}
+                  onOpenChange={(open) => {
+                    setOpenAttributeColumnId(open ? col.id : null);
+                    // Esc removes the fields before they lose the focus.
+                    if (!open) sendWaitingEdit();
+                  }}
                 >
                   <PopoverTrigger
                     render={
@@ -612,7 +619,7 @@ export default function PropertiesPanel({
                       <Input
                         id={`default-${col.id}`}
                         value={col.default_value ?? (Boolean(col.is_nullable) ? 'NULL' : '')}
-                        onChange={(e) => updateColumnLocal(col.id, { default_value: e.target.value })}
+                        onChange={(e) => updateColumnLocal(col.id, { default_value: e.target.value }, { default_value: e.target.value.trim() || null })}
                         onBlur={(e) => updateColumnSync(col.id, { default_value: e.target.value.trim() || null })}
                         placeholder="NULL, 0, CURRENT_TIMESTAMP, 'pending'"
                         className="h-8 text-sm"
@@ -624,7 +631,7 @@ export default function PropertiesPanel({
                       <Textarea
                         id={`comment-${col.id}`}
                         value={col.comment || ''}
-                        onChange={(e) => updateColumnLocal(col.id, { comment: e.target.value })}
+                        onChange={(e) => updateColumnLocal(col.id, { comment: e.target.value }, { comment: e.target.value.trim() })}
                         onBlur={(e) => updateColumnSync(col.id, { comment: e.target.value.trim() })}
                         placeholder="Add a comment"
                         className="min-h-20 resize-y text-sm"

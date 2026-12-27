@@ -16,7 +16,8 @@ interface WaitingTableEditParams {
 /**
  * An edit made with a button in the table editor waits there for 300 ms, so that a drag in the color picker is one edit.
  * Until then neither the canvas nor the auto-save knows about it, so whatever leaves the file or the page has to send it
- * first (BUG-183). Closing the editor sends it too, see `useEditingEntity`.
+ * first (BUG-183). Text that is typed there waits in the same way until its field is left (BUG-188). Closing the editor
+ * sends it too, see `useEditingEntity`.
  */
 export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts }: WaitingTableEditParams) {
   const waitingTableEditRef: WaitingEditRef = useRef(null);
