@@ -248,7 +248,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 ## DB Client Keys (BUG-187)
 
 - A PostgreSQL constraint name is unique per table only. Read keys from `pg_constraint` by table id, never by name from `information_schema`, and look them up per table: a CTE with the keys of every table is read again for each table.
-- The column form sends the foreign key of its column with every save. `foreignKeyStatements` (`structure-helpers.ts`) leaves one that did not change alone, refuses to change one over several columns, and keeps a replaced one `DEFERRABLE`.
+- The column form sends the foreign key of its column with every save. `foreignKeyStatements` (`structure-foreign-key.ts`) leaves one that did not change alone, refuses to change one over several columns, and keeps a replaced one `DEFERRABLE`.
 
 ## Public Share Links (BUG-142)
 
