@@ -262,6 +262,13 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - Every `getPublic` controller uses `isShareOwner` (`server/lib/share-access.ts`): only the creator who can still open the file's Team skips the access token and expiry. Read the visitor with `resolveRequestUserId`, never with `supabase.auth` directly (it is null outside Supabase mode).
 - A 401 from `/api/<feature>/public/` asks for the access token, so the global 401 interceptor ignores it.
 
+## DB Client Values (BUG-193)
+
+- The DB Client reads rows only through `readRows` (`server/lib/db-connectors/exact-rows.ts`). It takes every value as the database writes it, before the driver makes a Date, a Buffer or a rounded number of it. A value that is more than text, a number or a boolean travels as a small object (`DbCell` in `src/lib/db-cell.ts`: `hex`, `number`, `json`, `array`).
+- Show and edit such a value with `cellText`, write it in a JSON export with `cellJson`, and write SQL and CSV only with `src/lib/db-row-export.ts`. Never use `String(value)`, `JSON.stringify(row)` or `new Date()` on a row. The server turns the objects of a key or a changed row back with `rowParameters`.
+- A MySQL `TIMESTAMP` depends on the time zone of the session: a SQL export reads it in UTC and its file sets the same time zone around the INSERT lines (`insertFrame`).
+- `npm run test:db-client:integration` writes every column type out and in again on MySQL and PostgreSQL.
+
 ## Account Update — Mode-Aware
 
 | Mode | Behavior |

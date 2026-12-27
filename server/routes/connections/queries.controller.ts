@@ -1,6 +1,7 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { randomUUID } from "crypto";
 import { prisma } from "../../lib/prisma.js";
+import { readRows } from "../../lib/db-connectors/exact-rows.js";
 import { getConnector } from "../../lib/db-connectors/registry.js";
 import { buildCatalogConnectionInfo } from "./middleware.js";
 import * as catalogsService from "./catalogs.service.js";
@@ -96,14 +97,8 @@ export async function runQuery(req: ExpressRequest, res: ExpressResponse) {
     if (runId) activeQueries.set(`${userId}:${runId}`, connected.cancel);
     const started = Date.now();
     try {
-      if (info.type === "postgresql") {
-        const result = await (client as any).query(sql);
-        const rows = limited ? result.rows.slice(0, limited.maxRows) : result.rows;
-        return res.json({ columns: result.fields.map((f: any) => f.name), rows, truncated: limited ? result.rows.length > limited.maxRows : false, durationMs: Date.now() - started, mode });
-      }
-      const [rows, fields] = await (client as any).execute(sql);
-      const values = Array.isArray(rows) ? rows : [];
-      res.json({ columns: (fields || []).map((f: any) => f.name || f.column || f), rows: limited ? values.slice(0, limited.maxRows) : values, truncated: limited ? values.length > limited.maxRows : false, durationMs: Date.now() - started, mode });
+      const { columns, rows } = await readRows(info.type, client, sql);
+      res.json({ columns, rows: limited ? rows.slice(0, limited.maxRows) : rows, truncated: limited ? rows.length > limited.maxRows : false, durationMs: Date.now() - started, mode });
     } finally {
       if (runId) activeQueries.delete(`${userId}:${runId}`);
       release();
