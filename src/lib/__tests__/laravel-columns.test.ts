@@ -139,10 +139,19 @@ describe('Laravel enums (BUG-177)', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('keeps the schema readable when two enums get the same name', () => {
-    const { types, warnings } = migrate(create('order', "enum('item_status', ['open', 'done'])"), create('Order_Item', "enum('status', ['new'])", "string('note')"));
+  it('numbers the enums that get the same name and have other values', () => {
+    const { types, warnings } = migrate(
+      create('order', "enum('item_status', ['open', 'done'])"),
+      create('Order_Item', "enum('status', ['new'])", "enum('status_2', ['a'])"),
+      create('order_item-status', "enum('2', ['a'])"),
+    );
 
-    expect(types).toEqual({ 'order.item_status': 'ENUM order_item_status [open, done]', 'order_item.status': 'VARCHAR', 'order_item.note': 'VARCHAR' });
-    expect(warnings).toEqual(['Order_Item: the enum of status was mapped to VARCHAR because DBML gives it the same name as the one of order.item_status']);
+    expect(types).toEqual({
+      'order.item_status': 'ENUM order_item_status [open, done]',
+      'order_item.status': 'ENUM Order_Item_status_2 [new]',
+      'order_item.status_2': 'ENUM Order_Item_status_2_2 [a]',
+      'order_item-status.2': 'ENUM Order_Item_status_2_2 [a]',
+    });
+    expect(warnings).toEqual([]);
   });
 });

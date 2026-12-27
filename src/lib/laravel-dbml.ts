@@ -13,26 +13,23 @@ function settings(...items: (string | false | undefined)[]) {
 
 /**
  * The DBML type of each enum column, and the enums. DBML names an enum after its table and column, so two columns can ask for
- * the same name, such as order.item_status and order_item.status. They share the enum when it has the same values.
+ * the same name, such as order.item_status and order_item.status. They share the enum when it has the same values, and the
+ * second gets a number when not, as on the canvas.
  */
 function nameEnums(tables: Table[]) {
   const types = new Map<Column, string>();
-  const enums = new Map<string, { name: string; column: string; values: string }>();
-  const warnings: string[] = [];
+  const enums = new Map<string, { name: string; values: string }>();
   for (const table of tables) for (const column of table.columns) {
     if (!column.values) continue;
-    const name = recommendedDBMLEnumName(table.name, column.name);
     const values = column.values.map(value => `  "${value.replaceAll("'", "\\'")}"\n`).join('');
-    const first = enums.get(name.toLowerCase());
-    if (!first) enums.set(name.toLowerCase(), { name, column: `${table.name}.${column.name}`, values });
-    else if (first.values !== values) {
-      warnings.push(`${table.name}: the enum of ${column.name} was mapped to VARCHAR because DBML gives it the same name as the one of ${first.column}`);
-      types.set(column, 'VARCHAR');
-      continue;
-    }
-    types.set(column, first?.name ?? name);
+    const recommended = recommendedDBMLEnumName(table.name, column.name);
+    let name = recommended;
+    for (let number = 2; (enums.get(name.toLowerCase())?.values ?? values) !== values; number += 1) name = `${recommended}_${number}`;
+    const known = enums.get(name.toLowerCase()) ?? { name, values };
+    enums.set(name.toLowerCase(), known);
+    types.set(column, known.name);
   }
-  return { types, blocks: [...enums.values()].map(({ name, values }) => `Enum ${name} {\n${values}}`), warnings };
+  return { types, blocks: [...enums.values()].map(({ name, values }) => `Enum ${name} {\n${values}}`) };
 }
 
 function columnLine(column: Column, type: string) {
@@ -53,8 +50,8 @@ function refLine(table: Table, { column, targetTable, targetColumn, onDelete, on
   return `Ref: ${identifier(table.name)}.${identifier(column)} > ${identifier(targetTable)}.${identifier(targetColumn)}${settings(onDelete && `delete: ${onDelete}`, onUpdate && `update: ${onUpdate}`)}`;
 }
 
-export function tablesToDBML(tables: Table[]): { dbml: string; warnings: string[] } {
-  const { types, blocks, warnings } = nameEnums(tables);
+export function tablesToDBML(tables: Table[]): string {
+  const { types, blocks } = nameEnums(tables);
   const tableBlocks = tables.map(table => [
     `Table ${identifier(table.name)} {`,
     ...table.columns.map(column => columnLine(column, types.get(column) ?? column.type)),
@@ -62,5 +59,5 @@ export function tablesToDBML(tables: Table[]): { dbml: string; warnings: string[
     '}',
   ].join('\n'));
   const refs = tables.flatMap(table => table.relations.map(relation => refLine(table, relation)));
-  return { dbml: [...blocks, ...tableBlocks, ...refs].join('\n\n'), warnings };
+  return [...blocks, ...tableBlocks, ...refs].join('\n\n');
 }
