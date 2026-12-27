@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { DraftType } from '../types';
 import { BroadcastMessageType } from './useBroadcastChannel';
+import { HELD_EDIT_RETRY_MS, type OpenFileEdits } from '../lib/open-file-edits';
 
 // ──────────────────────────────────────────
 // Props
@@ -20,8 +21,8 @@ export interface UseFlowchartChangeHandlerParams {
   broadcastMessage: (type: any, draftType: any, id: any) => void;
   triggerDebouncedSync: () => void;
   /** Parent state values */
-  isRefreshing: boolean;
   isFlowchartItemLoading: boolean;
+  edits: OpenFileEdits;
 }
 
 // ──────────────────────────────────────────
@@ -31,6 +32,8 @@ export interface UseFlowchartChangeHandlerReturn {
   handleFlowchartChange: (nodesData: any[], edgesData: any[]) => void;
   /** Timeout ref for auto-save — shared with useAutoSave for flushPendingSaves */
   flowchartsSaveTimeoutRef: React.MutableRefObject<NodeJS.Timeout | null>;
+  /** Drops the edit of this flowchart that is not uploaded yet */
+  cancelPendingFlowchartSave: (id: string) => void;
 }
 
 // ──────────────────────────────────────────
@@ -53,8 +56,8 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
     setFlowcharts,
     broadcastMessage,
     triggerDebouncedSync,
-    isRefreshing,
     isFlowchartItemLoading,
+    edits,
   } = params;
 
   const flowchartsSaveTimeout = useRef<NodeJS.Timeout | null>(null);
@@ -73,6 +76,8 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
     const stored = flowchartsRef.current.find(f => String(f.id) === String(flowchartId) || (f.uid && String(f.uid) === String(flowchartId)));
     if (stored?.data === dataString) return;
 
+    edits.revision += 1;
+
     // Skip if data hasn't actually changed (prevents re-render loop)
     setFlowcharts(prev => {
       const existing = prev.find(f => String(f.id) === String(flowchartId) || (f.uid && String(f.uid) === String(flowchartId)));
@@ -82,32 +87,55 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
 
     setIsLocalSaving(true);
     if (flowchartsSaveTimeout.current) clearTimeout(flowchartsSaveTimeout.current);
+    edits.waiting = null;
 
     // SAFETY: Flowchart ID Validation Guard
     if (lastLoadedFlowchartIdRef.current !== activeFlowchartId) return;
 
     // Write the local draft now: a reload inside the delay below used to drop the last edit (BUG-047).
     // The timer saves again with the latest title before it uploads.
-    if (stored && !isRefreshing && !isFlowchartItemLoading) void saveFlowchart({ ...stored, data: dataString });
+    if (stored && !isFlowchartItemLoading && edits.replacing !== String(flowchartId)) {
+      edits.writing = Promise.resolve(saveFlowchart({ ...stored, data: dataString }));
+    }
 
-    flowchartsSaveTimeout.current = setTimeout(async () => {
-      // SAFETY: Wait if still loading/refreshing
-      if (isRefreshing || isFlowchartItemLoading) return;
+    const save = async () => {
+      // Load latest or Restore version is replacing this flowchart: it drops this edit once the new content is on screen,
+      // and lets it go on when that content could not be loaded (BUG-191).
+      if (edits.replacing === String(flowchartId)) {
+        flowchartsSaveTimeout.current = setTimeout(save, HELD_EDIT_RETRY_MS);
+        return;
+      }
+      edits.waiting = null;
+      // SAFETY: a flowchart that is still being opened shows an empty canvas, which must never be saved. A refresh does
+      // not count: it keeps the edit on screen.
+      if (isFlowchartItemLoading) { setIsLocalSaving(false); return; }
 
       const currentFlowchart = flowchartsRef.current.find(f => String(f.id) === String(flowchartId) || (f.uid && String(f.uid) === String(flowchartId)));
       if (!currentFlowchart) return;
 
-      await saveFlowchart({
+      const writing = Promise.resolve(saveFlowchart({
         ...currentFlowchart,
         data: dataString
-      });
+      }));
+      edits.writing = writing;
+      await writing;
 
       lastSaveCallRef.current = Date.now();
       setIsLocalSaving(false);
       triggerDebouncedSync();
       broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.FLOWCHART, flowchartId);
-    }, 1500);
-  }, [activeFlowchartId, saveFlowchart, setFlowcharts, triggerDebouncedSync, isRefreshing, isFlowchartItemLoading, broadcastMessage, isIncomingSyncRef, flowchartsRef, lastLoadedFlowchartIdRef, lastSaveCallRef, setIsLocalSaving]);
+    };
+    edits.waiting = String(flowchartId);
+    flowchartsSaveTimeout.current = setTimeout(save, 1500);
+  }, [activeFlowchartId, saveFlowchart, setFlowcharts, triggerDebouncedSync, isFlowchartItemLoading, edits, broadcastMessage, isIncomingSyncRef, flowchartsRef, lastLoadedFlowchartIdRef, lastSaveCallRef, setIsLocalSaving]);
 
-  return { handleFlowchartChange, flowchartsSaveTimeoutRef: flowchartsSaveTimeout };
+  const cancelPendingFlowchartSave = useCallback((id: string) => {
+    if (edits.waiting !== id) return;
+    if (flowchartsSaveTimeout.current) clearTimeout(flowchartsSaveTimeout.current);
+    flowchartsSaveTimeout.current = null;
+    edits.waiting = null;
+    setIsLocalSaving(false);
+  }, [edits, setIsLocalSaving]);
+
+  return { handleFlowchartChange, flowchartsSaveTimeoutRef: flowchartsSaveTimeout, cancelPendingFlowchartSave };
 }

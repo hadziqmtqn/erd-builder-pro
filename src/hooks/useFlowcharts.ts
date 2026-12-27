@@ -5,6 +5,8 @@ import { localPersistence } from '../lib/localPersistence';
 import { findGuestFile } from '../lib/guest-files';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
+import { editorDocumentPath, rememberShownVersion, versionsAhead } from '../lib/diagramVersioning';
+import { announceReplacedContent, createOpenFileEdits } from '../lib/open-file-edits';
 
 export function useFlowcharts(isGuest: boolean = false) {
   const [flowcharts, setFlowcharts] = useState<Flowchart[]>([]);
@@ -14,6 +16,7 @@ export function useFlowcharts(isGuest: boolean = false) {
 
   const [flowchartsTotal, setFlowchartsTotal] = useState(0);
   const [hasMoreFlowcharts, setHasMoreFlowcharts] = useState(false);
+  const [flowchartEdits] = useState(createOpenFileEdits);
   const flowchartsRef = useRef<Flowchart[]>(flowcharts);
   const activeFlowchartIdRef = useRef(activeFlowchartId);
 
@@ -338,6 +341,7 @@ export function useFlowcharts(isGuest: boolean = false) {
 
   const selectFlowchart = async (uid: string, options?: { silent?: boolean; fallbackFlowchart?: any }) => {
     if (!options?.silent) setIsItemLoading(true);
+    const revisionAtStart = flowchartEdits.revision;
     try {
       const localDraft = await localPersistence.getDraft(DraftType.FLOWCHART, uid);
       const draftPayload = localDraft ? parseFlowchartPayload(localDraft.data) : null;
@@ -359,10 +363,16 @@ export function useFlowcharts(isGuest: boolean = false) {
         });
         setActiveFlowchartId(localData.uid ?? uid);
       } else {
-        const res = await apiFetch(`/api/flowcharts/${uid}`);
+        const res = await apiFetch(editorDocumentPath('flowcharts', uid));
         if (res.ok) {
           const f = await res.json();
           if (!f.is_deleted) {
+            const ahead = await versionsAhead(DraftType.FLOWCHART, f);
+            // An edit that waits for its save, or is made while a file on screen is refreshed, stays. It is still based on the
+            // older version, so the server refuses it when someone else saved. An answer from before this browser's own last
+            // save changes nothing either (BUG-191).
+            const keepsShown = Boolean(options?.silent)
+              && (flowchartEdits.waiting === uid || flowchartEdits.revision !== revisionAtStart || ahead < 0);
             const mergedFlowchart = draftShouldWin
               ? {
                   ...f,
@@ -380,7 +390,7 @@ export function useFlowcharts(isGuest: boolean = false) {
               if (exists) {
                 return prev.map(existing =>
                   (existing.uid && String(existing.uid) === String(mergedFlowchart.uid)) || String(existing.id) === String(mergedFlowchart.id)
-                    ? { ...existing, ...mergedFlowchart }
+                    ? { ...existing, ...mergedFlowchart, data: keepsShown ? existing.data ?? mergedFlowchart.data : mergedFlowchart.data }
                     : existing
                 );
               } else {
@@ -388,6 +398,10 @@ export function useFlowcharts(isGuest: boolean = false) {
                 return [...prev, mergedFlowchart];
               }
             });
+            if (!keepsShown && !draftShouldWin) {
+              void rememberShownVersion(DraftType.FLOWCHART, f);
+              if (ahead > 0) announceReplacedContent(String(f.uid ?? uid));
+            }
             setActiveFlowchartId(mergedFlowchart.uid ?? uid);
           } else if (draftShouldWin && draftPayload) {
             const fallback = options?.fallbackFlowchart || {};
@@ -429,6 +443,13 @@ export function useFlowcharts(isGuest: boolean = false) {
     }
   };
 
+  /** Puts the server's version on screen for Load latest and Restore version, whatever was edited here (BUG-191). */
+  const showLatestFlowchart = useCallback((loaded: Flowchart) => {
+    flowchartEdits.revision += 1; // A refresh that is still loading must not bring back an older answer.
+    announceReplacedContent(String(loaded.uid ?? loaded.id));
+    setFlowcharts(prev => prev.map(f => matchesFlowchartId(f, loaded.uid ?? loaded.id) ? { ...f, ...loaded } : f));
+  }, [flowchartEdits]);
+
   return {
     flowcharts,
     setFlowcharts,
@@ -446,6 +467,8 @@ export function useFlowcharts(isGuest: boolean = false) {
     flowchartsTotal,
     isLoading,
     isItemLoading,
-    selectFlowchart
+    selectFlowchart,
+    showLatestFlowchart,
+    flowchartEdits
   };
 }

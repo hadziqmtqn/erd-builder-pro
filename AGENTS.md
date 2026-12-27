@@ -58,6 +58,12 @@ Editor onUpdate → handleNoteChange (debounced 800ms)
 
 `saveNote` calls `setNotes` directly — redundant with debounced handler but harmless.
 
+### Loading an open Note or Flowchart again (BUG-191)
+- **Refresh, role change, focus sync** (`refreshActiveDocument`, `silent`): an edit made before or during the load stays on screen and is saved. **Load latest and Restore version** (`replaceActiveDocument`) show the server's version and drop the edit; when that version cannot be loaded, nothing changes and the user can try again.
+- The known version (`diagram_versions`) says what the content on screen is based on. Load with `editorDocumentPath()`, so `apiFetch` does not take over the version, and call `rememberShownVersion()` only when the loaded content is shown. Otherwise the next save overwrites a newer version instead of getting a 409.
+- `OpenFileEdits` (`src/lib/open-file-edits.ts`) is the state the autosave, the loader and Load latest share. Do not put `isRefreshing` back in the save timers: it is the value from the render that made the edit.
+- Load latest is answered by the mounted editor route (`useLoadLatestRequests`), because in split view the workspace behind the panes has the same file open.
+
 ### Cross-Feature Session Scoping
 **Architecture decision**: Use `project_id` on `ai_chat_sessions` as truth source, **not** `referenced_file_info` (JSONB). `referenced_file_info` is a cache that goes stale — files deleted/moved invalidate references. With `project_id`, dynamic queries of all files per project run on every `sendMessage()` — always fresh, zero maintenance.
 

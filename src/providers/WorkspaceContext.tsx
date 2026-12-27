@@ -102,6 +102,8 @@ export interface WorkspaceContextValue {
   handleDrawingSelect: (uid: string, options?: { silent?: boolean }) => Promise<void>;
   handleFlowchartSelect: (id: any, options?: { silent?: boolean }) => Promise<void>;
   refreshActiveDocument: () => Promise<void>;
+  /** Shows the server's version of the open file and drops what was edited here; `refreshActiveDocument` keeps an edit. */
+  replaceActiveDocument: (onLoad?: () => void) => Promise<void>;
   refreshTeamScope: () => Promise<void>;
   flushPendingSaves: () => Promise<void>;
   teamScopeVersion: number;
@@ -109,7 +111,7 @@ export interface WorkspaceContextValue {
 
   // Content
   handleNoteChange: (content: string) => void;
-  cancelPendingNoteSaves: () => void;
+  cancelPendingNoteSaves: (uid?: string) => void;
   handleDrawingChange: (data: string) => void;
   handleFlowchartChange: (nodes: any[], edges: any[]) => void;
   handleEntityUpdate: (entity: Entity, options?: { immediate?: boolean }) => Promise<void>;

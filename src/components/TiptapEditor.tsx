@@ -66,6 +66,7 @@ import { FlowchartFromJsonDialog } from '@/components/ai/FlowchartFromJsonDialog
 import { CODE_BLOCK_CONVERT_EVENT, type CodeBlockConversionDetail } from './editor/extensions/ExecutableCodeBlock';
 import { openNotesCompanion } from './editor/extensions/CompanionReference';
 import { useNoteCommentAnchor } from '@/hooks/useNoteCommentAnchor';
+import { htmlContent, useNoteContentRequests } from '@/hooks/useNoteContentRequests';
 import { NOTE_PANE_SNAPSHOT } from '@/lib/file-panes';
 import { NoteCommentsLayer } from '@/components/notes/NoteCommentsLayer';
 import type { CommentFileRef } from '@/lib/fileComments';
@@ -585,12 +586,6 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     };
   }, [editor, setSelectionText, disableAISelection]);
 
-  // Normalize HTML for comparison — preserves format attrs (style) but strips
-  // Tiptap normalization noise (empty class, whitespace). Used to detect real
-  // content changes including format-only edits like text alignment.
-  const htmlContent = (html: string) =>
-    html.replace(/\s*class=""\s*/g, '').replace(/\s+/g, ' ').trim();
-
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const recentLocalContentRef = useRef<string[]>([]);
@@ -643,6 +638,14 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     window.addEventListener(NOTE_PANE_SNAPSHOT, snapshot);
     return () => window.removeEventListener(NOTE_PANE_SNAPSHOT, snapshot);
   }, [editor, isReadOnly, documentUid, rememberLocalContent]);
+  const reportChange = React.useCallback(() => {
+    onChangeTimeoutRef.current = null;
+    if (!editor || !onChangeRef.current) return;
+    const latestHtml = editor.getHTML();
+    rememberLocalContent(latestHtml);
+    onChangeRef.current(latestHtml);
+  }, [editor, rememberLocalContent]);
+  useNoteContentRequests({ editor, documentUid, onChangeTimeoutRef, recentLocalContentRef, reportChange });
   const headingUpdateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const { requestCommentAtBlock, requestCommentAtSelection } = useNoteCommentAnchor({
     editor,
@@ -695,13 +698,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
       if (onChangeTimeoutRef.current) {
         clearTimeout(onChangeTimeoutRef.current);
       }
-      onChangeTimeoutRef.current = setTimeout(() => {
-        if (onChangeRef.current) {
-          const latestHtml = editor.getHTML();
-          rememberLocalContent(latestHtml);
-          onChangeRef.current(latestHtml);
-        }
-      }, 150);
+      onChangeTimeoutRef.current = setTimeout(reportChange, 150);
 
       if (headingUpdateTimeoutRef.current) {
         clearTimeout(headingUpdateTimeoutRef.current);
@@ -747,7 +744,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
         clearTimeout(headingUpdateTimeoutRef.current);
       }
     };
-  }, [editor, rememberLocalContent]);
+  }, [editor, reportChange]);
 
   const openLinkDialog = () => {
     if (editor) {

@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react';
 import { Note, DraftType } from '../types';
 import { BroadcastMessageType } from './useBroadcastChannel';
 import { saveContentCache } from '../utils/titleCache';
+import { HELD_EDIT_RETRY_MS, type OpenFileEdits } from '../lib/open-file-edits';
 
 // ──────────────────────────────────────────
 // Props
@@ -21,8 +22,8 @@ export interface UseNoteChangeHandlerParams {
   broadcastMessage: (type: any, draftType: any, id: any) => void;
   syncDrafts: () => Promise<void>;
   /** State values */
-  isRefreshing: boolean;
   isNoteItemLoading: boolean;
+  edits: OpenFileEdits;
 }
 
 // ──────────────────────────────────────────
@@ -35,6 +36,8 @@ export interface UseNoteChangeHandlerReturn {
   notesSaveTimeout: React.MutableRefObject<NodeJS.Timeout | null>;
   /** Ref for 1600ms cloud sync debounce — internal + NotesPage cleanup */
   noteCloudSyncTimeoutRef: React.MutableRefObject<NodeJS.Timeout | null>;
+  /** Drops the edit that is not saved yet; with a uid, only when it belongs to that note */
+  cancelPendingNoteSaves: (uid?: string) => void;
 }
 
 // ──────────────────────────────────────────
@@ -59,8 +62,8 @@ export function useNoteChangeHandler(params: UseNoteChangeHandlerParams): UseNot
     setNotes,
     broadcastMessage,
     syncDrafts,
-    isRefreshing,
     isNoteItemLoading,
+    edits,
   } = params;
 
   // ── Timeout refs (owned by this hook) ──
@@ -88,35 +91,52 @@ export function useNoteChangeHandler(params: UseNoteChangeHandlerParams): UseNot
     // Clear BOTH timers on every keystroke (IndexedDB + Cloud)
     if (notesSaveTimeout.current) clearTimeout(notesSaveTimeout.current);
     if (noteCloudSyncTimeoutRef.current) clearTimeout(noteCloudSyncTimeoutRef.current);
+    edits.waiting = null;
 
     // SAFETY: Note ID Validation Guard
     if (lastLoadedNoteIdRef.current !== activeNoteUid) return;
 
-    // Stage 1: 400ms idle → IndexedDB (silent, no UI indicator — Notion-like)
-    notesSaveTimeout.current = setTimeout(async () => {
-      // SAFETY: Wait if still loading/refreshing
-      if (isRefreshing || isNoteItemLoading) return;
-
+    const write = async () => {
       const n = notesRef.current.find((n: any) => String(n.uid) === String(noteId));
-      if (n) {
-        // CRITICAL: We must use the 'content' argument from the outer scope
-        // which contains the LATEST change, rather than 'n.content' from
-        // the potentially stale 'notes' state array.
-        await saveNote({ ...n, content });
-        // Update local content cache for instant reload
-        saveContentCache(n.uid as string, n.title || 'Untitled', content);
-        // Update notes state now (only once per save, not per keystroke)
-        setNotes((prev: any[]) => prev.map((n: any) => n.uid === noteId ? { ...n, content } : n));
-      }
+      if (!n) return true;
+      // CRITICAL: We must use the 'content' argument from the outer scope
+      // which contains the LATEST change, rather than 'n.content' from
+      // the potentially stale 'notes' state array.
+      const saved = await saveNote({ ...n, content });
+      // Update local content cache for instant reload
+      saveContentCache(n.uid as string, n.title || 'Untitled', content);
+      // Update notes state now (only once per save, not per keystroke)
+      setNotes((prev: any[]) => prev.map((n: any) => n.uid === noteId ? { ...n, content } : n));
+      return saved;
+    };
+
+    const save = async () => {
+      // Load latest or Restore version is replacing this note: it drops this edit once the new content is on screen, and
+      // lets it go on when that content could not be loaded (BUG-191).
+      if (edits.replacing === noteId) { schedule(HELD_EDIT_RETRY_MS); return; }
+      // SAFETY: a note that is still being opened is not saved. A refresh does not count: it keeps the edit on screen.
+      if (isNoteItemLoading) { edits.waiting = null; return; }
+
+      const timer = notesSaveTimeout.current;
+      const writing = write();
+      edits.writing = writing;
+      if (await writing && notesSaveTimeout.current === timer) edits.waiting = null;
 
       lastSaveCallRef.current = Date.now();
       broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.NOTES, noteId);
-    }, 400);
+    };
 
-    // Stage 2: 1000ms idle → Cloud (syncDrafts — syncs pending IndexedDB drafts to Supabase)
-    noteCloudSyncTimeoutRef.current = setTimeout(async () => {
-      await syncDraftsRef.current();
-    }, 1000);
+    const schedule = (delay: number) => {
+      if (noteCloudSyncTimeoutRef.current) clearTimeout(noteCloudSyncTimeoutRef.current);
+      // Stage 1: 400ms idle → IndexedDB (silent, no UI indicator — Notion-like)
+      notesSaveTimeout.current = setTimeout(save, delay);
+      // Stage 2: 600ms later → Cloud (syncDrafts — syncs pending IndexedDB drafts to Supabase)
+      noteCloudSyncTimeoutRef.current = setTimeout(async () => {
+        await syncDraftsRef.current();
+      }, delay + 600);
+    };
+    edits.waiting = noteId;
+    schedule(400);
   }, [
     activeNoteUid,
     isIncomingSyncRef,
@@ -126,13 +146,23 @@ export function useNoteChangeHandler(params: UseNoteChangeHandlerParams): UseNot
     saveNote,
     setNotes,
     broadcastMessage,
-    isRefreshing,
     isNoteItemLoading,
+    edits,
   ]);
+
+  const cancelPendingNoteSaves = useCallback((uid?: string) => {
+    if (uid !== undefined && edits.waiting !== uid) return;
+    if (notesSaveTimeout.current) clearTimeout(notesSaveTimeout.current);
+    if (noteCloudSyncTimeoutRef.current) clearTimeout(noteCloudSyncTimeoutRef.current);
+    notesSaveTimeout.current = null;
+    noteCloudSyncTimeoutRef.current = null;
+    edits.waiting = null;
+  }, [edits]);
 
   return {
     handleNoteChange,
     notesSaveTimeout,
     noteCloudSyncTimeoutRef,
+    cancelPendingNoteSaves,
   };
 }

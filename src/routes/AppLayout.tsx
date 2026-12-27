@@ -143,7 +143,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     isProjectsLoading,
     handleLogout,
     handleViewChange,
-    handleNoteSelect, handleDrawingSelect, refreshActiveDocument,
+    handleNoteSelect, handleDrawingSelect, refreshActiveDocument, replaceActiveDocument,
     handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
     handleWorkspaceFilter, selectedWorkspaceUid,
     handleHeaderDelete, handleHeaderRename, handleHeaderSettingsSaved,
@@ -882,7 +882,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
                 entityUid={entityContext.entityUid}
                 documentTitle={activeFileName || 'Untitled'}
                 onClose={() => setRightPanelMode('closed')}
-                onRestored={refreshActiveDocument}
+                onRestored={() => replaceActiveDocument()}
                 canRestore={canManageActiveDocument}
               />
             ) : null}

@@ -322,6 +322,20 @@ function announceConflict(type: DraftType, id: string | number, conflicts: Set<s
   }, () => conflicts.delete(`${type}:${id}`));
 }
 
+export const LOAD_LATEST_EVENT = 'document-load-latest';
+export type LoadLatestRequest = { type: DraftType; id: string; onLoad?: () => void };
+
+/** Asks the editor that shows a file to load its latest version itself. Returns whether one does; it calls `preventDefault()`. */
+export const requestLoadLatest = (detail: LoadLatestRequest): boolean =>
+  !window.dispatchEvent(new CustomEvent(LOAD_LATEST_EVENT, { detail, cancelable: true }));
+
+/** Takes a draft out of the upload queue. It is kept as a recovery copy. */
+export async function setAsideDraft(type: DraftType, id: string | number): Promise<void> {
+  const draft = await localPersistence.getDraft(type, id);
+  if (draft) await localPersistence.saveDraft(type, `${id}:recovery`, draft.data, false);
+  await localPersistence.deleteDraft(type, id);
+}
+
 /** Offers the server's latest version of an open file in place; any local draft is kept as a recovery copy first. */
 export function offerLatestVersion(
   type: DraftType,
@@ -336,10 +350,11 @@ export function offerLatestVersion(
     action: {
       label: 'Load latest',
       onClick: async () => {
-        const draft = await localPersistence.getDraft(type, id);
-        if (draft) await localPersistence.saveDraft(type, `${id}:recovery`, draft.data, false);
-        await localPersistence.deleteDraft(type, id);
-        await clearCachedDiagramVersion(documentVersionKey(type, id));
+        if (requestLoadLatest({ type, id: String(id), onLoad })) return;
+        await setAsideDraft(type, id);
+        // The known version of a Note or Flowchart stays until its newer one is shown. Without it the server would accept
+        // an edit of the old content when that load fails, and the newer version would be lost (BUG-191).
+        if (type !== DraftType.NOTES && type !== DraftType.FLOWCHART) await clearCachedDiagramVersion(documentVersionKey(type, id));
         onLoad?.();
         window.dispatchEvent(new CustomEvent('document-conflict-resolved'));
       },

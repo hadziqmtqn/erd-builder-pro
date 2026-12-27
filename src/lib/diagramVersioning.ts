@@ -109,3 +109,30 @@ export async function refreshDiagramVersion(diagramId: number | string): Promise
 export function documentVersionKey(draftType: string, id: number | string): string {
   return draftType === 'erd' ? String(id) : `${draftType}:${id}`;
 }
+
+type VersionedDocument = { id?: unknown; uid?: unknown; version?: unknown; _version?: unknown } | null | undefined;
+
+function documentVersion(draftType: string, document: VersionedDocument): { key: string; version: number } | null {
+  const id = document?.uid ?? document?.id;
+  const version = Number(document?.version ?? document?._version);
+  return id != null && Number.isInteger(version) ? { key: documentVersionKey(draftType, id as string), version } : null;
+}
+
+/**
+ * The path to load a file for its editor. The query keeps `apiFetch` from taking over the version at once: an edit that
+ * stays on screen is still based on the older one (BUG-191).
+ */
+export const editorDocumentPath = (route: 'notes' | 'flowcharts', uid: string) => `/api/${route}/${uid}?editor=1`;
+
+/** Takes a loaded file's version as the one the next save is based on. Call it only when its content is on screen (BUG-191). */
+export async function rememberShownVersion(draftType: string, document: VersionedDocument): Promise<void> {
+  const loaded = documentVersion(draftType, document);
+  if (loaded) await updateCachedDiagramVersion(loaded.key, loaded.version);
+}
+
+/** How many versions a loaded file is ahead of the one this browser showed or saved last; 0 when either is unknown. */
+export async function versionsAhead(draftType: string, document: VersionedDocument): Promise<number> {
+  const loaded = documentVersion(draftType, document);
+  const known = loaded && await getCachedDiagramVersion(loaded.key);
+  return known == null ? 0 : loaded!.version - known;
+}
