@@ -101,8 +101,9 @@ export function timePart(value: any) {
 }
 
 // The date and time fields show no fraction of a second and no time zone, so a change in one of them keeps the rest.
+// Only the BC of an old PostgreSQL date goes when another date is picked, because it belongs to the date.
 export function replaceDatePart(value: any, date: string) {
-  const [, rest] = String(value || '').match(/[T ](.+)$/) || [];
+  const [, rest] = String(value || '').match(/[T ](\d.*?)(?: BC)?$/) || [];
   return `${date} ${rest || '00:00:00'}`;
 }
 

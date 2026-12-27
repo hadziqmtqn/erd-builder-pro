@@ -56,6 +56,8 @@ describe('BUG-193 values as the database holds them', () => {
   it('changes only the date or only the time, and keeps what the two fields do not show', () => {
     expect(replaceDatePart('2026-12-27 07:00:00.123456+07', '2027-01-02')).toBe('2027-01-02 07:00:00.123456+07');
     expect(replaceDatePart('', '2027-01-02')).toBe('2027-01-02 00:00:00');
+    expect(replaceDatePart('0044-03-15 07:00:00 BC', '2027-01-02')).toBe('2027-01-02 07:00:00');
+    expect(replaceTimePart('0044-03-15 07:00:00 BC', '08:15:00', '2027-01-02')).toBe('0044-03-15 08:15:00 BC');
     expect(replaceTimePart('2026-12-27 07:00:00.123456+07', '08:15:00', '2027-01-02')).toBe('2026-12-27 08:15:00.123456+07');
     expect(replaceTimePart('', '08:15:00', '2027-01-02')).toBe('2027-01-02 08:15:00');
   });

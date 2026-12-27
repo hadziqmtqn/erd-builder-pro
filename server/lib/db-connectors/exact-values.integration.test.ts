@@ -163,6 +163,18 @@ suite("BUG-193 exact values on PostgreSQL", () => {
     expect((await admin.query("SELECT * FROM values_copy")).rows).toEqual([{ id: 7, v: 4, twice: 8 }]);
   });
 
+  it.each([
+    ["jsonb", `'{"b": 1, "a": [2]}'`], ["text[]", "ARRAY['a','b,c']"], ["timestamptz", "'2026-02-03 07:00:00.123456+07'"], ["bytea", "'\\x00ff'"], ["bigint", "9223372036854775807"],
+  ])("finds and deletes a row by a key of type %s", async (type, value) => {
+    await admin.query(`DROP TABLE IF EXISTS values_source; CREATE TABLE values_source (k ${type} PRIMARY KEY, note text); INSERT INTO values_source VALUES (${value}, 'old')`);
+    invalidateSchemaCache(pgInfo);
+    const { rows: [{ k }] } = await call(queryRecords, { table: "values_source" });
+    await call(updateRecord, { table: "values_source", key: { k }, values: { note: "new" } });
+    expect((await admin.query("SELECT note FROM values_source")).rows).toEqual([{ note: "new" }]);
+    await call(deleteRecord, { table: "values_source", keys: [{ k }] });
+    expect((await admin.query("SELECT note FROM values_source")).rows).toEqual([]);
+  });
+
   it("finds a row by a date, and saves what the user sees", async () => {
     await admin.query(`DROP TABLE IF EXISTS values_source; CREATE TABLE values_source (day date PRIMARY KEY, seen timestamptz, options jsonb, tags text[]);
       INSERT INTO values_source VALUES ('2026-02-03', '2026-02-03 07:00:00.123456+07', '[1]', ARRAY['a']), ('2026-02-04', NULL, NULL, NULL)`);

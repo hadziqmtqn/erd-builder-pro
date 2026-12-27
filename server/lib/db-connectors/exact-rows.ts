@@ -141,8 +141,11 @@ export async function inMysqlTimeZone<T>(client: any, timeZone: string, read: ()
   }
 }
 
-/** The values of a row that came back from the browser, as parameters for the driver. JSON comes back as its text. */
+/**
+ * The values of a row that came back from the browser, as parameters for the driver. An edited value is text; a key is
+ * the cell as it was read. Rows of SQLite cannot be edited, so its numbers never come back.
+ */
 export function rowParameters(row: Record<string, any>): Record<string, any> {
-  const parameter = (value: any) => typeof value?.hex === "string" ? Buffer.from(value.hex, "hex") : value?.array ?? value;
+  const parameter = (value: any) => typeof value?.hex === "string" ? Buffer.from(value.hex, "hex") : value?.array ?? value?.json ?? value;
   return Object.fromEntries(Object.entries(row).map(([column, value]) => [column, parameter(value)]));
 }
