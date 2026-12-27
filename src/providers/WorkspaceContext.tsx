@@ -3,6 +3,7 @@ import { Node, Edge, OnNodesChange, OnEdgesChange, OnConnect } from '@xyflow/rea
 import { BroadcastMessageType } from '../hooks/useBroadcastChannel';
 import { Entity, AppView, Project } from '../types';
 import type { FileAccessRole } from '@/lib/fileOwnership';
+import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
 
 export interface FlowchartExportHandler {
   exportAll: () => void;
@@ -114,7 +115,8 @@ export interface WorkspaceContextValue {
   cancelPendingNoteSaves: (uid?: string) => void;
   handleDrawingChange: (data: string) => void;
   handleFlowchartChange: (nodes: any[], edges: any[]) => void;
-  handleEntityUpdate: (entity: Entity, options?: { immediate?: boolean }) => Promise<void>;
+  handleEntityUpdate: (entity: Entity, options?: { immediate?: boolean }) => Promise<void | boolean>;
+  waitingTableEditRef: WaitingEditRef;
 
   // Sidebar
   handleSidebarDiagramCreate: (title: string, projectId?: string | null, options?: { silent?: boolean }) => Promise<any>;

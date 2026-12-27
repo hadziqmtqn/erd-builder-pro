@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { takeBackDuplicateNames } from '@/lib/column-names';
 import { rebaseTable, same } from '@/lib/table-rebase';
 import type { Entity } from '@/types';
+import type { WaitingEditRef } from './useWaitingTableEdit';
 
-type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => void;
+type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => void | Promise<void | boolean>;
 
 const tellDuplicateName = (name: string) => toast.error(`Column name "${name}" already exists in this table`);
 
@@ -12,8 +13,9 @@ const tellDuplicateName = (name: string) => toast.error(`Column name "${name}" a
  * The table editor's own copy of the selected table. Only this copy has a name that is still being typed, and an edit
  * that waits to be sent. When the table changes outside the editor (Undo, Redo, a reload), the copy follows it and
  * keeps just those edits, so that the next edit does not send an old version of the table back (BUG-174).
+ * `waitingEditRef` lets the app send the waiting edit before it leaves the file (BUG-183).
  */
-export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: UpdateEntity) {
+export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: UpdateEntity, waitingEditRef?: WaitingEditRef) {
   const [state, setState] = useState({ editingEntity: selectedEntity, base: selectedEntity });
   const current = state.base === selectedEntity ? state : { editingEntity: follow(state, selectedEntity), base: selectedEntity };
   if (current !== state) setState(current);
@@ -27,7 +29,10 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
     setState(previous => previous.editingEntity === entity ? previous : { ...previous, editingEntity: entity });
   const cancelPendingSync = () => {
     if (syncTimer.current) clearTimeout(syncTimer.current);
+    if (waitingEditRef) waitingEditRef.current = null;
   };
+  // A closed editor no longer follows the table, so its edit goes out while it closes.
+  useEffect(() => () => { void waitingEditRef?.current?.(); }, [waitingEditRef]);
 
   /**
    * Shows an edit and sends it. The table can change before that, so the edit goes on top of the version of that moment.
@@ -48,11 +53,14 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
     if (!immediate) return latest.current.onUpdateEntity(onLatest());
     // Rapid edits, such as a drag in the color picker, are sent as one.
     cancelPendingSync();
-    syncTimer.current = setTimeout(() => {
+    const send = () => {
+      cancelPendingSync();
       const edited = onLatest();
       // Leaving a field in the meantime sends this edit too, and then there is nothing left to send.
-      if (edited !== latest.current.selectedEntity) latest.current.onUpdateEntity(edited, { immediate: true });
-    }, 300);
+      if (edited !== latest.current.selectedEntity) return latest.current.onUpdateEntity(edited, { immediate: true });
+    };
+    syncTimer.current = setTimeout(send, 300);
+    if (waitingEditRef) waitingEditRef.current = send;
   };
 
   return { editingEntity, setEditingEntity, syncWithParent, cancelPendingSync };

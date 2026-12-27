@@ -1,6 +1,6 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
-import fs from "node:fs";
 import { fetchSchemaForClient, getConnector, invalidateSchemaCache } from "../../lib/db-connectors/registry.js";
+import { changeSqliteFile } from "../../lib/db-connectors/sqlite.js";
 import { buildCatalogConnectionInfo } from "./middleware.js";
 import { assertDestructiveAllowed, assertWritable } from "../../lib/db-connectors/security.js";
 import * as catalogsService from "./catalogs.service.js";
@@ -291,8 +291,9 @@ export async function importStructureSql(req: ExpressRequest, res: ExpressRespon
           await (client as any).execute("SET FOREIGN_KEY_CHECKS=1, time_zone=DEFAULT, sql_mode=DEFAULT");
         }
       } else {
-        for (const sql of statements) runSqliteStatement(client, sql);
-        fs.writeFileSync(info.database, Buffer.from((client as any).export()));
+        await changeSqliteFile(info.database, db => {
+          for (const sql of statements) runSqliteStatement(db, sql);
+        });
       }
       invalidateSchemaCache(info);
       res.json({ success: true, statements: statements.length });

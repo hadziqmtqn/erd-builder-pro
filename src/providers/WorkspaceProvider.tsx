@@ -46,6 +46,7 @@ import { useTrashHandlers } from '../hooks/useTrashHandlers';
 import { useWorkspaceCallbacks } from '../hooks/useWorkspaceCallbacks';
 import { useAutoSave } from '../hooks/useAutoSave';
 import { useReplaceActiveDocument } from '../hooks/useReplaceActiveDocument';
+import { useWaitingTableEdit } from '../hooks/useWaitingTableEdit';
 import { useDiagramNavigation } from '../hooks/useDiagramNavigation';
 import { useNoteNavigation } from '../hooks/useNoteNavigation';
 import { useFlowchartNavigation } from '../hooks/useFlowchartNavigation';
@@ -260,9 +261,13 @@ export function WorkspaceProvider({
   const getFileAccessRole = useCallback((file: any) => fileAccessRole(file, currentUserId, isGuest, projectRoleOf(file)), [currentUserId, isGuest, projectRoleOf]);
   const diagramListRef = useRef(diagrams);
   diagramListRef.current = diagrams;
+  /** The canvas that is rendered now. A handler of an earlier render can still run while the next file opens. */
+  const openCanvasRef = useRef({ id: activeDiagramId, nodes: [] as Node<Entity>[], edges: [] as Edge[], isLoading: false });
   const saveDiagram = useCallback<typeof saveDiagramRaw>(async (...args) => {
     const diagram = diagramListRef.current.find((item: any) => String(item.id) === String(activeDiagramId) || String(item.uid) === String(activeDiagramId));
     if (isReadOnlyFile(diagram)) return;
+    // The canvas is empty until its file has loaded. Saving that would delete every table of the file (BUG-183).
+    if (openCanvasRef.current.isLoading && args[0].length === 0) return;
     return saveDiagramRaw(...args);
   }, [activeDiagramId, isReadOnlyFile, saveDiagramRaw]);
 
@@ -292,6 +297,7 @@ export function WorkspaceProvider({
     onNodeDragStop, onMoveEnd,
     extractColumnIdFromHandle, getRelationKey, dedupeEdgesByRelation,
   } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions, view === 'erd', shownDocuments);
+  openCanvasRef.current = { id: activeDiagramId, nodes, edges, isLoading: isERDItemLoading };
 
   usePublicErdCanvas(isPublicView && view === 'erd' ? publicData : null, setNodes, setEdges, viewportRef);
 
@@ -424,23 +430,26 @@ export function WorkspaceProvider({
 
   // ── Handlers ──
   const handleEntityUpdate = useCallback(async (updatedEntity: Entity, options?: { immediate?: boolean }) => {
-    const current = nodesRef.current.find(node => node.id === updatedEntity.id);
-    if (current && JSON.stringify(current.data) === JSON.stringify(updatedEntity)) return;
-    updateEntity(updatedEntity);
+    // An edit sent while its file closes belongs to the canvas of this handler, and must not touch the next file.
+    const isFileOpen = openCanvasRef.current.id === activeDiagramId;
+    const canvas = isFileOpen ? openCanvasRef.current : { nodes, edges };
+    const current = canvas.nodes.find(node => node.id === updatedEntity.id);
+    if (!current || JSON.stringify(current.data) === JSON.stringify(updatedEntity)) return;
+    if (isFileOpen) updateEntity(updatedEntity);
     if (options?.immediate) {
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current);
         setIsLocalSaving(false);
       }
-      const currentNodes = nodesRef.current.map(node =>
+      const currentNodes = canvas.nodes.map(node =>
         node.id === updatedEntity.id ? { ...node, data: updatedEntity } : node,
       );
-      await saveDiagram(currentNodes, edgesRef.current, viewportRef.current);
+      if (await saveDiagram(currentNodes, canvas.edges, viewportRef.current) === false) return false;
       lastSaveCallRef.current = Date.now();
       syncDrafts();
       broadcastNodeUpdate(updatedEntity.id, updatedEntity);
     }
-  }, [updateEntity, saveDiagram, viewportRef, syncDrafts, broadcastNodeUpdate]);
+  }, [activeDiagramId, nodes, edges, updateEntity, saveDiagram, viewportRef, syncDrafts, broadcastNodeUpdate]);
 
   const { handleNoteChange, notesSaveTimeout, cancelPendingNoteSaves } = useNoteChangeHandler({
     activeNoteUid, isIncomingSyncRef, notesRef, lastLoadedNoteIdRef,
@@ -460,7 +469,7 @@ export function WorkspaceProvider({
     broadcastMessage, triggerDebouncedSync, isFlowchartItemLoading, edits: flowchartEdits,
   });
 
-  const { saveTimeoutRef, flushPendingSaves } = useAutoSave({
+  const { saveTimeoutRef, flushPendingSaves: flushAutoSave } = useAutoSave({
     saveCounter, isLocalSavingRef, lastLoadedDiagramIdRef,
     lastSaveCallRef, isAuthenticated, isGuest,
     view, isPublicView, activeDiagramId, nodes, edges, viewportRef,
@@ -473,6 +482,7 @@ export function WorkspaceProvider({
     flowchartsSaveTimeoutRef,
     syncDrafts,
   });
+  const { waitingTableEditRef, updateTable, flushPendingSaves } = useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts });
 
   // ── Navigation hooks ──
   const { handleDiagramSelect } = useDiagramNavigation({
@@ -1111,7 +1121,7 @@ export function WorkspaceProvider({
   // These close over canvas state or are recreated on every render; fixed identities keep the context value
   // stable while dragging.
   const stableHandlers = useStableHandlers({
-    handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, replaceActiveDocument, handleEntityUpdate, handleSidebarDiagramCreate,
+    handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, replaceActiveDocument, handleEntityUpdate: updateTable, handleSidebarDiagramCreate,
     handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate, handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
     handleHeaderExportSQL, executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
     addEntity, duplicateEntity, deleteEntity, deleteEdge, handleEdgeUpdate, handleEdgeFlip,
@@ -1172,7 +1182,7 @@ export function WorkspaceProvider({
     featureLabel, initialShareSettings, currentActiveId,
 
     handleNoteSelect, handleFlowchartSelect,
-    refreshTeamScope, flushPendingSaves: flushCurrentPendingSaves, teamScopeVersion,
+    refreshTeamScope, flushPendingSaves: flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion,
     handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange,
 
     isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
@@ -1257,7 +1267,7 @@ export function WorkspaceProvider({
     featureLabel, initialShareSettings, currentActiveId,
     // Navigation/Content/Entity handlers — stable enough via hooks
     handleNoteSelect, handleFlowchartSelect,
-    refreshTeamScope, flushCurrentPendingSaves, teamScopeVersion, isTeamScopeRefreshing,
+    refreshTeamScope, flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion, isTeamScopeRefreshing,
     handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange,
     // Modal states — all booleans/strings
     isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
