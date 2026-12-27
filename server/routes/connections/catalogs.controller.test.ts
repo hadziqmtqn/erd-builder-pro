@@ -77,6 +77,14 @@ describe("catalog type metadata", () => {
     expect(query).toContain("con.contype = 'c'");
     expect(query).not.toContain("information_schema.check_constraints");
   });
+
+  it("reads PostgreSQL keys by constraint id, because two tables can use the same constraint name", async () => {
+    let query = "";
+    await postgresqlConnector.fetchSchema({ query: async (sql: string) => { query = sql; return { rows: [] }; } }, {} as any);
+    expect(query).toContain("pk.contype = 'p'");
+    expect(query).toContain("fk.contype = 'f'");
+    expect(query).not.toMatch(/information_schema\.(table_constraints|key_column_usage|constraint_column_usage|referential_constraints)/);
+  });
 });
 
 describe("validateImportSql", () => {
