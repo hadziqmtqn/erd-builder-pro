@@ -172,6 +172,16 @@ describe('BUG-173 the line of an index with an expression, after a change on the
       ['    (email, status) [name: "by_both"]\n', '']));
   });
 
+  it('stays next to another one that differs only in its settings', () => {
+    const twin = '(email, `lower(status)`) [name: "by_login_2"] // for search';
+    const text = replaced(shop, [`    ${byLogin}\n`, `    ${byLogin}\n    ${twin}\n`]);
+
+    expect(edit(text, canvas => { columnOf(canvas, 'users', 'email').name = 'mail'; })).toBe(replaced(text,
+      ['email varchar(255) // login', 'mail VARCHAR(255) // login'],
+      [byLogin, byLogin.replace('email', 'mail')],
+      [twin, twin.replace('email', 'mail')]));
+  });
+
   it('comes back with Undo as it was', () => {
     const canvas = dbmlToERD(shop);
     const before = structuredClone(canvas);
