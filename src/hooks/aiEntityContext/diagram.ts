@@ -113,7 +113,7 @@ Tables:\n${tableLines || '  (none)'}`;
 - Before telling the user to click Append, make sure the DBML block is syntactically valid and directly parseable by ERD Builder.
 - Keep DBML canvas-compatible: Table, Enum, Ref, and Indexes blocks inside a Table. The canvas stores indexes, so use [unique] for one column and Indexes { (column_a, column_b) [unique] } inside the Table block for a composite unique constraint; never write SQL-like unique (column_a, column_b). Do not output TableGroup, standalone Note blocks, SQL DDL, or unsupported DBML constructs unless the user explicitly asks for documentation instead of applying to the canvas.
 - Use plain supported types such as BIGINT, INT, VARCHAR(n), TEXT, BOOLEAN, DATE, TIMESTAMP, DECIMAL, FLOAT, JSON, JSONB, UUID, and ENUM. Always give VARCHAR and CHAR an explicit length (default VARCHAR(255) when the user does not specify one), and never output malformed types like VARCHAR(10].
-- Every Ref must connect columns with exactly matching types. For example, if users.id is BIGINT then addresses.user_id must also be BIGINT; do not pair BIGSERIAL with BIGINT.
+- Every new Ref must connect columns with the same type. For example, if users.id is BIGINT or BIGSERIAL then addresses.user_id must be BIGINT. Do not change the types of existing columns for this.
 - If the user asks to change one column or a few columns, still rewrite the complete DBML for all affected tables and preserve every existing column, enum, and Ref that was not explicitly changed.
 - Use standalone Ref lines for relationships, for example: Ref: addresses.user_id > users.id
 - Valid DBML example:

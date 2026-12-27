@@ -14,6 +14,7 @@ import { blankDBMLChecks } from '@/lib/dbml-checks';
 import { normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '@/lib/dbml-converter';
 import { loadDbmlCore } from '@/lib/dbml-core';
 import { DBML_ERRORS } from '@/lib/erd-plain-labels';
+import { canRelateTypes } from '@/lib/relation-types';
 import { stripDBMLQuotesAndComments } from './dbml-editor-utils';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(type => type.toUpperCase()));
@@ -28,7 +29,7 @@ export function createDBMLLinter() {
     const enumNames = readDBMLEnumNames(lines);
 
     addTypeDiagnostics(lines, doc, enumNames, diagnostics);
-    addRelationshipDiagnostics(lines, doc, diagnostics);
+    addRelationshipDiagnostics(lines, doc, enumNames, diagnostics);
     addEnumDiagnostics(text, lines, doc, diagnostics);
     await addParserDiagnostics(text, lines, doc, diagnostics);
 
@@ -91,6 +92,7 @@ function addTypeDiagnostics(
 function addRelationshipDiagnostics(
   lines: string[],
   doc: { line: (line: number) => { from: number } },
+  enumNames: Set<string>,
   diagnostics: Diagnostic[],
 ) {
   const { tableDefs, lineTables } = buildDBMLTableDefinitions(lines);
@@ -122,10 +124,10 @@ function addRelationshipDiagnostics(
     }
 
     if (fkCol && fkCols.has(fkCol)) {
-      const fkType = (fkCols.get(fkCol) || '').toUpperCase().replace(/\s+/g, '');
-      const pkType = (targetCols.get(pkCol) || '').toUpperCase().replace(/\s+/g, '');
-      if (fkType && pkType && fkType !== pkType) {
-        addDiagnostic(diagnostics, line, lineFrom, fkCol, DBML_ERRORS.typeMismatch(`${fkTable}.${fkCol}`, String(fkCols.get(fkCol)), `${pkTable}.${pkCol}`, String(targetCols.get(pkCol))));
+      const fkType = fkCols.get(fkCol);
+      const pkType = targetCols.get(pkCol);
+      if (fkType && pkType && !canRelateTypes(fkType, pkType, enumNames)) {
+        addDiagnostic(diagnostics, line, lineFrom, fkCol, DBML_ERRORS.typeMismatch(`${fkTable}.${fkCol}`, fkType, `${pkTable}.${pkCol}`, pkType));
       }
     }
   }

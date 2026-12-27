@@ -128,6 +128,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 
 ### Key Rules
 - **1 FK = max 1 PK**: one FK column can only point to one PK. Multiple FKs in same table → different tables allowed.
+- **Linked column types (BUG-178)**: `canRelateTypes` (`src/lib/relation-types.ts`) is the only rule for which types a relationship can link; the canvas, the DBML reader and the DBML linter all ask it. Types of one family match (integers, text, `DECIMAL`/`NUMERIC`, `DATETIME`/`TIMESTAMP`, two enums) and lengths do not count; any other type matches only itself. `TINYINT` is no integer here because DBML and SQL read it as `BOOLEAN`. An import may link types the rule refuses, so an edit removes a relationship only when it makes matching types stop matching, and moving an end on the same column asks nothing.
 - **Edge dedup**: canonical relation key from both endpoints sorted before comparison. Name-based fallback for stale IDs.
 - **Edge handle self-heal**: after flip (drag PK→FK), recomputes suffix matching side position. Detects impossible suffix pairs (source+target) and rewrites.
 - **4 handles per column**: `-target` (left), `-source-l` (left), `-source` (right), `-target-r` (right).

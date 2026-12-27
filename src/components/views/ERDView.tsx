@@ -52,6 +52,7 @@ import { ERDRoutedEdge, ERDRoutingContext } from '@/components/diagram/ERDRouted
 import { ERDEdgeLabels } from '@/components/diagram/ERDEdgeLabels';
 import { useSettledERDCanvasSnapshot } from '@/contexts/ERDCanvasContext';
 import { sameCanvasItems } from '@/lib/erd-canvas-equality';
+import { canRelateTypes } from '@/lib/relation-types';
 
 const nodeTypes = {
   entity: EntityNode,
@@ -542,7 +543,8 @@ const ERDViewComponent = ({
       const tgtId = String(connection.targetHandle).replace(/^col-/, '').replace(/-(source|target)(-(l|r))?$/, '');
       const srcCol = erdIndexes.columnsByNodeAndId.get(erdColumnKey(sourceNode.id, srcId));
       const tgtCol = erdIndexes.columnsByNodeAndId.get(erdColumnKey(targetNode.id, tgtId));
-      if (srcCol && tgtCol && srcCol.type !== tgtCol.type) {
+      // An end that stays on its column links nothing new, so its type does not matter (BUG-178).
+      if (srcCol && tgtCol && !keepsDbRelation(oldEdge, connection) && !canRelateTypes(srcCol.type, tgtCol.type)) {
         toast.error('Type Mismatch', { description: `Cannot reconnect ${srcCol.type} to ${tgtCol.type}` });
         return;
       }

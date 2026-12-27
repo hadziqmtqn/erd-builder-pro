@@ -230,16 +230,6 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
       toast.info('Only the connector position can be changed');
       return;
     }
-    const column = (nodeId: string, handle?: string | null) => {
-      const id = columnId(handle);
-      return nodesRef.current.find(node => String(node.id) === String(nodeId))?.data.columns.find(item => String(item.id) === String(id));
-    };
-    const source = column(connection.source, connection.sourceHandle);
-    const target = column(connection.target, connection.targetHandle);
-    if (source && target && source.type !== target.type) {
-      toast.error('Type Mismatch', { description: `Cannot reconnect ${source.type} to ${target.type}` });
-      return;
-    }
     const next = reconnectEdge(oldEdge, connection, edgesRef.current);
     setEdges(next);
     persist(nodesRef.current, next);
