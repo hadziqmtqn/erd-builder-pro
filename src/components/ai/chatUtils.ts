@@ -191,6 +191,65 @@ export function extractFlowchartJSON(content: string): string | null {
   return null;
 }
 
+export interface ColumnMutation {
+  type: 'add_column' | 'drop_column' | 'modify_column';
+  name: string;
+  /** The new column, or what changes in an existing one. */
+  values: Record<string, any>;
+}
+
+export interface TableColumnMutations {
+  /** Null when the answer does not name the table. */
+  table: string | null;
+  mutations: ColumnMutation[];
+}
+
+const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** Every JSON object in a text, or none when one has no end: an answer that was cut off must not be applied in part. */
+function jsonObjects(text: string): unknown[] {
+  const objects: unknown[] = [];
+  const start = /\{\s*(?:["}]|$)/g; // Any other brace, as in prose or DBML, starts no JSON.
+  for (let match = start.exec(text); match; match = start.exec(text)) {
+    const json = extractJsonObject(text, match.index);
+    if (!json) return [];
+    try { objects.push(JSON.parse(json)); } catch { /* not JSON */ }
+    start.lastIndex = match.index + json.length;
+  }
+  return objects;
+}
+
+function readColumnMutation(value: any): ColumnMutation[] {
+  const name = typeof value?.column === 'string' ? value.column : value?.column?.name;
+  if (typeof name !== 'string' || !name.trim()) return [];
+  if (value.type === 'add_column' && value.column.type) return [{ type: value.type, name, values: value.column }];
+  if (value.type === 'drop_column') return [{ type: value.type, name, values: {} }];
+  if (value.type === 'modify_column' && isRecord(value.changes)) return [{ type: value.type, name, values: value.changes }];
+  return [];
+}
+
+function readTableMutations(value: unknown): TableColumnMutations[] {
+  if (!isRecord(value)) return [];
+  const named = Object.entries(value).filter(([, entry]) => isRecord(entry) && Array.isArray(entry.mutations));
+  const lists: [string | null, any[]][] = named.length > 0
+    ? named.map(([table, entry]) => [table, entry.mutations])
+    : [[null, Array.isArray(value.mutations) ? value.mutations : []]];
+  return lists.map(([table, list]) => ({ table, mutations: list.flatMap(readColumnMutation) })).filter(item => item.mutations.length > 0);
+}
+
+/** The column changes in an answer of the "Edit Columns" tool: {"users": {"mutations": [...]}}, or {"mutations": [...]} without a table name. */
+export function extractColumnMutations(content: string): TableColumnMutations[] {
+  const read = (text: string) => jsonObjects(text).flatMap(readTableMutations);
+  // An odd number of fences leaves the last code block open. The whole text is read then, which shows whether its JSON was cut off.
+  const closed = content.split('```').length % 2 === 1;
+  const inBlocks = closed ? getCodeBlocks(content).flatMap(read) : [];
+  return inBlocks.length > 0 ? inBlocks : read(content);
+}
+
+export function hasColumnMutations(content: string): boolean {
+  return extractColumnMutations(content).length > 0;
+}
+
 export function formatTime(dateStr?: string): string {
   if (!dateStr) return '';
   return new Date(dateStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

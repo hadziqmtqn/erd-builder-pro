@@ -1,5 +1,5 @@
 import { Replace, ArrowDownToLine, Copy, Check, Database, GitBranch, FileText } from 'lucide-react';
-import { hasFlowchartJSON, hasSchemaContent, extractSchemaContent, extractFlowchartJSON } from './chatUtils';
+import { hasColumnMutations, hasFlowchartJSON, hasSchemaContent, extractSchemaContent, extractFlowchartJSON } from './chatUtils';
 
 export type ApplyTarget = Pick<AssistantMessageActionsProps, 'hasContentHandler' | 'contentHandlerStrategies' | 'contentCheckType' | 'lastActionId' | 'applyContent'>;
 
@@ -32,10 +32,14 @@ export function AssistantMessageActions({
   onOpenFlowchartDialog,
   onOpenNoteDialog,
 }: AssistantMessageActionsProps) {
+  const editsColumns = contentCheckType === 'erd' && hasColumnMutations(content);
   const showApplyButtons = hasContentHandler && (
     (contentCheckType === 'flowchart' && hasFlowchartJSON(content)) ||
-    (contentCheckType === 'erd' && hasSchemaContent(content))
+    (contentCheckType === 'erd' && (editsColumns || hasSchemaContent(content)))
   );
+  // An older answer stays in the chat after another tool is picked, so on the ERD canvas the answer itself tells how to apply it.
+  const erdActionId = editsColumns ? 'erd-edit-column' : undefined;
+  const applyActionId = contentCheckType === 'erd' ? erdActionId : lastActionId || undefined;
 
   const showSchemaButton = hasSchemaContent(content) && contentCheckType !== 'erd';
   const showFlowchartButton = hasFlowchartJSON(content) && contentCheckType !== 'flowchart';
@@ -47,7 +51,7 @@ export function AssistantMessageActions({
         <>
           {contentHandlerStrategies.includes('replace') && (
             <button
-              onClick={() => applyContent(content, 'replace', lastActionId || undefined)}
+              onClick={() => applyContent(content, 'replace', applyActionId)}
               className="flex items-center justify-center size-8 bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20 rounded-md shadow-sm transition-all"
               title="Replace All"
             >
@@ -57,7 +61,7 @@ export function AssistantMessageActions({
 
           {contentHandlerStrategies.includes('append') && (
             <button
-              onClick={() => applyContent(content, 'append', lastActionId || undefined)}
+              onClick={() => applyContent(content, 'append', applyActionId)}
               className="flex items-center justify-center size-8 bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 rounded-md shadow-sm transition-all"
               title="Append"
             >

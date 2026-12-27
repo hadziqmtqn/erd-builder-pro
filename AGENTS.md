@@ -74,7 +74,7 @@ User types `@` in ChatInput → dropdown filters files from same project. Conten
 
 ### Content-Aware Action Buttons
 - Notes view: always shows Replace/Append, plus Database/Flowchart/Notes buttons when content detected
-- ERD view: shows Append only for SQL; Replace hidden
+- ERD view: shows Append for DBML, SQL and the column changes of Edit Columns (`hasColumnMutations`); Replace hidden. The answer itself picks the action, not the last picked tool, and a table that the answer names needs no selection (BUG-179)
 - Flowchart view: shows Replace/Append only for JSON
 - Notes button always visible across ALL views — opens `NoteFromTextDialog`
 - AI instructed to say "click the Database button" not "Append/Replace" for SQL content
@@ -166,6 +166,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 - **Open table editor (BUG-174)**: `PropertiesPanel` edits its own copy of the table, held by `useEditingEntity`. When the table changes outside the editor (Undo, Redo, a reload, Import SQL), the copy follows it and keeps only the edits that are not sent yet; `rebaseTable` (`src/lib/table-rebase.ts`) moves them onto the new version field by field. Send an edit with the hook's `syncWithParent`, which puts it on the latest version of the table and sends nothing for a field that was left unchanged.
 - **DBML drawer** (`ERDDBMLDrawer`): the full editable schema at the bottom of the canvas, height resizable (20–85 %), mounted while closed so an unapplied draft survives.
 - **DBML text belongs to the user**: after a canvas change, write saved DBML only through `syncDBMLWithCanvas(text, nodes, edges)` (`src/lib/dbml-canvas-sync.ts`), never with plain `erdToDBML()`. It writes only the changed lines again, keeps comments and blocks the canvas does not hold (`TableGroup`, `Project`), and gives the earlier text back after Undo. It never throws, so its text cannot stop a save: what it cannot update is generated from the canvas.
+- **Index with an expression (BUG-173)**: a DBML line such as ``(email, `lower(status)`)`` is in the text only, never on the canvas or in an export, because an index there has only columns and would be a stricter rule on the ones that are left. `carryExpressionIndexes` (`src/lib/dbml-expression-indexes.ts`) keeps the line when its table is written again. Older versions saved the index on the columns that were left, so every reader of a stored canvas passes it through `withoutNarrowedIndexes`.
 - Relationship rows put the FK side first using the `is_pk` rule from `onConnect` (`src/lib/erd-relationship-list.ts`). Canvas-drawn edges are not normalized, so `edge.source` can be the PK.
 - The app-wide right panel (`rightPanelMode`: AI Chat, History, Repository) is an overlay drawer below the header; it no longer narrows the panes or collapses the sidebar. AI Chat opens from the "AI Assistant" toggle at the end of `MainHeader` or Cmd/Ctrl+J (no floating button); `AIChatPanel` has its own close button.
 
