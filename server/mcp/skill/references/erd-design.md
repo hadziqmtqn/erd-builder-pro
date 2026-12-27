@@ -28,7 +28,7 @@ Rules marked (checked) are also checked by the app when you propose; its warning
 ## Relationships
 
 - Tables in one diagram are related; a diagram of several tables without any relationship is flagged. (checked)
-- Every relationship is a real foreign key to an existing table and column with the same type.
+- Every relationship is a real foreign key to an existing table and column with the same type. The app refuses DBML that links different kinds of types, such as `char(36)` to `uuid`. It accepts types of one family (integers of any size, text types, `decimal` and `numeric`, `datetime` and `timestamp`, two enums), so copy those from the code as they are.
 - Every foreign key column has an index (PostgreSQL does not add one by itself).
 - Choose `ON DELETE` on purpose: `cascade` for owned children (order items of an order), `restrict` for references that must not disappear (orders of a customer), `set null` only when the column is nullable and the row still makes sense alone.
 - Many-to-many always goes through a pivot table with a unique constraint on the pair.

@@ -24,6 +24,7 @@ import { hasViewportChanged, readRememberedViewport, readSavedViewport, remember
 import { separateTables } from '../lib/erd-geometry';
 import { erdCanvasFromDiagram } from '../lib/erd-canvas-data';
 import { markForeignKeyColumns } from '../lib/erd-foreign-keys';
+import { canRelateTypes } from '../lib/relation-types';
 
 export function useERDSession(
   isPublicView: boolean,
@@ -379,7 +380,7 @@ export function useERDSession(
       const sourceCol = erdIndexes.columnsByNodeAndId.get(erdColumnKey(sourceNode.id, sourceColId));
       const targetCol = erdIndexes.columnsByNodeAndId.get(erdColumnKey(targetNode.id, targetColId));
 
-      if (sourceCol && targetCol && sourceCol.type !== targetCol.type) {
+      if (sourceCol && targetCol && !canRelateTypes(sourceCol.type, targetCol.type)) {
         toast.error(`Type Mismatch`, {
           description: `Cannot connect ${sourceCol.type} to ${targetCol.type}. Relationships must have matching data types.`,
           duration: 4000
@@ -520,6 +521,9 @@ export function useERDSession(
         return node;
       });
       
+      const typeBefore = (nodeId: string, columnId: string) =>
+        nds.find(n => n.id === nodeId)?.data.columns.find((c: any) => c.id === columnId)?.type ?? '';
+
       setEdges((eds) => {
         const invalidEdgeIds: string[] = [];
         
@@ -535,7 +539,9 @@ export function useERDSession(
                const sourceCol = sourceNode.data.columns.find((c: any) => c.id === sourceColId);
                const targetCol = targetNode.data.columns.find((c: any) => c.id === targetColId);
                
-               if (sourceCol && targetCol && sourceCol.type !== targetCol.type) {
+               // Only this edit may end a relation: types that already differed, as in an import, stay linked (BUG-178).
+               if (sourceCol && targetCol && !canRelateTypes(sourceCol.type, targetCol.type)
+                 && canRelateTypes(typeBefore(edge.source, sourceColId), typeBefore(edge.target, targetColId))) {
                  invalidEdgeIds.push(edge.id);
                }
             }
