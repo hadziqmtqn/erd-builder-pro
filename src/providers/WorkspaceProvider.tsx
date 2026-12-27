@@ -478,8 +478,7 @@ export function WorkspaceProvider({
     activeNoteUid, notes, saveNote,
     activeDrawingId, drawings, saveDrawing: saveDrawingNow,
     activeFlowchartId, flowcharts, saveFlowchart,
-    notesSaveTimeoutRef: notesSaveTimeout,
-    flowchartsSaveTimeoutRef,
+    flowchartsSaveTimeoutRef, flowchartEdits,
     syncDrafts,
   });
   const { waitingTableEditRef, updateTable, flushPendingSaves } = useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts });

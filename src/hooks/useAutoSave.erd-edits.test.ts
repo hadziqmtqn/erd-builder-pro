@@ -44,6 +44,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 import type { Edge, Node } from '@xyflow/react';
 import type { Entity } from '../types';
 import { loadDbmlCore } from '../lib/dbml-core';
+import { createOpenFileEdits } from '../lib/open-file-edits';
 import { useAutoSave, type UseAutoSaveParams } from './useAutoSave';
 import { useDiagrams } from './useDiagrams';
 
@@ -67,13 +68,12 @@ function openErd() {
   };
   const setIsLocalSaving = (isSaving: boolean) => { page.isLocalSavingRef.current = isSaving; };
   const viewportRef = { current: { x: 0, y: 0, zoom: 1 } };
-  const noTimeout = { current: null };
   const render = () => {
     hooks.cursor = 0;
     const files = useDiagrams(true, 'erd', true);
     return { ...files, ...useAutoSave({
       ...files, ...page, setIsLocalSaving, viewportRef, view: 'erd', isAuthenticated: true, isGuest: true, isPublicView: false, isRefreshing: false,
-      notesSaveTimeoutRef: noTimeout, flowchartsSaveTimeoutRef: noTimeout,
+      flowchartsSaveTimeoutRef: { current: null }, flowchartEdits: createOpenFileEdits(),
     } as unknown as UseAutoSaveParams) };
   };
   render().setActiveDiagramId('shop');
