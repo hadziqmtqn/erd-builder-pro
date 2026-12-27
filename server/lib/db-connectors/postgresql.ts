@@ -44,7 +44,8 @@ export const postgresqlConnector: DbConnector = {
     const pool = getPool(info);
     const client = await pool.connect();
     try {
-      await client.query(`SET SESSION CHARACTERISTICS AS TRANSACTION ${info.safeMode === "read-only" ? "READ ONLY" : "READ WRITE"}`);
+      // The text of a date, an interval and a float depends on settings of the server; these give text that every server reads the same way.
+      await client.query(`SET SESSION CHARACTERISTICS AS TRANSACTION ${info.safeMode === "read-only" ? "READ ONLY" : "READ WRITE"}; SET datestyle = ISO; SET intervalstyle = postgres; SET extra_float_digits = 3`);
     } catch (error) {
       client.release();
       throw error;

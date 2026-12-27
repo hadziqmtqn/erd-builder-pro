@@ -273,7 +273,8 @@ export async function importStructureSql(req: ExpressRequest, res: ExpressRespon
           }
           throw err;
         } finally {
-          await (client as any).execute("SET FOREIGN_KEY_CHECKS=1");
+          // A file that stops halfway leaves its own settings behind in this pooled session, and TIMESTAMP values depend on them.
+          await (client as any).execute("SET FOREIGN_KEY_CHECKS=1, time_zone=DEFAULT, sql_mode=DEFAULT");
         }
       } else {
         for (const sql of statements) (client as any).run(sql);

@@ -22,15 +22,15 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import { createColumnHelpers, DEFAULT_VALUE, displayCellValue, draftValue, formatRawCellValue, isDefaultValue, quoteTableName } from './data-viewer-utils';
+import { createColumnHelpers, DEFAULT_VALUE, draftValue, formatRawCellValue, isDefaultValue, quoteTableName } from './data-viewer-utils';
 import { DataViewerTableActions } from './DataViewerTableActions';
+import { insertColumns, insertStatement, jsonRow } from '@/lib/db-row-export';
 import { pinRecordColumns, type ColumnWindow } from '@/lib/record-column-window';
 
 const csvCell = (value: any) => {
   const text = formatRawCellValue(value);
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
-const sqlValue = (value: any) => value === null ? 'NULL' : typeof value === 'number' ? String(value) : `'${String(value).replace(/'/g, "''")}'`;
 const rowValues = (row: Record<string, any>, columns: string[]) => columns.map(column => row[column]);
 // Overlay at the cell edge so the action button never takes width from narrow (50 px default) columns.
 const CELL_ACTION_CLASS = 'absolute right-1 top-1/2 size-6 -translate-y-1/2 bg-background/90';
@@ -103,7 +103,7 @@ export const DataViewerRecordRow = memo(function DataViewerRecordRow({
   const copyRowsAs = (rows: Record<string, any>[], format: string) => {
     if (rows.length === 0) return;
     const text = format === 'json'
-      ? JSON.stringify(rows, null, 2)
+      ? `[\n${rows.map(item => jsonRow(columns, item, '  ')).join(',\n')}\n]`
       : format === 'html'
         ? `<table><thead><tr>${columns.map(column => `<th>${column}</th>`).join('')}</tr></thead><tbody>${rows.map(item => `<tr>${columns.map(column => `<td>${formatRawCellValue(item[column])}</td>`).join('')}</tr>`).join('')}</tbody></table>`
         : format === 'markdown'
@@ -113,7 +113,7 @@ export const DataViewerRecordRow = memo(function DataViewerRecordRow({
             : format === 'csv-header'
               ? [columns.join(','), ...rows.map(item => rowValues(item, columns).map(csvCell).join(','))].join('\n')
               : format === 'insert'
-                ? rows.map(item => `INSERT INTO ${quoteTableName(dbType, tableSchema || { table_name: activeTable })} (${columns.map(column => `"${column}"`).join(', ')}) VALUES (${rowValues(item, columns).map(sqlValue).join(', ')});`).join('\n')
+                ? rows.map(item => insertStatement(dbType, quoteTableName(dbType, tableSchema || { table_name: activeTable }), insertColumns(tableSchema, columns), item)).join('\n')
                 : rows.map(item => rowValues(item, columns).map(formatRawCellValue).join('\t')).join('\n');
     copyText(text);
   };
@@ -179,10 +179,8 @@ export const DataViewerRecordRow = memo(function DataViewerRecordRow({
                     <span className="text-muted-foreground/40 italic">NULL</span>
                   ) : isDefaultValue(displayValue) ? (
                     <span className="italic text-primary/70">DEFAULT</span>
-                  ) : typeof displayValue === 'object' ? (
-                    <span className="text-xs">{JSON.stringify(displayValue)}</span>
                   ) : (
-                    displayCellValue(column, displayValue, columnHelpers)
+                    formatRawCellValue(displayValue)
                   )}
                 </span>
               )}
@@ -195,7 +193,7 @@ export const DataViewerRecordRow = memo(function DataViewerRecordRow({
                     e.stopPropagation();
                     if (warnUnsaved()) openRelatedRecord(fk.ref_table, fk.ref_column, val);
                   }}
-                  title={`Open ${fk.ref_table}.${fk.ref_column} = ${String(val)}`}
+                  title={`Open ${fk.ref_table}.${fk.ref_column} = ${formatRawCellValue(val)}`}
                 >
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
