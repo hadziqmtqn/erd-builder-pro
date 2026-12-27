@@ -1,4 +1,4 @@
-import { replaceMysqlForeignKey } from "./mysql-foreign-key.js";
+import { keptOtherDatabaseSql, replaceMysqlForeignKey } from "./mysql-foreign-key.js";
 import { assertIdentifier, quoteIdentifier, tableSqlFor } from "./record-helpers.js";
 import { sqlTextWriter, type SqlTextWriter } from "./sql-literals.js";
 import { createIndexSql, type StructureIndexPatch } from "./structure-index.js";
@@ -429,16 +429,19 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     const refTable = String(patch.foreignKey.ref_table || "");
     const refColumn = String(patch.foreignKey.ref_column || "");
     const refTableSchema = schema.find((item: any) => item.table_name === refTable);
-    assertIdentifier(refTableSchema ? baseName(refTableSchema) : refTable, "referenced table");
-    assertIdentifier(refColumn, "referenced column");
-    const refColumnSchema = refTableSchema?.columns?.find((column: any) => column.name === refColumn);
-    if (schema.length > 0 && !refColumnSchema) throw new Error("Invalid referenced column");
-    if (refColumnSchema) assertCompatibleType(type, nextType, refColumnSchema);
+    const otherDatabaseSql = keptOtherDatabaseSql(oldFk, refTable, refColumn);
+    if (!otherDatabaseSql) {
+      assertIdentifier(refTableSchema ? baseName(refTableSchema) : refTable, "referenced table");
+      assertIdentifier(refColumn, "referenced column");
+      const refColumnSchema = refTableSchema?.columns?.find((column: any) => column.name === refColumn);
+      if (schema.length > 0 && !refColumnSchema) throw new Error("Invalid referenced column");
+      if (refColumnSchema) assertCompatibleType(type, nextType, refColumnSchema);
+    }
     const name = String(patch.foreignKey.constraint_name || constraintName(nextTable, nextColumn));
     assertIdentifier(name, "foreign key constraint name");
     const onDelete = fkAction(patch.foreignKey.on_delete);
     const onUpdate = fkAction(patch.foreignKey.on_update);
-    const foreignKeySql = `FOREIGN KEY (${nextColumnSql}) REFERENCES ${refTableSchema ? tableSqlFor(type, refTableSchema) : quoteIdentifier(type, refTable)} (${quoteIdentifier(type, refColumn)}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`;
+    const foreignKeySql = `FOREIGN KEY (${nextColumnSql}) REFERENCES ${otherDatabaseSql || (refTableSchema ? tableSqlFor(type, refTableSchema) : quoteIdentifier(type, refTable))} (${quoteIdentifier(type, refColumn)}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`;
     if (replacesMysqlFk) {
       const nextFk = { constraint_name: name, ref_table: refTable, ref_column: refColumn, on_delete: onDelete, on_update: onUpdate };
       statements.push(...replaceMysqlForeignKey(workingTableSql, oldFk, nextFk, foreignKeySql, tableSchema, schema));

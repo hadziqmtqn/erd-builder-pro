@@ -87,3 +87,32 @@ describe('BUG-180 indexes that are more than their columns', () => {
     expect(sent.index).toEqual({ name: 'users_role', columns: ['role', 'created_at'], is_unique: true, algorithm: 'btree' });
   });
 });
+
+describe('BUG-192 a foreign key to another MySQL database', () => {
+  const crmUsers = { column: 'user_id', ref_schema: 'crm', ref_table: 'crm.users', ref_column: 'id', constraint_name: 'orders_user_fk', on_delete: 'NO ACTION', on_update: 'NO ACTION' };
+  const orders = { table_name: 'orders', columns: [{ name: 'user_id', type: 'int', full_type: 'int', is_nullable: true }], foreign_keys: [crmUsers] };
+  const local = { table_name: 'users', columns: [{ name: 'uid', type: 'int', full_type: 'int' }] };
+  const open = (table = orders) => {
+    const render = () => { hooks.cursor = 0; return useStructureEditor(table, [local, table], vi.fn(), 'mysql'); };
+    render().editColumn('user_id');
+    render();
+    return render;
+  };
+  const names = (items: any[]) => items.map(item => item.table_name ?? item.name);
+
+  it('offers its table and column next to the tables of the open database', () => {
+    const render = open();
+    const editor = render();
+    expect(editor.draft).toMatchObject({ refTable: 'crm.users', refColumn: 'id' });
+    expect(names(editor.referenceTables)).toEqual(['crm.users', 'users', 'orders']);
+    expect(names(editor.referenceColumns)).toEqual(['id']);
+    editor.setDraft({ ...editor.draft!, refTable: 'users', refColumn: '' });
+    expect(names(render().referenceColumns)).toEqual(['uid']);
+    expect(names(render().referenceTables)).toContain('crm.users');
+  });
+
+  it('offers only the tables of the open database for any other key', () => {
+    const { ref_schema: _, ...key } = crmUsers;
+    expect(names(open({ ...orders, foreign_keys: [{ ...key, ref_table: 'users', ref_column: 'uid' }] as any })().referenceTables)).toEqual(['users', 'orders']);
+  });
+});

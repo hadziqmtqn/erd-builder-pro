@@ -27,6 +27,7 @@ type DataViewerStructurePanelProps = {
   readOnlyReason?: string | null;
   tables: any[];
   dbType: string | null;
+  referenceTables: any[];
   referenceColumns: any[];
   setDraft: Dispatch<SetStateAction<StructureDraft | null>>;
   onClose: () => void;
@@ -88,6 +89,7 @@ export function DataViewerStructurePanel({
   readOnlyReason = null,
   tables,
   dbType,
+  referenceTables,
   referenceColumns,
   setDraft,
   onClose,
@@ -99,7 +101,7 @@ export function DataViewerStructurePanel({
   const [enumValue, setEnumValue] = useState('');
   const [customDefaultTarget, setCustomDefaultTarget] = useState('');
   const tableColumns = sortedColumns(tables.find(table => table.table_name === draft.tableName));
-  const tableNames = tables.map(table => table.table_name).filter(Boolean);
+  const referenceTableNames = referenceTables.map(table => table.table_name).filter(Boolean);
   const extraOptions = dbType === 'mysql'
     ? [...new Set(draft.columnExtra ? [draft.columnExtra, ...MYSQL_EXTRA_OPTIONS] : MYSQL_EXTRA_OPTIONS)]
     : [];
@@ -322,7 +324,7 @@ export function DataViewerStructurePanel({
                   <SearchableSelect
                     value={draft.refTable}
                     onChange={value => patchDraft(setDraft, { refTable: value, refColumn: '' })}
-                    items={tableNames}
+                    items={referenceTableNames}
                     placeholder="Select table"
                     searchPlaceholder="Search table..."
                     emptyMessage="No tables"

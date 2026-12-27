@@ -63,6 +63,14 @@ describe('buildSqlCompletions', () => {
     ]));
   });
 
+  it('joins a table of another database by its full name and skips a key without a column', () => {
+    const source = buildSqlCompletions([{ table_name: 'orders', columns: [], foreign_keys: [
+      { column: 'user_id', ref_table: 'crm.users', ref_column: 'id' }, { column: 'line', ref_table: 'plain', ref_column: '' },
+    ] }]);
+    const applied = (source(context('SELECT * FROM orders o JOIN '))?.options || []).map(option => option.apply).filter(Boolean);
+    expect(applied).toEqual(['crm.users ON o.user_id = crm.users.id']);
+  });
+
   it('filters and caps native textarea suggestions', () => {
     const source = buildSqlSuggestionSource(tables);
     const suggestions = source('SELECT * FROM po', 'SELECT * FROM po'.length, 1);
