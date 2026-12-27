@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import type { Entity } from '@/types';
 
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => Promise<void | boolean>;
-/** Sends the edit that waits in the table editor, and gives false when it could not be saved. Null while nothing waits. */
-export type WaitingEditRef = MutableRefObject<(() => void | Promise<void | boolean>) | null>;
+/**
+ * Sends the edit that waits in the table editor, and gives false when it could not be saved. Null while nothing waits.
+ * With `keepsTyping` the user is still in the field, as in a hidden tab: its text stays as it is (BUG-188).
+ */
+export type WaitingEditRef = MutableRefObject<((options?: { keepsTyping?: boolean }) => void | Promise<void | boolean>) | null>;
 
 interface WaitingTableEditParams {
   activeDiagramId: number | string | null;
@@ -58,7 +61,7 @@ export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate,
 
   useEffect(() => {
     const sendWhenHidden = () => {
-      if (document.visibilityState === 'hidden') void waitingTableEditRef.current?.();
+      if (document.visibilityState === 'hidden') void waitingTableEditRef.current?.({ keepsTyping: true });
     };
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!waitingTableEditRef.current && !savesRef.current.size) return;

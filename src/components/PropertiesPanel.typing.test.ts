@@ -91,12 +91,13 @@ const isWarned = () => !window.dispatchEvent(new Event('beforeunload', { cancela
 const names = () => page.table.columns.map(({ name }) => name).join(' ');
 
 /** Every way to leave a field that removes it before it can lose the focus. */
-const LEAVE: Record<string, () => Promise<void>> = {
+const REMOVE: Record<string, () => Promise<void>> = {
   'the editor closes': () => step(() => page.show({ editing: false })),
   'Back opens another file': () => step(() => page.show({ file: 'blog' })),
   'the app leaves the file': () => step(() => page.leaveFile()),
-  'the tab is hidden': hide,
 };
+/** A hidden tab saves the text as well, because a phone can close it, but the field stays. */
+const LEAVE: typeof REMOVE = { ...REMOVE, 'the tab is hidden': hide };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -174,7 +175,7 @@ describe('BUG-188 text that is still being typed in the table editor', () => {
     expect(sent).toHaveLength(before);
   });
 
-  it.each(Object.keys(LEAVE))('gives a column its name back when another column has the new one and %s', async way => {
+  it.each(Object.keys(REMOVE))('gives a column its name back when another column has the new one and %s', async way => {
     await openEditor();
     await type('a column name', ' Price ');
     await LEAVE[way]();
@@ -185,13 +186,13 @@ describe('BUG-188 text that is still being typed in the table editor', () => {
   it('gives a table its name back when another table has the new one', async () => {
     await openEditor();
     await type('the table name', 'Posts');
-    await LEAVE['the tab is hidden']();
+    await LEAVE['the app leaves the file']();
     expect(sent).toEqual([]);
     expect(told).toHaveBeenCalledOnce();
     expect(FIELDS['the table name'].props().value).toBe('users');
   });
 
-  it.each(Object.keys(LEAVE).flatMap(way => ['the table name', 'a column name'].map(field => [field, way])))('does not empty %s when %s', async (field, way) => {
+  it.each(Object.keys(REMOVE).flatMap(way => ['the table name', 'a column name'].map(field => [field, way])))('does not empty %s when %s', async (field, way) => {
     await openEditor();
     await type(field, ' ');
     await LEAVE[way]();
@@ -282,5 +283,59 @@ describe('BUG-188 text that is still being typed in the table editor', () => {
     await type('a column name', 'email');
     await LEAVE['the editor closes']();
     expect(names()).toBe('email price status');
+  });
+
+  const unusable = [['the table name', ' '], ['the table name', 'Posts'], ['a column name', ''], ['a column name', 'price']];
+  it.each(unusable)('leaves %s "%s" in its field without a message while the tab is hidden, and takes it back when the field is left', async (field, text) => {
+    await openEditor();
+    await type(field, text);
+    await hide();
+    expect(FIELDS[field].props().value).toBe(text);
+    expect(isWarned()).toBe(true);
+    expect(told).not.toHaveBeenCalled();
+    await LEAVE['the app leaves the file']();
+    expect(FIELDS[field].props().value).toBe(field === 'the table name' ? 'users' : 'email');
+    expect(told).toHaveBeenCalledTimes(text.trim() ? 1 : 0);
+    expect(sent).toEqual([]);
+  });
+
+  it('still saves a click that waits when the tab is hidden with a name that cannot be used', async () => {
+    await openEditor();
+    await clickKey('price');
+    await type('a column name', '');
+    await hide();
+    expect(sent).toHaveLength(1);
+    expect(page.table.columns.map(({ name, is_pk }) => [name, is_pk])).toEqual([['email', false], ['price', true], ['status', false]]);
+    expect(FIELDS['a column name'].props().value).toBe('');
+    await type('a column name');
+    await LEAVE['the editor closes']();
+    await step(() => vi.runAllTimers());
+    expect(names()).toBe('mail price status');
+    expect(sent).toHaveLength(2);
+  });
+
+  it('does not change the text in the field when a hidden tab saves it, so that typing goes on', async () => {
+    await openEditor();
+    await type('a comment', 'work ');
+    await hide();
+    expect(page.table.columns[0].comment).toBe('work');
+    expect(FIELDS['a comment'].props().value).toBe('work ');
+    expect(isWarned()).toBe(false);
+    await type('a comment', 'work address');
+    expect(isWarned()).toBe(true);
+    await blur('a comment');
+    expect(page.table.columns[0].comment).toBe('work address');
+    expect(sent).toHaveLength(2);
+  });
+
+  it('keeps a name waiting in a hidden tab when a teammate has just used it', async () => {
+    await openEditor();
+    await type('a column name', 'phone');
+    await step(() => page.change({ ...users, columns: [...users.columns, column('phone')] }));
+    await hide();
+    expect(sent).toEqual([]);
+    expect(told).not.toHaveBeenCalled();
+    expect(isWarned()).toBe(true);
+    expect(FIELDS['a column name'].props().value).toBe('phone');
   });
 });

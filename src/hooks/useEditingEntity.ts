@@ -10,8 +10,8 @@ import type { WaitingEditRef } from './useWaitingTableEdit';
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => void | Promise<void | boolean>;
 
 const tell = {
-  table: tellDuplicateTableName,
-  column: (name: string) => toast.error(`Column name "${name}" already exists in this table`),
+  table: (name: string): unknown => tellDuplicateTableName(name),
+  column: (name: string): unknown => toast.error(`Column name "${name}" already exists in this table`),
 };
 
 /**
@@ -65,10 +65,10 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
     same(takeBackNames(shown, canvas), canvas) || looksSame(left, canvas);
 
   /** An edit on top of the version of this moment. */
-  const onLatest = (edited: Entity) => {
+  const onLatest = (edited: Entity, onRefused = tell) => {
     const { selectedEntity: table } = latest.current;
     if (!base || table?.id !== edited.id) return edited;
-    return takeBackNames(rebaseTable(edited, base, table), table, tell);
+    return takeBackNames(rebaseTable(edited, base, table), table, onRefused);
   };
 
   /**
@@ -102,20 +102,25 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
   /**
    * Shows text that is still being typed. `left` is the edit that leaving the field makes of it. A field that is removed
    * never loses the focus, so whatever removes it sends that edit (BUG-188): it is the same as a click outside the field,
-   * but an emptied name does not go out.
+   * but an emptied name does not go out. In a hidden tab the field stays, so only the edit is sent: the text is not
+   * changed, and a name that cannot be used keeps waiting, without a message, until its field is left.
    */
   const typeText = (typed: Entity, left: Entity = typed) => {
     setEditingEntity(typed);
     if (!base) return;
     typedLeftRef.current = left;
-    waitingEditRef.current = typedEditRef.current = () => {
-      cancelPendingSync();
+    waitingEditRef.current = typedEditRef.current = ({ keepsTyping = false } = {}) => {
       const { selectedEntity: table } = latest.current;
-      const updated = takeBackNames(takeBackEmptyNames(left, base), base, tell);
+      const named = takeBackEmptyNames(left, base);
+      let keepsWaiting = keepsTyping && !same(named, left);
+      const keepWaiting = () => { keepsWaiting = true; };
+      const onRefused = keepsTyping ? { table: keepWaiting, column: keepWaiting } : tell;
+      const updated = takeBackNames(named, base, onRefused);
       // As in `syncWithParent`: a name that was taken back is no edit.
-      const edited = isNoEdit(takeBackEmptyNames(typed, base), updated, base) && table ? table : onLatest(updated);
-      if (table?.id === updated.id) setEditingEntity(edited);
-      if (edited !== table) return latest.current.onUpdateEntity(edited, { immediate: true });
+      const edited = isNoEdit(takeBackEmptyNames(typed, base), updated, base) && table ? table : onLatest(updated, onRefused);
+      if (!keepsWaiting) cancelPendingSync();
+      if (!keepsTyping && table?.id === updated.id) setEditingEntity(edited);
+      if (!same(edited, table)) return latest.current.onUpdateEntity(edited, { immediate: true });
     };
   };
 
