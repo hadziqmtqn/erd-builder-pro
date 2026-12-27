@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useERDCanvas } from '@/contexts/ERDCanvasContext';
 import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
-import { Database } from 'lucide-react';
+import { FileLoadFailed, FileNotFound } from '@/components/FileLoadFailed';
 import { autoLayoutERD } from '@/lib/autoLayoutERD';
 import { alignErdHandles } from '@/lib/erd-geometry';
 
@@ -28,7 +28,7 @@ export function DiagramEditorRoute() {
     handleWorkspaceExportSQL, handleWorkspaceExportImage,
     handleOpenImportModal,
     viewportRef, saveDiagram, triggerDebouncedSync,
-    isERDItemLoading, handleDiagramSelect,
+    isERDItemLoading, diagramLoadFailure, handleDiagramSelect,
     isTeamScopeRefreshing,
     pendingErdDiffTrigger,
     extractColumnIdFromHandle, getRelationKey, dedupeEdgesByRelation,
@@ -119,13 +119,16 @@ export function DiagramEditorRoute() {
   }, [isPublicView, publicData, activeDiagram]);
 
   if (!isPublicView && !activeDiagramId) {
-    if (id && !processedUrlRef.current) {
+    if (id && (!processedUrlRef.current || isERDItemLoading)) {
       return (
         <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
           <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading diagram...</p>
         </div>
       );
+    }
+    if (id && diagramLoadFailure?.uid === id) {
+      return <FileLoadFailed kind="diagram" reason={diagramLoadFailure.reason} onRetry={() => void handleDiagramSelect(id)} />;
     }
     return (
       <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
@@ -145,13 +148,7 @@ export function DiagramEditorRoute() {
     : undefined;
 
   if (!show && !isPublicView && !isERDItemLoading) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
-        <Database className="w-12 h-12 text-muted-foreground/40 mb-4" />
-        <p className="text-sm font-medium text-muted-foreground">Diagram not found</p>
-        <p className="text-xs text-muted-foreground/60 mt-1">This diagram may have been deleted or is no longer available.</p>
-      </div>
-    );
+    return <FileNotFound kind="diagram" />;
   }
 
   if (!show && !isPublicView) {

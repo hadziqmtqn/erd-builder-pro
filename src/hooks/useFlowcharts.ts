@@ -7,6 +7,8 @@ import { findGuestFile } from '../lib/guest-files';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
 import { announceReplacedContent, createOpenFileEdits } from '../lib/open-file-edits';
+import { loadFile } from '../lib/file-load';
+import { useFileOpening } from './useFileOpening';
 
 export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDocuments) {
   const shown = useRef(shownDocuments ?? new ShownDocuments()).current;
@@ -18,6 +20,7 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
   const [flowchartsTotal, setFlowchartsTotal] = useState(0);
   const [hasMoreFlowcharts, setHasMoreFlowcharts] = useState(false);
   const [flowchartEdits] = useState(createOpenFileEdits);
+  const opening = useFileOpening(() => setActiveFlowchartId(null));
   const flowchartsRef = useRef<Flowchart[]>(flowcharts);
   const activeFlowchartIdRef = useRef(activeFlowchartId);
 
@@ -258,6 +261,8 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
 
   const saveFlowchart = useCallback(async (flowchart: Flowchart) => {
     if (!flowchart.id && !flowchart.uid) return false;
+    // Still loading: writing now would empty the file.
+    if (flowchart.data === undefined) return true;
     
     try {
       const isSyncPending = !isGuest;
@@ -341,8 +346,14 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
     } catch (err) {}
   };
 
+  /** False when it did not open the file: another one was opened meanwhile, or `flowchartLoadFailure` says why. */
   const selectFlowchart = async (uid: string, options?: { silent?: boolean; fallbackFlowchart?: any; isStale?: () => boolean }) => {
-    if (!options?.silent) setIsItemLoading(true);
+    if (!options?.silent) {
+      opening.start(uid);
+      setIsItemLoading(true);
+    }
+    // A file that was left for another one must not come back, nor end the loading of that one.
+    const isLeft = () => !options?.silent && opening.isLeft(uid);
     const revisionAtStart = flowchartEdits.revision;
     // An edit that waits for its save, or is made while a file on screen is refreshed, stays. It is still based on the older
     // version, so the server refuses it when someone else saved (BUG-191).
@@ -369,66 +380,46 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
         });
         setActiveFlowchartId(localData.uid ?? uid);
       } else {
-        const res = await apiFetch(`/api/flowcharts/${uid}`);
-        if (options?.isStale?.()) return;
-        if (res.ok) {
-          const f = await res.json();
-          if (!f.is_deleted) {
-            const shownId = f.uid ?? uid;
-            const ahead = await shown.versionsAhead(DraftType.FLOWCHART, shownId, f);
-            if (options?.isStale?.()) return;
-            // An answer from before this browser's own last save changes nothing either.
-            const keepsShown = keepsEdit() || (isOnScreen() && ahead < 0);
-            const mergedFlowchart = draftShouldWin
-              ? {
-                  ...f,
-                  title: draftTitle ?? f.title,
-                  data: draftFlowchartData ?? f.data,
-                  project_id: draftProjectId ?? f.project_id,
-                }
-              : f;
-            setFlowcharts(prev => {
-              // Check by uid first, fallback to numeric id
-              const exists = prev.some(
-                existing => (existing.uid && String(existing.uid) === String(mergedFlowchart.uid)) || String(existing.id) === String(mergedFlowchart.id)
-              );
-              if (exists) {
-                return prev.map(existing =>
-                  (existing.uid && String(existing.uid) === String(mergedFlowchart.uid)) || String(existing.id) === String(mergedFlowchart.id)
-                    ? { ...existing, ...mergedFlowchart, data: keepsShown ? existing.data : mergedFlowchart.data }
-                    : existing
-                );
-              } else {
-                // Flowchart not in local state yet — add it (e.g. initial URL load)
-                return [...prev, mergedFlowchart];
+        const { file: f, failure } = await loadFile<Flowchart>('flowcharts', uid);
+        if (options?.isStale?.() || isLeft()) return false;
+        if (f) {
+          const shownId = f.uid ?? uid;
+          const ahead = await shown.versionsAhead(DraftType.FLOWCHART, shownId, f);
+          if (options?.isStale?.() || isLeft()) return false;
+          // An answer from before this browser's own last save changes nothing either.
+          const keepsShown = keepsEdit() || (isOnScreen() && ahead < 0);
+          const mergedFlowchart = draftShouldWin
+            ? {
+                ...f,
+                title: draftTitle ?? f.title,
+                data: draftFlowchartData ?? f.data,
+                project_id: draftProjectId ?? f.project_id,
               }
-            });
-            if (localDraft && draftShouldWin && !keepsShown) {
-              shown.showDraft(DraftType.FLOWCHART, shownId, localDraft);
-            } else if (!keepsShown) {
-              shown.showServer(DraftType.FLOWCHART, shownId, f);
-              if (ahead > 0) announceReplacedContent(String(shownId));
+            : f;
+          setFlowcharts(prev => {
+            // Check by uid first, fallback to numeric id
+            const exists = prev.some(
+              existing => (existing.uid && String(existing.uid) === String(mergedFlowchart.uid)) || String(existing.id) === String(mergedFlowchart.id)
+            );
+            if (exists) {
+              return prev.map(existing =>
+                (existing.uid && String(existing.uid) === String(mergedFlowchart.uid)) || String(existing.id) === String(mergedFlowchart.id)
+                  ? { ...existing, ...mergedFlowchart, data: keepsShown ? existing.data : mergedFlowchart.data }
+                  : existing
+              );
+            } else {
+              // Flowchart not in local state yet — add it (e.g. initial URL load)
+              return [...prev, mergedFlowchart];
             }
-            setActiveFlowchartId(mergedFlowchart.uid ?? uid);
-          } else if (draftShouldWin && draftPayload && !keepsEdit()) {
-            const fallback = options?.fallbackFlowchart || {};
-            const mergedFlowchart = {
-              ...fallback,
-              ...draftPayload,
-              uid: fallback.uid ?? uid,
-              id: fallback.id ?? uid,
-              data: draftFlowchartData ?? fallback.data ?? '',
-            };
-            shown.showDraft(DraftType.FLOWCHART, mergedFlowchart.uid, localDraft!);
-            setFlowcharts(prev => {
-              const exists = prev.some(existing => matchesFlowchartId(existing, uid));
-              return exists
-                ? prev.map(existing => matchesFlowchartId(existing, uid) ? { ...existing, ...mergedFlowchart } : existing)
-                : [...prev, mergedFlowchart];
-            });
-            setActiveFlowchartId(String(mergedFlowchart.uid ?? uid));
+          });
+          if (localDraft && draftShouldWin && !keepsShown) {
+            shown.showDraft(DraftType.FLOWCHART, shownId, localDraft);
+          } else if (!keepsShown) {
+            shown.showServer(DraftType.FLOWCHART, shownId, f);
+            if (ahead > 0) announceReplacedContent(String(shownId));
           }
-        } else if (draftShouldWin && draftPayload && !keepsEdit()) {
+          setActiveFlowchartId(mergedFlowchart.uid ?? uid);
+        } else if (draftShouldWin && draftFlowchartData != null && !keepsEdit()) {
           const fallback = options?.fallbackFlowchart || {};
           const mergedFlowchart = {
             ...fallback,
@@ -445,10 +436,16 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
               : [...prev, mergedFlowchart];
           });
           setActiveFlowchartId(String(mergedFlowchart.uid ?? uid));
+        } else if (!options?.silent) {
+          // The page can open a file twice at once; the other answer already shows it.
+          if (String(activeFlowchartIdRef.current) === uid && flowchartsRef.current.find(existing => matchesFlowchartId(existing, uid))?.data != null) return;
+          opening.fail(uid, failure);
+          return false;
         }
+        if (!options?.silent) opening.succeed();
       }
     } finally {
-      setIsItemLoading(false);
+      if (!options?.silent && !isLeft()) setIsItemLoading(false);
     }
   };
 
@@ -477,6 +474,7 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
     flowchartsTotal,
     isLoading,
     isItemLoading,
+    flowchartLoadFailure: opening.loadFailure,
     selectFlowchart,
     showLatestFlowchart,
     flowchartEdits

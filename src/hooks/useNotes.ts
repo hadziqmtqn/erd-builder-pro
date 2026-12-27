@@ -8,6 +8,8 @@ import { saveTitleCache, saveContentCache } from '../utils/titleCache';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
 import { announceReplacedContent, createOpenFileEdits, reportNoteTyping } from '../lib/open-file-edits';
+import { loadFile, type LoadedFile } from '../lib/file-load';
+import { useFileOpening } from './useFileOpening';
 
 /** The content of a draft that is not uploaded yet. An empty one from an old session never hides real content. */
 function pendingDraftContent(draft: { data: string; sync_pending: boolean } | null | undefined, serverContent?: string): string | undefined {
@@ -36,6 +38,7 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
   // `revision` is the content edit version — bumped on every user edit, checked by selectNote to
   // prevent API/IndexedDB response from overwriting user's in-flight edits
   const [noteEdits] = useState(createOpenFileEdits);
+  const opening = useFileOpening(() => setActiveNoteUid(null));
   // Guard: prevent duplicate concurrent loads for the same note UID (matching ERD's loadingIdRef pattern)
   const loadingNoteUidRef = useRef<string | null>(null);
   const isGuestRef = useRef(isGuest);
@@ -377,6 +380,7 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
     } catch (err) {}
   };
 
+  /** False when it did not open the note: another one was opened meanwhile, or `noteLoadFailure` says why. */
   const selectNote = async (uid: string, options?: {
     silent?: boolean;
     /** If set, a silent load keeps the content on screen when version has
@@ -397,23 +401,22 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
     if (loadingNoteUidRef.current === uid) return;
     loadingNoteUidRef.current = uid;
     
-    if (!options?.silent) setIsItemLoading(true);
+    if (!options?.silent) {
+      opening.start(uid);
+      setIsItemLoading(true);
+    }
+    // A note that was left for another one must not come back, nor end the loading of that one.
+    const isLeft = () => !options?.silent && opening.isLeft(uid);
     try {
       // Step 1: Start API fetch immediately (fire in background, don't block). A guest note is read from IndexedDB.
-      const apiPromise = !isGuestCheck() ? (async () => {
-        try {
-          const res = await apiFetch(`/api/notes/${uid}`);
-          if (!res.ok) return null;
-          const fullNote = await res.json();
-          // Cache for instant display on next page load
-          try { saveTitleCache(uid, fullNote.title || 'Untitled', fullNote.projects?.name); } catch {}
-          try { saveContentCache(uid, fullNote.title || 'Untitled', fullNote.content || ''); } catch {}
-          return fullNote;
-        } catch (e) {
-          console.error("Failed to load note content:", e);
-          return null;
-        }
-      })() : findGuestFile('notes', uid);
+      const apiPromise: Promise<LoadedFile<any>> = !isGuestCheck() ? loadFile<any>('notes', uid).then(answer => {
+        const { file } = answer;
+        if (!file) return answer;
+        // Cache for instant display on next page load
+        try { saveTitleCache(uid, file.title || 'Untitled', file.projects?.name); } catch {}
+        try { saveContentCache(uid, file.title || 'Untitled', file.content || ''); } catch {}
+        return answer;
+      }) : findGuestFile('notes', uid).then(file => file && !file.is_deleted ? { file } : { failure: 'missing' });
 
       // Another tab may upload the draft after the server answered; it is then newer than that answer.
       const draftAtStart = await localPersistence.getDraft(DraftType.NOTES, uid);
@@ -424,13 +427,12 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
         setNotes(notesRef.current);
       }
 
-      const fullNote = await apiPromise;
-      const loaded = fullNote && !fullNote.is_deleted ? fullNote : null;
+      const { file: loaded, failure } = await apiPromise;
       const latestDraft = await localPersistence.getDraft(DraftType.NOTES, uid);
       const draft = draftAtStart?.sync_pending && draftAtStart.updated_at === latestDraft?.updated_at ? draftAtStart : latestDraft;
-      const draftContent = pendingDraftContent(draft, fullNote?.content);
+      const draftContent = pendingDraftContent(draft, loaded?.content);
       const ahead = await shown.versionsAhead(DraftType.NOTES, uid, loaded);
-      if (options?.isStale?.()) return;
+      if (options?.isStale?.() || isLeft()) return false;
 
       // Step 3: Decide what the editor shows, without a pause until it is applied. An edit that is not in its draft yet, or
       // was made while a note on screen was refreshed, stays. It is still based on the older version, so the server refuses
@@ -440,6 +442,12 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
       const keepsShown = notesRef.current.find(n => n.uid === uid)?.content != null
         && (noteEdits.waiting === uid || (Boolean(options?.silent) && (editedMeanwhile || ahead < 0)));
       const usesDraft = !keepsShown && draftContent !== undefined;
+      const listed = notesRef.current.find(n => n.uid === uid);
+      // Text that this page already has stays, unless the note is gone. Without any text the page would load forever (BUG-204).
+      if (failure && !options?.silent && !(listed && (usesDraft || keepsShown || (failure === 'failed' && listed.content != null)))) {
+        opening.fail(uid, failure);
+        return false;
+      }
       if (loaded || usesDraft) {
         setNotes(prev => {
           const current = prev.find(n => n.uid === uid);
@@ -458,9 +466,10 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
       }
 
       setActiveNoteUid(uid);
+      if (!options?.silent) opening.succeed();
     } finally {
-      setIsItemLoading(false);
-      loadingNoteUidRef.current = null;
+      if (!options?.silent && !isLeft()) setIsItemLoading(false);
+      if (loadingNoteUidRef.current === uid) loadingNoteUidRef.current = null;
     }
   };
 
@@ -493,6 +502,7 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
     notesTotal,
     isLoading,
     isItemLoading,
+    noteLoadFailure: opening.loadFailure,
     selectNote,
     showLatestNote,
     noteEdits,

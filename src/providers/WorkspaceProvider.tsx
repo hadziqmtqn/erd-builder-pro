@@ -294,7 +294,7 @@ export function WorkspaceProvider({
     selectedEdgeId, setSelectedEdgeId,
     onConnect, addEntity, duplicateEntity, updateEntity, deleteEntity, handleEdgeUpdate, handleEdgeFlip, deleteEdge,
     handleDiagramSelect: selectDiagram, viewportRef,
-    undo, redo, canUndo, canRedo, takeSnapshot, isItemLoading: isERDItemLoading, saveCounter,
+    undo, redo, canUndo, canRedo, takeSnapshot, isItemLoading: isERDItemLoading, loadFailure: diagramLoadFailure, saveCounter,
     onNodeDragStop, onMoveEnd,
     extractColumnIdFromHandle, getRelationKey, dedupeEdgesByRelation,
   } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions, view === 'erd', shownDocuments);
@@ -330,7 +330,7 @@ export function WorkspaceProvider({
     notes, setNotes, activeNoteUid, setActiveNoteUid, bumpContentVersion, getContentVersion,
     fetchNotes, createNote, updateNote, deleteNote, moveNoteToProject, saveNote: saveNoteRaw,
     restoreNote, deleteNotePermanent,
-    notesTotal, isLoading: isNotesLoading, isItemLoading: isNoteItemLoading, selectNote, showLatestNote, noteEdits, duplicateNote,
+    notesTotal, isLoading: isNotesLoading, isItemLoading: isNoteItemLoading, noteLoadFailure, selectNote, showLatestNote, noteEdits, duplicateNote,
   } = useNotes(isGuest, shownDocuments);
 
   const {
@@ -353,7 +353,7 @@ export function WorkspaceProvider({
     flowcharts, setFlowcharts, activeFlowchartId, setActiveFlowchartId,
     fetchFlowcharts, createFlowchart, updateFlowchart, deleteFlowchart, moveFlowchartToProject, saveFlowchart: saveFlowchartRaw,
     restoreFlowchart, deleteFlowchartPermanent, flowchartsTotal,
-    isLoading: isFlowchartsLoading, isItemLoading: isFlowchartItemLoading, selectFlowchart, showLatestFlowchart, flowchartEdits,
+    isLoading: isFlowchartsLoading, isItemLoading: isFlowchartItemLoading, flowchartLoadFailure, selectFlowchart, showLatestFlowchart, flowchartEdits,
   } = useFlowcharts(isGuest, shownDocuments);
 
   const saveNote = useCallback<typeof saveNoteRaw>(async (note, options) => (
@@ -375,7 +375,13 @@ export function WorkspaceProvider({
     if (view === 'erd' && dataType === DraftType.ERD && String(id) === String(activeDiagramId)) {
       isIncomingSyncRef.current = true;
       (window as any).currentSyncIsSilent = true;
-      await selectDiagram(String(id), setActiveDiagramId);
+      // In place: a failed reload must not take away the canvas (BUG-204). The auto-save waits, as in any other reload.
+      setIsRefreshing(true);
+      try {
+        await selectDiagram(String(id), setActiveDiagramId, { silent: true, force: true });
+      } finally {
+        setIsRefreshing(false);
+      }
       setTimeout(() => { isIncomingSyncRef.current = false; }, 1000);
     } else if (view === 'notes' && dataType === DraftType.NOTES && String(id) === String(activeNoteUid)) {
       await selectNote(String(id), { silent: true });
@@ -1163,7 +1169,7 @@ export function WorkspaceProvider({
     isFlowchartsLoading,
     isNoteItemLoading,
     isDrawingItemLoading,
-    drawingLoadFailure,
+    noteLoadFailure, drawingLoadFailure, flowchartLoadFailure, diagramLoadFailure,
     isFlowchartItemLoading,
     isERDItemLoading,
     isLoading: isProjectsLoading,
@@ -1261,7 +1267,8 @@ export function WorkspaceProvider({
     activeDrawingId, setActiveDrawingId, activeFlowchartId, setActiveFlowchartId,
     activeProjectId, setActiveProjectId,
     isDiagramsLoading, isNotesLoading, isDrawingsLoading, isFlowchartsLoading, isProjectsLoading,
-    isNoteItemLoading, isDrawingItemLoading, drawingLoadFailure, isFlowchartItemLoading, isERDItemLoading,
+    isNoteItemLoading, isDrawingItemLoading, isFlowchartItemLoading, isERDItemLoading,
+    noteLoadFailure, drawingLoadFailure, flowchartLoadFailure, diagramLoadFailure,
     isLocalSaving, isRefreshing, isSyncing, isOnline,
     searchQuery, setSearchQuery,
     fileSearchQuery, setFileSearchQuery, fileSearchRef,

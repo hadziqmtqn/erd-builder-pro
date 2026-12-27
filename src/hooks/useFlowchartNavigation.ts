@@ -113,9 +113,14 @@ export function useFlowchartNavigation(props: UseFlowchartNavigationProps): UseF
       ?.flatMap((p: any) => p.flowcharts || [])
       .find((f: any) => f.uid === uid);
 
-    await selectFlowchartStable(uid, {
+    const isOpen = await selectFlowchartStable(uid, {
       fallbackFlowchart: fromProjects,
     });
+    if (isOpen === false) {
+      // Try again must work at once. The loaded id stays: it can already be that of the file opened after this one.
+      if (lastSelectedFlowchartRef.current?.uid === uid) lastSelectedFlowchartRef.current = null;
+      return;
+    }
     lastLoadedFlowchartIdRef.current = uid;
   }, [
     navigate,
