@@ -443,6 +443,7 @@ export function WorkspaceProvider({
       const currentNodes = canvas.nodes.map(node =>
         node.id === updatedEntity.id ? { ...node, data: updatedEntity } : node,
       );
+      if (isFileOpen) sentCanvasRef.current = { id: activeDiagramId, nodes: currentNodes, edges: canvas.edges };
       if (await saveDiagram(currentNodes, canvas.edges, viewportRef.current) === false) return false;
       lastSaveCallRef.current = Date.now();
       syncDrafts();
@@ -474,7 +475,7 @@ export function WorkspaceProvider({
     broadcastMessage, triggerDebouncedSync, isRefreshing, isFlowchartItemLoading,
   });
 
-  const { saveTimeoutRef, flushPendingSaves: flushAutoSave } = useAutoSave({
+  const { saveTimeoutRef, sentCanvasRef, flushPendingSaves: flushAutoSave } = useAutoSave({
     saveCounter, isLocalSavingRef, lastLoadedDiagramIdRef,
     lastSaveCallRef, isAuthenticated, isGuest,
     view, isPublicView, activeDiagramId, nodes, edges, viewportRef,

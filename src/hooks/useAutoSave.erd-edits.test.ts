@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Runs the real useDiagrams and useAutoSave without a DOM runtime: state and refs live in slots, and an effect runs
-// again, after its clean-up, when one of its dependencies changes.
-const hooks = vi.hoisted(() => ({ slots: [] as any[], cursor: 0 }));
+// again, after its clean-up, when one of its dependencies changes. As in React, layout effects go before the others.
+const hooks = vi.hoisted(() => ({ slots: [] as any[], cursor: 0, effects: [] as (() => void)[] }));
 vi.mock('react', async original => {
   const isSame = (before: unknown[] | undefined, now: unknown[]) => !!before && now.every((dep, i) => Object.is(dep, before[i]));
   return {
@@ -20,13 +20,20 @@ vi.mock('react', async original => {
     useEffect: (effect: () => void | (() => void), deps: unknown[]) => {
       const slot = hooks.slots[hooks.cursor++] ??= {};
       if (isSame(slot.deps, deps)) return;
-      slot.cleanUp?.();
-      Object.assign(slot, { deps, cleanUp: effect() });
+      slot.deps = deps;
+      hooks.effects.push(() => { slot.cleanUp?.(); slot.cleanUp = effect(); });
+    },
+    useLayoutEffect: (effect: () => void | (() => void), deps: unknown[]) => {
+      const slot = hooks.slots[hooks.cursor++] ??= {};
+      if (isSame(slot.deps, deps)) return;
+      slot.deps = deps;
+      hooks.effects.unshift(() => { slot.cleanUp?.(); slot.cleanUp = effect(); });
     },
   };
 });
 const disk = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as string[], saveTime: 0, isFull: false }));
 vi.mock('../lib/localPersistence', () => ({
+  getDraftOwner: () => '',
   localPersistence: {
     getResource: async (id: string) => structuredClone(disk.files[id]),
     saveResource: async (file: any) => {
@@ -71,10 +78,12 @@ function openErd() {
   const render = () => {
     hooks.cursor = 0;
     const files = useDiagrams(true, 'erd', true);
-    return { ...files, ...useAutoSave({
+    const hook = { ...files, ...useAutoSave({
       ...files, ...page, setIsLocalSaving, viewportRef, view: 'erd', isAuthenticated: true, isGuest: true, isPublicView: false, isRefreshing: false,
       notesSaveTimeoutRef: noTimeout, flowchartsSaveTimeoutRef: noTimeout,
     } as unknown as UseAutoSaveParams) };
+    hooks.effects.splice(0).forEach(run => run());
+    return hook;
   };
   render().setActiveDiagramId('shop');
   render();
@@ -235,6 +244,23 @@ describe('BUG-181 opening another file', () => {
     expect(erd.savedName()).toBe('customers');
     expect(disk.saves).toEqual(['shop', 'shop']);
     expect(erd.page.isLocalSavingRef.current).toBe(false);
+  });
+});
+
+describe('BUG-199 leaving the file before an edit of the table editor is rendered', () => {
+  it.each(['before', 'after'])('keeps that edit when the auto-save of an earlier edit was still to run (%s the DBML text saved the older canvas)', async order => {
+    const erd = openErd();
+    erd.edit('members');
+    const older = erd.page.nodes, newer = older.map(node => ({ ...node, data: { ...node.data, name: 'customers' } }));
+    const save = (nodes: typeof older) => { void erd.render().saveDiagram(nodes, erd.page.edges, { x: 0, y: 0, zoom: 1 }); };
+    erd.render().sentCanvasRef.current = { id: 'shop', nodes: newer, edges: erd.page.edges };
+    save(newer);
+    if (order === 'after') save(older);
+    erd.render().setActiveDiagramId('blog');
+    erd.render();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(erd.savedName()).toBe('customers');
+    expect(disk.files.blog.entities[0].name).toBe('posts');
   });
 });
 
