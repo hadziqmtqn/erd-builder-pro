@@ -17,6 +17,7 @@ import TableCodePanel from './diagram/TableCodePanel';
 import { normalizeColumnDefault, supportsColumnLength, supportsNumericPrecision } from '@/lib/column-metadata';
 import { reorderColumns } from '@/lib/reorder-columns';
 import { fitTableDetails } from '@/lib/table-details';
+import { useEditingEntity } from '@/hooks/useEditingEntity';
 
 const THEME_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#3b82f6', '#10b981', '#f59e0b', '#ef4444'];
 const DEFAULT_VARCHAR_LENGTH = 255;
@@ -53,7 +54,7 @@ export default function PropertiesPanel({
   headerActions,
   dbmlReadOnly = false,
 }: PropertiesPanelProps) {
-  const [editingEntity, setEditingEntity] = useState<Entity | null>(selectedEntity);
+  const { editingEntity, setEditingEntity, syncWithParent, cancelPendingSync } = useEditingEntity(selectedEntity, onUpdateEntity);
   const [activeEditorTab, setActiveEditorTab] = useState<'properties' | 'schema' | 'dbml'>('properties');
   const [openAttributeColumnId, setOpenAttributeColumnId] = useState<string | null>(null);
   const [auditColumnSelection, setAuditColumnSelection] = useState<Record<string, boolean>>(
@@ -64,22 +65,19 @@ export default function PropertiesPanel({
   const [dropTarget, setDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(null);
   const draggedColumnIdRef = useRef<string | null>(null);
   const dropTargetRef = useRef<typeof dropTarget>(null);
-  const syncDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const suppressColumnBlurRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const prevColumnsCount = useRef(editingEntity?.columns?.length || 0);
+  const scrollToEndRef = useRef(false);
   const lastAddedIdRef = useRef<string | null>(null);
 
-  // Auto-scroll to bottom when columns are added
+  // Auto-scroll to bottom when columns are added here, not when Undo or a reload brings one back
   useEffect(() => {
-    const currentLength = editingEntity?.columns?.length || 0;
-    if (currentLength > prevColumnsCount.current) {
-      requestAnimationFrame(() => {
-        scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-      });
-    }
-    prevColumnsCount.current = currentLength;
-  }, [editingEntity?.columns?.length]);
+    if (!scrollToEndRef.current) return;
+    scrollToEndRef.current = false;
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
+  }, [editingEntity?.columns]);
   
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
@@ -93,26 +91,7 @@ export default function PropertiesPanel({
     onConfirm: () => {}
   });
 
-  // Sync internal state when selected entity changes (different ID)
-  useEffect(() => {
-    if (selectedEntity?.id !== editingEntity?.id) {
-      setEditingEntity(selectedEntity);
-    }
-  }, [selectedEntity?.id]);
-
   if (!selectedEntity || !editingEntity) return null;
-
-  const syncWithParent = (updated: Entity, immediate: boolean = false) => {
-    if (immediate) {
-      // Debounce immediate updates specifically for rapid UI interactions (e.g. clicking "Up" 5 times)
-      if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
-      syncDebounceRef.current = setTimeout(() => {
-        onUpdateEntity(updated, { immediate: true });
-      }, 300);
-    } else {
-      onUpdateEntity(updated);
-    }
-  };
 
   const handleEntityNameChange = (name: string) => {
     setEditingEntity({ ...editingEntity, name });
@@ -120,7 +99,6 @@ export default function PropertiesPanel({
 
   const handleColorChange = (color: string) => {
     const updated = { ...editingEntity, color };
-    setEditingEntity(updated);
     syncWithParent(updated, true); // Immediate update for color
   };
 
@@ -142,7 +120,7 @@ export default function PropertiesPanel({
     };
     // Track the new column ID for auto-focus
     lastAddedIdRef.current = newColumn.id;
-    setEditingEntity(updated);
+    scrollToEndRef.current = true;
     syncWithParent(updated, true); // Immediate save for new column
   };
 
@@ -166,7 +144,7 @@ export default function PropertiesPanel({
     }));
     const updated = { ...editingEntity, columns: [...editingEntity.columns, ...generatedColumns] };
     lastAddedIdRef.current = generatedColumns[generatedColumns.length - 1].id;
-    setEditingEntity(updated);
+    scrollToEndRef.current = true;
     syncWithParent(updated, true);
     setAuditColumnMenuOpen(false);
     toast.success(`${generatedColumns.length} audit column${generatedColumns.length === 1 ? '' : 's'} added`);
@@ -183,7 +161,6 @@ export default function PropertiesPanel({
     }));
 
     const updated = { ...editingEntity, columns: combined };
-    setEditingEntity(updated);
     syncWithParent(updated, true); // CRITICAL: Immediate save for normalization
   };
 
@@ -241,13 +218,11 @@ export default function PropertiesPanel({
           : { ...next, default_value: defaultValue };
       }),
     };
-    setEditingEntity(updated);
     syncWithParent(updated, immediate);
   };
 
   const handleReorder = (reorderedColumns: Column[]) => {
     const updated = { ...editingEntity, columns: reorderedColumns };
-    setEditingEntity(updated);
     syncWithParent(updated, true); // Immediate sync on drop
   };
 
@@ -292,7 +267,6 @@ export default function PropertiesPanel({
   const deleteColumn = (colId: string) => {
     const columns = editingEntity.columns.filter(c => c.id !== colId);
     const updated = { ...editingEntity, ...fitTableDetails(editingEntity, columns), columns };
-    setEditingEntity(updated);
     syncWithParent(updated, true); // Immediate save for deletion
   };
 
@@ -319,7 +293,7 @@ export default function PropertiesPanel({
               title: 'Delete Table',
               message: `Are you sure you want to delete the table "${editingEntity.name}"? This action cannot be undone.`,
               onConfirm: () => {
-                if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+                cancelPendingSync();
                 onDeleteEntity(editingEntity.id);
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
               },
