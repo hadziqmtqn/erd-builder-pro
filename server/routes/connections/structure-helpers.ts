@@ -1,6 +1,8 @@
 import { replaceMysqlForeignKey } from "./mysql-foreign-key.js";
-import { quoteIdentifier, tableSqlFor } from "./record-helpers.js";
+import { assertIdentifier, quoteIdentifier, tableSqlFor } from "./record-helpers.js";
 import { sqlTextWriter, type SqlTextWriter } from "./sql-literals.js";
+import { createIndexSql, type StructureIndexPatch } from "./structure-index.js";
+import { splitIndexColumns, uniqueIndexesDroppedWithColumn } from "../../../shared/db-client-indexes.js";
 import {
   columnTypeOption,
   MYSQL_COLUMN_TYPES,
@@ -41,12 +43,7 @@ type StructurePatch = {
   column?: StructureColumnPatch;
   foreignKey?: StructureForeignKeyPatch;
   indexName?: string;
-  index?: {
-    name?: string;
-    columns?: string[] | string;
-    is_unique?: boolean;
-    algorithm?: string | null;
-  };
+  index?: StructureIndexPatch;
   checkName?: string;
   check?: { name?: string; expression?: string };
   deleteColumnName?: string;
@@ -59,10 +56,8 @@ type StructurePatch = {
   cascade?: boolean;
 };
 
-const IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_$]*$/;
 const TYPE_RE = /^[A-Za-z][A-Za-z0-9_\s(),.[\]]{0,120}$/;
 const EXTRA_RE = /^[A-Za-z0-9_\s(),]*$/;
-const INDEX_ALGORITHMS = new Set(["", "btree", "hash"]);
 const DEFAULT_FUNCTIONS = new Set(["CURRENT_TIMESTAMP", "CURRENT_DATE", "CURRENT_TIME", "NULL"]);
 const FK_ACTIONS = new Set(["CASCADE", "SET NULL", "SET DEFAULT", "RESTRICT", "NO ACTION"]);
 const SQLITE_TYPES = new Set(["integer", "text", "real", "blob", "numeric"]);
@@ -72,10 +67,6 @@ const DRIVER_TYPES = {
 };
 const MYSQL_UNSIGNED_TYPES = new Set(["tinyint", "smallint", "mediumint", "int", "bigint", "decimal", "numeric", "float", "double", "real"]);
 const ENUM_VALUE_RE = /^[^'\\\0]{1,255}$/;
-
-function assertIdentifier(value: string, label: string) {
-  if (!IDENTIFIER_RE.test(value || "")) throw new Error(`Invalid ${label}`);
-}
 
 function baseColumnType(value: string) {
   return value.toLowerCase().replace(/\(.*/, "").replace(/\s+/g, " ").trim();
@@ -281,47 +272,6 @@ function addPostgresEnumValuesStatements(type: string, column: any, values: stri
     });
 }
 
-function splitColumns(value: string[] | string | undefined) {
-  return (Array.isArray(value) ? value : String(value || "").split(",")).map(item => String(item).trim()).filter(Boolean);
-}
-
-function assertIndexColumns(value: string[] | string | undefined, tableSchema: any) {
-  const columns = splitColumns(value);
-  const allowed = new Set((tableSchema.columns || []).map((column: any) => column.name));
-  if (columns.length === 0) throw new Error("Index columns are required");
-  for (const column of columns) {
-    assertIdentifier(column, "index column");
-    if (!allowed.has(column)) throw new Error(`Invalid index column: ${column}`);
-  }
-  return columns;
-}
-
-function indexSignature(index: any) {
-  return JSON.stringify({
-    algorithm: String(index.algorithm || "").toLowerCase(),
-    unique: Boolean(index.is_unique),
-    columns: splitColumns(index.columns || index.column_name).join(","),
-  });
-}
-
-// MySQL commits every statement on its own, so there the old index is dropped by the statement that adds the new one.
-function indexSql(type: string, tableNameSql: string, index: NonNullable<StructurePatch["index"]>, tableSchema: any, replacedName = "") {
-  const name = String(index.name || "");
-  assertIdentifier(name, "index name");
-  const columns = assertIndexColumns(index.columns, tableSchema);
-  const algorithm = String(index.algorithm || "").toLowerCase();
-  if (!INDEX_ALGORITHMS.has(algorithm)) throw new Error("Invalid index algorithm");
-  const nextSignature = indexSignature({ ...index, algorithm });
-  const duplicate = (tableSchema.indexes || []).find((current: any) =>
-    !current.is_primary && current.name !== index.name && current.name !== replacedName && indexSignature(current) === nextSignature);
-  if (duplicate) throw new Error(`Duplicate index definition: ${duplicate.name}`);
-  const unique = index.is_unique ? "UNIQUE " : "";
-  const columnSql = columns.map(column => quoteIdentifier(type, column)).join(", ");
-  return type === "postgresql"
-    ? `CREATE ${unique}INDEX ${quoteIdentifier(type, name)} ON ${tableNameSql}${algorithm ? ` USING ${algorithm}` : ""} (${columnSql})`
-    : `ALTER TABLE ${tableNameSql} ${replacedName ? `DROP INDEX ${quoteIdentifier(type, replacedName)}, ` : ""}ADD ${unique}INDEX ${quoteIdentifier(type, name)}${algorithm ? ` USING ${algorithm.toUpperCase()}` : ""} (${columnSql})`;
-}
-
 export function buildStructureStatements(type: string, tableSchema: any, patch: StructurePatch, schema: any[] = [], mysqlSqlMode = "") {
   if (type !== "postgresql" && type !== "mysql") throw new Error("Structure editing is only supported for PostgreSQL and MySQL catalogs");
   const sqlText = sqlTextWriter(type, mysqlSqlMode);
@@ -403,7 +353,8 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     const columnName = String(patch.deleteColumnName);
     assertIdentifier(columnName, "column name");
     if (!(tableSchema.columns || []).some((column: any) => column.name === columnName)) throw new Error("Invalid column name");
-    return [`ALTER TABLE ${oldTableSql} DROP COLUMN ${quoteIdentifier(type, columnName)}`];
+    const dropIndexes = uniqueIndexesDroppedWithColumn(type, tableSchema, columnName).map(name => `, DROP INDEX ${quoteIdentifier(type, name)}`);
+    return [`ALTER TABLE ${oldTableSql} DROP COLUMN ${quoteIdentifier(type, columnName)}${dropIndexes.join("")}`];
   }
   if (nextTable !== currentTable) {
     assertTableRenameAllowed(String(tableSchema.table_name), nextTable, schema);
@@ -499,33 +450,6 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
   return statements;
 }
 
-export function buildIndexStatements(type: string, tableSchema: any, patch: StructurePatch) {
-  if (type !== "postgresql" && type !== "mysql") throw new Error("Structure editing is only supported for PostgreSQL and MySQL catalogs");
-  const currentTable = baseName(tableSchema);
-  assertIdentifier(currentTable, "table name");
-  const tableNameSql = tableSql(type, tableSchema.table_schema, currentTable);
-  const statements: string[] = [];
-  if (patch.deleteIndexName) {
-    const indexName = String(patch.deleteIndexName);
-    assertIdentifier(indexName, "index name");
-    const current = (tableSchema.indexes || []).find((index: any) => index.name === indexName);
-    if (!current || current.is_primary) throw new Error("Invalid index name");
-    return [type === "postgresql"
-      ? `DROP INDEX ${tableSchema.table_schema ? `${quoteIdentifier(type, tableSchema.table_schema)}.` : ""}${quoteIdentifier(type, indexName)}`
-      : `DROP INDEX ${quoteIdentifier(type, indexName)} ON ${tableNameSql}`];
-  }
-  if (!patch.index) return [];
-  const currentName = patch.indexName && patch.indexName !== "__new__" ? String(patch.indexName) : "";
-  if (currentName) {
-    assertIdentifier(currentName, "index name");
-    const current = (tableSchema.indexes || []).find((index: any) => index.name === currentName);
-    if (!current || current.is_primary) throw new Error("Invalid index name");
-    if (type === "postgresql") statements.push(`DROP INDEX ${tableSchema.table_schema ? `${quoteIdentifier(type, tableSchema.table_schema)}.` : ""}${quoteIdentifier(type, currentName)}`);
-  }
-  statements.push(indexSql(type, tableNameSql, patch.index, tableSchema, currentName));
-  return statements;
-}
-
 export function buildConstraintStatements(type: string, tableSchema: any, patch: StructurePatch) {
   if (type !== "postgresql" && type !== "mysql") throw new Error("Check constraint editing is only supported for PostgreSQL and MySQL catalogs");
   const tableName = baseName(tableSchema);
@@ -568,8 +492,9 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
     const defaultValue = column.default_sql ? ` DEFAULT ${column.default_sql}` : defaultSql(type, column.column_default, typeName, sqlText);
     return `  ${name} ${typeName}${nullable}${defaultValue}${commentSql(type, column.comment, sqlText)}`;
   });
+  const tableIndexes: any[] = tableSchema.indexes || [];
   const pkColumns = (tableSchema.columns || []).filter((column: any) => column.is_pk).map((column: any) => quoteIdentifier(type, column.name));
-  if (pkColumns.length) lines.push(`  PRIMARY KEY (${pkColumns.join(", ")})`);
+  if (pkColumns.length && !tableIndexes.some(index => index.is_primary && index.definition)) lines.push(`  PRIMARY KEY (${pkColumns.join(", ")})`);
   for (const check of tableSchema.checks || []) {
     const expression = assertCheckExpression(check.expression);
     const name = check.name ? `CONSTRAINT ${quoteIdentifier(type, check.name)} ` : "";
@@ -577,9 +502,9 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
     lines.push(`  ${name}CHECK (${expression})`);
   }
   if (type === "mysql") {
-    for (const index of tableSchema.indexes || []) {
-      if (index.is_primary) continue;
-      const columns = splitColumns(index.column_name).map(column => quoteIdentifier(type, column)).join(", ");
+    for (const index of tableIndexes) {
+      if (index.is_primary || index.definition) continue;
+      const columns = splitIndexColumns(index.column_name).map(column => quoteIdentifier(type, column)).join(", ");
       if (columns) lines.push(`  ${index.is_unique ? "UNIQUE " : ""}KEY ${quoteIdentifier(type, index.name)} (${columns})`);
     }
   }
@@ -587,16 +512,9 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
     ? ` COMMENT = ${sqlText(tableSchema.comment)}`
     : "";
   const createTable = `CREATE TABLE ${tableSql(type, tableSchema.table_schema, tableName)} (\n${lines.join(",\n")}\n)${tableComment};`;
-  const indexes = type === "postgresql"
-    ? (tableSchema.indexes || [])
-      .filter((index: any) => !index.is_primary)
-      .map((index: any) => `${indexSql(type, tableSql(type, tableSchema.table_schema, tableName), {
-        name: index.name,
-        columns: splitColumns(index.column_name),
-        is_unique: index.is_unique,
-        algorithm: index.algorithm,
-      }, tableSchema)};`)
-    : [];
+  const indexes = tableIndexes
+    .filter(index => index.definition || (type === "postgresql" && !index.is_primary))
+    .map(index => `${index.definition ?? createIndexSql(type, tableSqlFor(type, tableSchema), index.name, splitIndexColumns(index.column_name), index)};`);
   const comment = tableSchema.comment && type === "postgresql"
     ? `COMMENT ON TABLE ${tableSql(type, tableSchema.table_schema, tableName)} IS ${sqlText(tableSchema.comment)}`
     : "";

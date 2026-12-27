@@ -5,7 +5,8 @@ import { buildCatalogConnectionInfo } from "./middleware.js";
 import { assertDestructiveAllowed, assertWritable } from "../../lib/db-connectors/security.js";
 import * as catalogsService from "./catalogs.service.js";
 import { quoteIdentifier, tableSqlFor } from "./record-helpers.js";
-import { buildConstraintStatements, buildCreateTableSql, buildIndexStatements, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
+import { buildConstraintStatements, buildCreateTableSql, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
+import { buildIndexStatements } from "./structure-index.js";
 import { logger } from "../../lib/logger.js";
 
 export const MAX_SQL_IMPORT_BYTES = 25 * 1024 * 1024;
@@ -55,7 +56,7 @@ export function validateImportSql(type: string, sql: string) {
   if (Buffer.byteLength(sql, "utf8") > MAX_SQL_IMPORT_BYTES) throw new Error("SQL file is too large. Maximum size is 25 MB");
   const statements = splitSqlStatements(sql).map(stripLeadingSqlComments).filter(Boolean);
   if (statements.length === 0) throw new Error("No SQL statements found");
-  const allowed = /^(create\s+(table|index|unique\s+index)|alter\s+table|drop\s+table|drop\s+index|truncate\s+table|insert\s+into|set\s+foreign_key_checks|pragma\s+foreign_keys|begin|commit|rollback)\b/i;
+  const allowed = /^(create\s+(table|(?:(?:unique|fulltext|spatial)\s+)?index)|alter\s+table|drop\s+table|drop\s+index|truncate\s+table|insert\s+into|set\s+foreign_key_checks|pragma\s+foreign_keys|begin|commit|rollback)\b/i;
   const mysqlDumpControl = /^(set\s+(?:(?:@@(?:session\.)?(?:sql_log_bin|foreign_key_checks|unique_checks|sql_mode|time_zone|character_set_[a-z_]+|collation_[a-z_]+))|(?:@@global\.gtid_purged)|(?:@[_a-z][\w$]*))(?:\s|=)|set\s+(?:names|sql_mode|time_zone|foreign_key_checks|unique_checks|character_set_[a-z_]+|collation_[a-z_]+|autocommit|sql_notes)\b|lock\s+tables\b|unlock\s+tables\b)/i;
   for (const statement of statements) {
     if (!allowed.test(statement) && !(type === "mysql" && mysqlDumpControl.test(statement))) {
@@ -214,8 +215,11 @@ export async function getStructureSql(req: ExpressRequest, res: ExpressResponse)
       }
 
       if (info.type === "sqlite") {
-        const rows = (client as any).exec(`SELECT sql FROM sqlite_master WHERE type='table' AND name='${String(table).replace(/'/g, "''")}'`);
-        return res.json({ sql: rows[0]?.values?.[0]?.[0] || buildCreateTableSql(info.type, tableSchema) });
+        // The index of a UNIQUE or PRIMARY KEY rule has no statement of its own: it is in that of the table.
+        const rows = (client as any).exec("SELECT sql FROM sqlite_master WHERE type IN ('table', 'index') AND tbl_name = ? AND sql IS NOT NULL ORDER BY type DESC, rowid", [String(table)]);
+        // SQLite keeps a comment at the end of a statement, which would hide the semicolon.
+        const statements: string[] = (rows[0]?.values || []).map(([sql]: [string]) => /--.*$/.test(sql) ? `${sql}\n;` : `${sql};`);
+        return res.json({ sql: statements.join("\n\n") || buildCreateTableSql(info.type, tableSchema) });
       }
 
       res.json({ sql: buildCreateTableSql(info.type, tableSchema) });

@@ -5,7 +5,8 @@ import { postgresqlConnector } from "./postgresql.js";
 import { mysqlConnector } from "./mysql.js";
 import type { ConnectionInfo, TableSchema } from "./types.js";
 import { buildRecordDelete, buildRecordInsert, buildRecordUpdate, buildRecordWhere, validateDefaultColumns, validateRecordValues } from "../../routes/connections/record-helpers.js";
-import { buildConstraintStatements, buildIndexStatements, buildStructureStatements } from "../../routes/connections/structure-helpers.js";
+import { buildConstraintStatements, buildStructureStatements } from "../../routes/connections/structure-helpers.js";
+import { buildIndexStatements } from "../../routes/connections/structure-index.js";
 import { columnDefaultPatch, editableTextColumnDefault } from "../../../src/lib/db-client-default-options.js";
 
 const enabled = process.env.DB_CLIENT_INTEGRATION === "1";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildConstraintStatements, buildIndexStatements } from "./structure-helpers.js";
+import { buildConstraintStatements } from "./structure-helpers.js";
+import { buildIndexStatements } from "./structure-index.js";
 
 const table = {
   table_name: "posts",

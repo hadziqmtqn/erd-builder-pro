@@ -22,6 +22,7 @@ import { createColumnHelpers } from './data-viewer-utils';
 import ConfirmModal from '@/components/ConfirmModal';
 import { useSetActionContextData } from '@/contexts/AIActionContext';
 import { buildDbClientTableContext } from '@/lib/db-client-ai-context';
+import { uniqueIndexesDroppedWithColumn } from '../../../shared/db-client-indexes';
 
 interface DataViewerProps { connectionId: number; stateKey?: string; onDbTypeChange?: (dbType: string | null) => void; /** False while Query/ERD is shown: hidden Data must not react to shortcuts or toolbar events. */ active?: boolean; } type DataViewerView = 'data' | 'structure';
 export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onDbTypeChange, active = true }: DataViewerProps) {
@@ -547,6 +548,7 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
         confirmationTarget={connectionSecurity.environment === 'production' || connectionSecurity.safeMode === 'protected' ? activeTable : null}
         recordCount={recordEditor.selectedRowKeys.size}
         tableName={activeTable}
+        droppedIndexes={structureEditor.target?.kind === 'column' ? uniqueIndexesDroppedWithColumn(dbType, activeTableSchema, structureEditor.target.columnName) : []}
       />
       <ConfirmModal
         isOpen={discardRefreshOpen}

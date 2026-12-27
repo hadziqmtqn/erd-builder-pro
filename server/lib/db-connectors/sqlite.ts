@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import initSqlJs from "sql.js";
 import type { ConnectionInfo, ConnectorClient, TableSchema, DbConnector } from "./types.js";
+import { readSqliteIndex } from "./index-definition.js";
 
 type CachedDatabase = { db: any; signature: string; refs: number };
 // ponytail: one in-process SQLite handle per file; mtime/size changes trigger a reload.
@@ -100,14 +101,17 @@ export const sqliteConnector: DbConnector = {
 
       const indexInfo = db.exec(`PRAGMA index_list("${tableName}")`);
       const indexes = indexInfo[0]?.values.map((idx: any[]) => {
-        const cols = db.exec(`PRAGMA index_info("${idx[1]}")`);
-        return {
+        // The last field tells the parts of the index from the columns that SQLite adds to find the row.
+        const parts = db.exec(`PRAGMA index_xinfo("${idx[1]}")`)[0]?.values.filter((part: any[]) => part[5] === 1) || [];
+        return readSqliteIndex({
           name: idx[1],
           algorithm: 'BTREE',
           is_unique: idx[2] === 1,
           is_primary: idx[3] === 'pk',
-          column_name: cols[0]?.values.map((col: any[]) => col[2]).join(',') || '',
-        };
+          is_partial: idx[4] === 1,
+          parts: parts.map((part: any[]) => ({ column: part[2], is_descending: part[3] === 1, collation: part[4] })),
+          sql: db.exec("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", [idx[1]])[0]?.values[0][0] ?? null,
+        });
       }) || [];
 
       rows.push({ table_name: tableName, columns, foreign_keys, indexes });
