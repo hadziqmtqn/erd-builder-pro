@@ -102,7 +102,7 @@ export interface WorkspaceContextValue {
   handleDiagramSelect: (id: any, setActiveDiagramId?: (id: any) => void, options?: { silent?: boolean }) => Promise<void>;
   handleDrawingSelect: (uid: string, options?: { silent?: boolean }) => Promise<void>;
   handleFlowchartSelect: (id: any, options?: { silent?: boolean }) => Promise<void>;
-  refreshActiveDocument: () => Promise<void>;
+  refreshActiveDocument: (unwanted?: () => boolean) => Promise<void>;
   refreshTeamScope: () => Promise<void>;
   flushPendingSaves: () => Promise<void>;
   teamScopeVersion: number;
@@ -261,7 +261,7 @@ export interface WorkspaceContextValue {
     nodes: Node<Entity>[],
     edges: Edge[],
     viewport: any,
-    options?: { expectedVersion?: number; retryCount?: number; dbmlSource?: string | null }
+    options?: { dbmlSource?: string | null }
   ) => Promise<void | boolean>;
   saveNote: (note: any) => Promise<boolean>;
   saveDrawing: (drawing: any) => Promise<boolean>;

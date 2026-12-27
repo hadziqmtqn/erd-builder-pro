@@ -1,9 +1,10 @@
 import { useEffect, useCallback, useRef, useState } from 'react';
-import { localPersistence } from '../lib/localPersistence';
+import { localPersistence, type Draft } from '../lib/localPersistence';
 import { DraftType } from '../types';
 import { toast } from 'sonner';
 import { apiFetch } from '../lib/api';
-import { getCachedDiagramVersion, updateCachedDiagramVersion, clearCachedDiagramVersion, documentVersionKey } from '../lib/diagramVersioning';
+import { draftChain } from '../lib/draft-lineage';
+import { getCachedDiagramVersion, updateCachedDiagramVersion, clearCachedDiagramVersion, documentVersionKey, followRenames } from '../lib/diagramVersioning';
 import { edgeToRelationship } from '../lib/diagram-payload';
 import { mergeServerCommentAnchors } from '../lib/noteAnchorMerge';
 import { serializePaneSync } from '../lib/pane-sync';
@@ -14,8 +15,9 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
   const isSyncingRef = useRef(false);
   const [syncError, setSyncError] = useState<boolean>(false);
   const syncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  // Drafts the server rejected as based on an old version. They wait for the user's choice instead of being re-sent.
-  const conflictedDraftsRef = useRef(new Set<string>());
+  // Drafts the server rejected as based on an old version. They wait for the user's choice instead of being re-sent. A
+  // draft made after the newer version was loaded, here or in another pane, starts its own series and is sent (BUG-185).
+  const conflictedDraftsRef = useRef(new Map<string, number>());
 
   const healDraftData = useCallback((draftData: string, type: DraftType): string => {
     if (!draftData) return draftData;
@@ -87,8 +89,12 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
     }
   }, []);
 
-  const baseVersion = async (draft: { type: DraftType; id: string | number }): Promise<number | undefined> =>
-    (await getCachedDiagramVersion(documentVersionKey(draft.type, draft.id))) ?? undefined;
+  /** The server version the draft was made from. A draft saved before BUG-185 does not say; the last version read stands in. */
+  const baseVersion = async (draft: Draft): Promise<number | undefined> => {
+    const key = documentVersionKey(draft.type, draft.id);
+    const base = draft.base_version ?? await getCachedDiagramVersion(key);
+    return base === null ? undefined : followRenames(key, base);
+  };
 
   const syncPendingDrafts = useCallback(async () => {
     if (!isAuthenticated || !navigator.onLine || isGuestCheck()) return;
@@ -112,7 +118,7 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
         if (pendingSyncs.length > 0) {
           
           for (const draft of pendingSyncs) {
-            if (conflictedDraftsRef.current.has(`${draft.type}:${draft.id}`)) continue;
+            if (conflictedDraftsRef.current.get(`${draft.type}:${draft.id}`) === draftChain(draft)) continue;
             try {
               let endpoint = '';
               let body = {};
@@ -139,12 +145,11 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                 // Check if this is a production DB diagram (lightweight format)
                 if (parsedData._type === 'production_db_positions') {
                   // Production DB: send positions only
-                  const cachedVersion = await getCachedDiagramVersion(draft.id);
                   body = { 
                     data: { nodes: parsedData.nodes, viewport: parsedData.viewport, _type: parsedData._type },
                     viewport: parsedData.viewport,
                     dbml_source: parsedData.dbml_source ?? '',
-                    expectedVersion: cachedVersion !== null ? cachedVersion : undefined 
+                    expectedVersion: await baseVersion(draft)
                   };
                 } else {
                   // Scratch diagram: send full entities + relationships
@@ -155,13 +160,12 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                   }));
                   const relationships = (parsedData.edges || []).map(edgeToRelationship);
                   
-                  const cachedVersion = await getCachedDiagramVersion(draft.id);
                   body = {
                     entities,
                     relationships,
                     viewport: parsedData.viewport,
                     dbml_source: parsedData.dbml_source ?? '',
-                    expectedVersion: cachedVersion !== null ? cachedVersion : undefined,
+                    expectedVersion: await baseVersion(draft),
                   };
                 }
               } else if (draft.type === DraftType.FLOWCHART) {
@@ -173,7 +177,6 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
               }
 
               if (endpoint) {
-                const lastUpdated = draft.updated_at;
                 const res = await apiFetch(endpoint, {
                   method: draft.type === DraftType.ERD ? 'POST' : 'PUT',
                   headers: { 'Content-Type': 'application/json' },
@@ -199,11 +202,8 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
 
                 if (res.status === 409) {
                   // Someone else saved first. Re-sending would overwrite their work, so keep the draft and ask (DATA-004).
-                  const key = `${draft.type}:${draft.id}`;
-                  if (!conflictedDraftsRef.current.has(key)) {
-                    conflictedDraftsRef.current.add(key);
-                    announceConflict(draft.type, draft.id, conflictedDraftsRef.current);
-                  }
+                  conflictedDraftsRef.current.set(`${draft.type}:${draft.id}`, draftChain(draft));
+                  announceConflict(draft.type, draft.id);
                   continue;
                 }
 
@@ -216,10 +216,9 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
 
                 if (res.ok) {
                   const responseData = await res.json();
-                  if (responseData.version !== undefined && responseData.version !== null) {
-                    await updateCachedDiagramVersion(documentVersionKey(draft.type, draft.id), responseData.version);
-                  }
-                  await localPersistence.markSynced(draft.type, draft.id, lastUpdated);
+                  const version: number | null = responseData.version ?? null;
+                  if (version !== null) await updateCachedDiagramVersion(documentVersionKey(draft.type, draft.id), version);
+                  await localPersistence.markSynced(draft, version);
                 } else {
                   // 401/403/5xx: the draft stays pending in IndexedDB; surface it instead of failing silently.
                   console.warn(`[SyncService] ${draft.type}#${draft.id} not saved (HTTP ${res.status}); kept as a pending draft`);
@@ -315,11 +314,11 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
 
 
 /** Tell the user a save was refused and let them load the newer version; their local copy is kept as a recovery draft. */
-function announceConflict(type: DraftType, id: string | number, conflicts: Set<string>) {
+function announceConflict(type: DraftType, id: string | number) {
   offerLatestVersion(type, id, {
     title: 'This file was changed by someone else',
     description: 'Your unsaved changes were not sent so nothing is overwritten.',
-  }, () => conflicts.delete(`${type}:${id}`));
+  });
 }
 
 /** Offers the server's latest version of an open file in place; any local draft is kept as a recovery copy first. */
@@ -327,7 +326,6 @@ export function offerLatestVersion(
   type: DraftType,
   id: string | number,
   message: { title: string; description: string },
-  onLoad?: () => void,
 ) {
   toast.error(message.title, {
     id: `conflict:${type}:${id}`,
@@ -340,7 +338,6 @@ export function offerLatestVersion(
         if (draft) await localPersistence.saveDraft(type, `${id}:recovery`, draft.data, false);
         await localPersistence.deleteDraft(type, id);
         await clearCachedDiagramVersion(documentVersionKey(type, id));
-        onLoad?.();
         window.dispatchEvent(new CustomEvent('document-conflict-resolved'));
       },
     },
@@ -349,10 +346,10 @@ export function offerLatestVersion(
 
 /**
  * A Note save refused with 409 may only be missing comment anchors that another member added. In that case copy them
- * onto the creator's draft and adopt the server version. Returns false (a real conflict) when anchors cannot be placed.
+ * onto the creator's draft and base it on the server version. Returns false (a real conflict) when anchors cannot be placed.
  */
 async function mergeNewCommentAnchors(
-  draft: { id: string | number },
+  draft: Draft,
   parsedData: any,
   attempted: Set<string>,
 ): Promise<boolean> {
@@ -366,9 +363,7 @@ async function mergeNewCommentAnchors(
     attempted.add(key);
     const merged = mergeServerCommentAnchors(server.content, parsedData.content);
     if (merged === null || !Number.isInteger(server.version)) return false;
-    await updateCachedDiagramVersion(documentVersionKey(DraftType.NOTES, draft.id), server.version);
-    await localPersistence.saveDraft(DraftType.NOTES, draft.id, JSON.stringify({ ...parsedData, content: merged }));
-    return true;
+    return await localPersistence.rebaseDraft(draft, JSON.stringify({ ...parsedData, content: merged }), server.version);
   } catch {
     return false;
   }

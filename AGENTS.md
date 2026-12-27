@@ -58,6 +58,12 @@ Editor onUpdate → handleNoteChange (debounced 800ms)
 
 `saveNote` calls `setNotes` directly — redundant with debounced handler but harmless.
 
+### Which version a save is based on (BUG-185)
+A save must send the version of the content its own editor shows, or the server cannot refuse an edit that would overwrite someone else's. Each `WorkspaceProvider` (the page, every split-view pane, every tab) has its own `ShownDocuments` (`src/lib/shown-documents.ts`).
+- A loader calls `showServer` or `showDraft` only for content it really puts on screen. Reading a file for anything else, or dropping a late answer, must not call them.
+- Save drafts of an open file with `shown.save(...)`, not `localPersistence.saveDraft(...)`: the draft then keeps its `base_version`, and an edit made during an upload continues from the uploaded version (`src/lib/draft-lineage.ts`).
+- The version cache in localStorage (`diagram_versions`) is shared by all tabs and moves on every read. It only stands in for drafts without a base, and records this browser's own renames.
+
 ### Cross-Feature Session Scoping
 **Architecture decision**: Use `project_id` on `ai_chat_sessions` as truth source, **not** `referenced_file_info` (JSONB). `referenced_file_info` is a cache that goes stale — files deleted/moved invalidate references. With `project_id`, dynamic queries of all files per project run on every `sendMessage()` — always fresh, zero maintenance.
 
