@@ -245,6 +245,11 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - MySQL takes a deleted column out of a composite UNIQUE index and keeps the rest, so Delete Column drops that index in the same statement and the dialog names it (`shared/db-client-indexes.ts`).
 - CI has no PostgreSQL or MySQL server. After a change to a connector or a structure statement run `npm run test:db-client:integration`; `docker-compose.integration.yml` has both servers.
 
+## DB Client Keys (BUG-187)
+
+- A PostgreSQL constraint name is unique per table only. Read keys from `pg_constraint` by table id, never by name from `information_schema`, and look them up per table: a CTE with the keys of every table is read again for each table.
+- The column form sends the foreign key of its column with every save. `foreignKeyStatements` (`structure-foreign-key.ts`) leaves one that did not change alone, refuses to change one over several columns, and keeps a replaced one `DEFERRABLE`.
+
 ## Public Share Links (BUG-142)
 
 - `/view/<kind>/<uid>` and `/share/<kind>/<uid>` open one file read-only, also for guests. `usePublicDocument` loads it in `App` before `WorkspaceProvider` mounts; the provider never fetches it, or mounting it would repeat the request.

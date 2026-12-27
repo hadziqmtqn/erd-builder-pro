@@ -25,6 +25,9 @@ describe("saving a MySQL column that has a foreign key", () => {
       "ALTER TABLE `posts` RENAME COLUMN `user_id` TO `author_id`",
       "ALTER TABLE `posts` MODIFY COLUMN `author_id` bigint NOT NULL",
     ]);
+    const oddName = { ...posts, foreign_keys: [{ ...posts.foreign_keys[0], constraint_name: "posts-user" }] };
+    expect(save({ constraint_name: "posts-user" }, { table: oddName })).toEqual([modifyColumn]);
+    expect(() => save({ constraint_name: "posts-user", on_delete: "SET NULL" }, { table: oddName })).toThrow("Invalid foreign key constraint name");
   });
 
   it("replaces a foreign key in one statement when its name changes", () => {
@@ -94,6 +97,12 @@ describe("saving a MySQL column that has a foreign key", () => {
       }
     });
 
+    it("leaves the type check to MySQL when the column gets another type", () => {
+      const column = { name: "user_id", type: "int", is_nullable: false };
+      expect(buildStructureStatements("mysql", table, { columnName: "user_id", column, foreignKey: { ...sameKey, ...target } }, [users, table]))
+        .toEqual(["ALTER TABLE `posts` MODIFY COLUMN `user_id` int NOT NULL"]);
+    });
+
     it("keeps the target when the name or an action changes", () => {
       expect(save({ ...target, constraint_name: "posts_author_fk" }, { table })).toEqual([
         modifyColumn,
@@ -121,13 +130,35 @@ describe("saving a MySQL column that has a foreign key", () => {
     expect(save({ enabled: false })).toEqual([modifyColumn, "ALTER TABLE `posts` DROP FOREIGN KEY `posts_user_fk`"]);
     expect(save({ on_delete: "SET NULL" }, { table: { ...posts, foreign_keys: [] } })).toEqual([modifyColumn, `ALTER TABLE \`posts\` ADD CONSTRAINT \`posts_user_fk\` ${setNull}`]);
   });
+});
 
-  it("still drops and adds the foreign key in two statements on PostgreSQL, which runs them in one transaction", () => {
-    const options = { type: "postgresql", table: { ...posts, table_schema: "public" } };
-    const drop = 'ALTER TABLE "public"."posts" DROP CONSTRAINT IF EXISTS "posts_user_fk"';
-    const add = (name: string, onDelete: string) => `ALTER TABLE "public"."posts" ADD CONSTRAINT "${name}" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE ${onDelete} ON UPDATE NO ACTION`;
-    expect(save({}, options).slice(-2)).toEqual([drop, add("posts_user_fk", "CASCADE")]);
-    expect(save({ constraint_name: "posts_author_fk", on_delete: "SET NULL" }, options).slice(-2)).toEqual([drop, add("posts_author_fk", "SET NULL")]);
-    expect(save({ enabled: false }, options).at(-1)).toBe(drop);
+describe("saving a PostgreSQL column that has a foreign key", () => {
+  const table = { ...posts, table_schema: "public" };
+  const [{ ...key }] = posts.foreign_keys;
+  const drop = 'ALTER TABLE "public"."posts" DROP CONSTRAINT IF EXISTS "posts_user_fk"';
+  const add = (name: string, onDelete: string) => `ALTER TABLE "public"."posts" ADD CONSTRAINT "${name}" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE ${onDelete} ON UPDATE NO ACTION`;
+  const saveKey = (change: Record<string, unknown>, foreign_keys: any[] = [key], others: any[] = []) =>
+    save(change, { type: "postgresql", table: { ...table, foreign_keys }, others }).filter(sql => / CONSTRAINT /.test(sql));
+
+  it("leaves a foreign key alone that did not change", () => {
+    expect(saveKey({})).toEqual([]);
+    expect(save({}, { type: "postgresql", table, name: "author_id" }).join()).not.toContain("CONSTRAINT");
+    // PostgreSQL accepts names and pairs of types that the panel would not write itself.
+    const accounts = { table_name: "accounts", columns: [{ name: "id", type: "integer", full_type: "integer" }] };
+    const odd = { ref_table: "accounts", constraint_name: "posts-user" };
+    expect(saveKey(odd, [{ ...key, ...odd }], [accounts])).toEqual([]);
+    expect(() => saveKey({ ref_table: "accounts" }, [key], [accounts])).toThrow("Foreign key column type must match");
+  });
+
+  it("replaces one that changed in two statements, which run in one transaction, and keeps it deferrable", () => {
+    expect(saveKey({ constraint_name: "posts_author_fk", on_delete: "SET NULL" })).toEqual([drop, add("posts_author_fk", "SET NULL")]);
+    expect(saveKey({ on_delete: "SET NULL" }, [{ ...key, deferrable: "DEFERRABLE INITIALLY DEFERRED" }])).toEqual([drop, `${add("posts_user_fk", "SET NULL")} DEFERRABLE INITIALLY DEFERRED`]);
+  });
+
+  it("does not replace a key over several columns with the one column that the panel shows", () => {
+    const pair = [{ ...key, column: "team_id", ref_column: "team_id" }, key];
+    expect(saveKey({}, pair)).toEqual([]);
+    expect(() => saveKey({ on_delete: "SET NULL" }, pair)).toThrow('Foreign key "posts_user_fk" covers several columns and cannot be changed here');
+    expect(saveKey({ enabled: false }, pair)).toEqual([drop]);
   });
 });

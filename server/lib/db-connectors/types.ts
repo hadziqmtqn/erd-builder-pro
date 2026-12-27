@@ -27,6 +27,8 @@ export interface ForeignKeySchema {
   constraint_name?: string;
   on_delete?: string;
   on_update?: string;
+  /** PostgreSQL: `DEFERRABLE` or `DEFERRABLE INITIALLY DEFERRED`. Only there when the foreign key is deferrable. */
+  deferrable?: string;
 }
 
 export interface ColumnSchema {

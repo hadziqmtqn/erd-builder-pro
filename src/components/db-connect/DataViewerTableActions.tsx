@@ -27,7 +27,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ContextMenuItem } from '@/components/ui/context-menu';
 import { DestructiveConfirmationField } from './DestructiveConfirmationField';
-import { quoteTableName } from './data-viewer-utils';
+import { quoteTableName, sqlExportFrame } from './data-viewer-utils';
 
 type Props = {
   connectionId: number;
@@ -207,7 +207,8 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
       setBusy(true);
       setExportProgress('Starting export…');
       // Tables run one after another; the file is assembled from text parts, never from all rows held at once.
-      const parts: string[] = [];
+      const frame = format === 'sql' ? sqlExportFrame(dbType) : { start: '', end: '' };
+      const parts: string[] = [frame.start];
       const multiJson = format === 'json' && !singleExport;
       if (multiJson) parts.push('{');
       for (const [index, item] of targetTables.entries()) {
@@ -222,6 +223,7 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
         }
       }
       if (multiJson) parts.push(targetTables.length ? '\n}' : '}');
+      parts.push(frame.end);
       const ext = format === 'sql' ? 'sql' : format;
       let blob = new Blob(parts, { type: format === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8' });
       if (format === 'sql' && gzip) blob = await gzipBlob(blob);

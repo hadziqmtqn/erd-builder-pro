@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createColumnHelpers, DEFAULT_VALUE, draftValue, isDefaultValue, loadColumnWidths, quoteTableName, saveColumnWidths, submitValue } from './data-viewer-utils';
+import { createColumnHelpers, DEFAULT_VALUE, draftValue, isDefaultValue, loadColumnWidths, quoteTableName, saveColumnWidths, sqlExportFrame, submitValue } from './data-viewer-utils';
 
 const helpers = createColumnHelpers(new Map<string, any>([
   ['id', { type: 'bigint' }],
@@ -28,6 +28,19 @@ describe('quoteTableName', () => {
     expect(quoteTableName('postgresql', { table_name: 'tenant.users', table_schema: 'tenant', base_name: 'users' })).toBe('"tenant"."users"');
     expect(quoteTableName('postgresql', { table_name: 'users', table_schema: 'public', base_name: 'users' })).toBe('"users"');
     expect(quoteTableName('mysql', { table_name: 'users', table_schema: 'app' })).toBe('`users`');
+  });
+});
+
+describe('sqlExportFrame', () => {
+  it('turns foreign key checks off for a MySQL file, whose tables can come before the ones they point to', () => {
+    const { start, end } = sqlExportFrame('mysql');
+    expect(`${start}CREATE TABLE \`orders\` (\`id\` int);\n${end}`.split('\n')).toEqual([
+      'SET FOREIGN_KEY_CHECKS=0;', '', 'CREATE TABLE `orders` (`id` int);', '', 'SET FOREIGN_KEY_CHECKS=1;', '',
+    ]);
+  });
+
+  it('adds nothing for the other databases', () => {
+    for (const dbType of ['postgresql', 'sqlite', null]) expect(sqlExportFrame(dbType)).toEqual({ start: '', end: '' });
   });
 });
 
