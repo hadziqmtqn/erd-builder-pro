@@ -46,9 +46,9 @@ describe('insertFrame', () => {
   it('fixes the SQL mode of a MySQL file, and the time zone when it is known in which one the rows were read', () => {
     expect(insertFrame('mysql', EXPORT_TIME_ZONE)).toEqual({
       start: "SET sql_mode='STRICT_ALL_TABLES,NO_AUTO_VALUE_ON_ZERO,ALLOW_INVALID_DATES', time_zone='+00:00';\n",
-      end: 'SET sql_mode=DEFAULT, time_zone=DEFAULT;\n',
+      end: 'SET time_zone=DEFAULT;\n',
     });
-    expect(insertFrame('mysql', null).start).not.toContain('time_zone');
+    expect(insertFrame('mysql', null)).toEqual({ start: "SET sql_mode='STRICT_ALL_TABLES,NO_AUTO_VALUE_ON_ZERO,ALLOW_INVALID_DATES';\n", end: '' });
     for (const dbType of ['postgresql', 'sqlite', null]) expect(insertFrame(dbType, EXPORT_TIME_ZONE)).toEqual({ start: '', end: '' });
   });
 });

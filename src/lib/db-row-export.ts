@@ -39,13 +39,15 @@ export const EXPORT_TIME_ZONE = '+00:00';
 /**
  * Around the INSERT lines of a table in a file. MySQL reads the same line in another way in another SQL mode: it can
  * take a backslash literally, give an id 0 a new number and refuse the date 0000-00-00. It reads a TIMESTAMP in the
- * time zone of the session, so the file sets the one that its rows were read in, if that is known.
+ * time zone of the session, so the file sets the one that its rows were read in, if that is known. The time zone ends
+ * with the rows, because the default of a TIMESTAMP in the next CREATE TABLE depends on it. The SQL mode stays until the
+ * end of the file: after `sql_mode=DEFAULT`, nobody can know how the server reads a backslash in the rest of it.
  */
 export function insertFrame(dbType: string | null, timeZone: string | null) {
   if (dbType !== 'mysql') return { start: '', end: '' };
   return {
     start: `SET sql_mode='STRICT_ALL_TABLES,NO_AUTO_VALUE_ON_ZERO,ALLOW_INVALID_DATES'${timeZone ? `, time_zone='${timeZone}'` : ''};\n`,
-    end: `SET sql_mode=DEFAULT${timeZone ? ', time_zone=DEFAULT' : ''};\n`,
+    end: timeZone ? 'SET time_zone=DEFAULT;\n' : '',
   };
 }
 

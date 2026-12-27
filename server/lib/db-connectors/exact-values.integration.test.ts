@@ -10,7 +10,7 @@ vi.mock("../../routes/connections/catalogs.service.js", () => ({ findCatalogById
 vi.mock("../../routes/connections/middleware.js", () => ({ buildCatalogConnectionInfo: () => state.info }));
 
 const { deleteRecord, queryRecords, updateRecord } = await import("../../routes/connections/records.controller.js");
-const { validateImportSql } = await import("../../routes/connections/structure.controller.js");
+const { importStructureSql } = await import("../../routes/connections/structure.controller.js");
 
 const suite = process.env.DB_CLIENT_INTEGRATION === "1" ? describe : describe.skip;
 const account = { host: "127.0.0.1", user: "erdbpro_test", password: "erdbpro_test", database: "dbclient_test" };
@@ -26,22 +26,17 @@ async function call(controller: typeof queryRecords, body: object) {
   return answer;
 }
 
-/** Exports the rows of values_source as the dialog does, and runs that file in values_copy as Import SQL does. */
+/** Exports the rows of values_source as the dialog does, and imports that file in values_copy with Import SQL. */
 async function exportAndImport(info: ConnectionInfo) {
+  invalidateSchemaCache(info);
   const { client, release } = await getConnector(info.type).connect(info);
-  try {
-    invalidateSchemaCache(info);
-    const table = (await getConnector(info.type).fetchSchema(client, info)).find(item => item.table_name === "values_source")!;
-    const { columns, rows } = await call(queryRecords, { table: "values_source", timeZone: EXPORT_TIME_ZONE });
-    const frame = insertFrame(info.type, EXPORT_TIME_ZONE);
-    const lines = rows.map((row: any) => insertStatement(info.type, quoteName(info.type, "values_copy"), insertColumns(table, columns), row));
-    for (const sql of validateImportSql(info.type, `${frame.start}${lines.join("\n")}\n${frame.end}`)) {
-      await (info.type === "mysql" ? client.execute(sql) : client.query(sql));
-    }
-    return rows[0];
-  } finally {
-    release();
-  }
+  const schema = await getConnector(info.type).fetchSchema(client, info).finally(release);
+  const table = schema.find(item => item.table_name === "values_source")!;
+  const { columns, rows } = await call(queryRecords, { table: "values_source", timeZone: EXPORT_TIME_ZONE });
+  const frame = insertFrame(info.type, EXPORT_TIME_ZONE);
+  const lines = rows.map((row: any) => insertStatement(info.type, quoteName(info.type, "values_copy"), insertColumns(table, columns), row));
+  await call(importStructureSql, { sql: `${frame.start}${lines.join("\n")}\n${frame.end}` });
+  return rows[0];
 }
 
 const timeZone = process.env.TZ;
