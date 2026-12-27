@@ -79,7 +79,7 @@ function isValidTimeText(value: string) {
 }
 
 function isValidDateTimeText(value: string) {
-  const match = value.match(/^(\d{4}-\d{2}-\d{2})[ T]((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?)([+-]\d{2}:?\d{2}|Z)?$/);
+  const match = value.match(/^(\d{4}-\d{2}-\d{2})[ T]((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?)([+-]\d{2}(?::?\d{2}){0,2}|Z)?$/);
   return !!match && isValidDateText(match[1]) && isValidTimeText(match[2]);
 }
 

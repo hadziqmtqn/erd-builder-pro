@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createColumnHelpers, DEFAULT_VALUE, draftValue, isDefaultValue, loadColumnWidths, quoteTableName, saveColumnWidths, sqlExportFrame, submitValue } from './data-viewer-utils';
+import { createColumnHelpers, DEFAULT_VALUE, draftValue, formatRawCellValue, isDefaultValue, loadColumnWidths, quoteTableName, replaceDatePart, replaceTimePart, saveColumnWidths, sqlExportFrame, submitValue } from './data-viewer-utils';
 
 const helpers = createColumnHelpers(new Map<string, any>([
   ['id', { type: 'bigint' }],
@@ -20,6 +20,46 @@ describe('submitValue numeric precision', () => {
     expect(submitValue('id', '', helpers)).toBe('');
     expect(submitValue('flag', '1', helpers)).toBe(1);
     expect(submitValue('flag', '', helpers)).toBeNull();
+    expect(submitValue('ratio', 'NaN', helpers)).toBe('NaN');
+  });
+});
+
+describe('BUG-193 values as the database holds them', () => {
+  const columns = createColumnHelpers(new Map<string, any>([
+    ['due', { type: 'date' }],
+    ['seen', { type: 'timestamp with time zone' }],
+    ['options', { type: 'jsonb' }],
+    ['file', { type: 'varbinary' }],
+  ]));
+
+  it('opens and saves a date with time without losing its microseconds or time zone', () => {
+    const seen = '2026-12-27 07:00:00.123456+07';
+    expect(draftValue('seen', seen, columns)).toBe(seen);
+    expect(submitValue('seen', seen.replace('00.1', '30.1'), columns)).toBe('2026-12-27 07:00:30.123456+07');
+    expect(submitValue('seen', '2026-12-27T07:00:00', columns)).toBe('2026-12-27 07:00:00');
+    for (const day of ['2026-12-27', 'infinity', '0044-03-15 BC']) expect(submitValue('due', draftValue('due', day, columns), columns)).toBe(day);
+  });
+
+  it('sends JSON as the text that the user sees, so a large number keeps its digits', () => {
+    const options = '{"id": 12345678901234567890}';
+    expect(draftValue('options', { json: options }, columns)).toBe(options);
+    expect(submitValue('options', options, columns)).toBe(options);
+  });
+
+  it('shows bytes as hexadecimal and sends them back as bytes', () => {
+    expect(formatRawCellValue({ hex: '00ff' })).toBe('0x00ff');
+    expect(submitValue('file', draftValue('file', { hex: '00ff' }, columns), columns)).toEqual({ hex: '00ff' });
+    expect(submitValue('file', '0x0', columns)).toBe('0x0');
+    expect(submitValue('file', 'text', columns)).toBe('text');
+  });
+
+  it('changes only the date or only the time, and keeps what the two fields do not show', () => {
+    expect(replaceDatePart('2026-12-27 07:00:00.123456+07', '2027-01-02')).toBe('2027-01-02 07:00:00.123456+07');
+    expect(replaceDatePart('', '2027-01-02')).toBe('2027-01-02 00:00:00');
+    expect(replaceDatePart('0044-03-15 07:00:00 BC', '2027-01-02')).toBe('2027-01-02 07:00:00');
+    expect(replaceTimePart('0044-03-15 07:00:00 BC', '08:15:00', '2027-01-02')).toBe('0044-03-15 08:15:00 BC');
+    expect(replaceTimePart('2026-12-27 07:00:00.123456+07', '08:15:00', '2027-01-02')).toBe('2026-12-27 08:15:00.123456+07');
+    expect(replaceTimePart('', '08:15:00', '2027-01-02')).toBe('2027-01-02 08:15:00');
   });
 });
 

@@ -58,6 +58,16 @@ Editor onUpdate → handleNoteChange (debounced 800ms)
 
 `saveNote` calls `setNotes` directly — redundant with debounced handler but harmless.
 
+### Save Chain (Drawings, BUG-184)
+```
+Excalidraw onChange → useDrawingReports (at the end of a stroke, every 500 ms during one, on close)
+  → handleDrawingChange → drawingsRef (the newest content, synchronous) → one timer, one running save (at least every 3s)
+```
+
+- Never save content captured earlier: `useDrawingChangeHandler` reads the newest file from `drawingsRef` when a save starts, and what is drawn during a save waits for the next one. The workspace counts as saving until nothing waits.
+- Never push the canvas's own content back with `updateScene`: it replaces everything on the canvas, a stroke in progress included. `useDrawingReports` pushes only content that came from elsewhere, compared with `drawingContentKey`, because the server signs image URLs again on every load.
+- A silent `selectDrawing` keeps newer strokes unless the file was really replaced (`reloadedDrawingData`), such as by Restore version. Kept strokes stay based on the version they were drawn on: then `selectDrawing` calls neither `showServer` nor `showDraft`, or the save would overwrite a teammate's newer version (BUG-185).
+
 ### Which version a save is based on (BUG-185)
 A save must send the version of the content its own editor shows, or the server cannot refuse an edit that would overwrite someone else's. Each `WorkspaceProvider` (the page, every split-view pane, every tab) has its own `ShownDocuments` (`src/lib/shown-documents.ts`).
 - A loader calls `showServer` or `showDraft` only for content it really puts on screen. Reading a file for anything else, or dropping a late answer, must not call them.
@@ -268,6 +278,13 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - `/view/<kind>/<uid>` and `/share/<kind>/<uid>` open one file read-only, also for guests. `usePublicDocument` loads it in `App` before `WorkspaceProvider` mounts; the provider never fetches it, or mounting it would repeat the request.
 - Every `getPublic` controller uses `isShareOwner` (`server/lib/share-access.ts`): only the creator who can still open the file's Team skips the access token and expiry. Read the visitor with `resolveRequestUserId`, never with `supabase.auth` directly (it is null outside Supabase mode).
 - A 401 from `/api/<feature>/public/` asks for the access token, so the global 401 interceptor ignores it.
+
+## DB Client Values (BUG-193)
+
+- The DB Client reads rows only through `readRows` (`server/lib/db-connectors/exact-rows.ts`). It takes every value as the database writes it, before the driver makes a Date, a Buffer or a rounded number of it. A value that is more than text, a number or a boolean travels as a small object (`DbCell` in `src/lib/db-cell.ts`: `hex`, `number`, `json`, `array`).
+- Show and edit such a value with `cellText`, write it in a JSON export with `cellJson`, and write SQL and CSV only with `src/lib/db-row-export.ts`. Never use `String(value)`, `JSON.stringify(row)` or `new Date()` on a row. The server turns the objects of a key or a changed row back with `rowParameters`.
+- A MySQL `TIMESTAMP` depends on the time zone of the session: a SQL export reads it in UTC and its file sets the same time zone around the INSERT lines (`insertFrame`).
+- `npm run test:db-client:integration` writes every column type out and in again on MySQL and PostgreSQL.
 
 ## Account Update — Mode-Aware
 

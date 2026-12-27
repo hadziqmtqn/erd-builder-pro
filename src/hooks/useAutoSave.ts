@@ -28,6 +28,7 @@ export interface UseAutoSaveParams {
   saveNote: (note: any) => Promise<boolean>;
   activeDrawingId: any;
   drawings: any[];
+  /** Also turns the "Saving" state off, once no stroke waits (`useDrawingChangeHandler`). */
   saveDrawing: (drawing: any) => Promise<boolean>;
   activeFlowchartId: any;
   flowcharts: any[];
@@ -35,7 +36,6 @@ export interface UseAutoSaveParams {
   // For flushPendingSaves
   // For flushPendingSaves
   notesSaveTimeoutRef: { current: NodeJS.Timeout | null };
-  drawingsSaveTimeoutRef: { current: NodeJS.Timeout | null };
   flowchartsSaveTimeoutRef: { current: NodeJS.Timeout | null };
   syncDrafts: () => Promise<void>;
   nodes: Node<Entity>[];
@@ -55,7 +55,7 @@ export function useAutoSave(params: UseAutoSaveParams) {
     activeNoteUid, notes, saveNote,
     activeDrawingId, drawings, saveDrawing,
     activeFlowchartId, flowcharts, saveFlowchart,
-    notesSaveTimeoutRef, drawingsSaveTimeoutRef, flowchartsSaveTimeoutRef,
+    notesSaveTimeoutRef, flowchartsSaveTimeoutRef,
     syncDrafts,
   } = params;
 
@@ -88,12 +88,9 @@ export function useAutoSave(params: UseAutoSaveParams) {
             });
           }
         } else if (view === 'drawings' && activeDrawingId) {
-          const d = drawings.find(d => String(d.id) === String(activeDrawingId));
+          const d = drawings.find(d => String(d.id) === String(activeDrawingId) || String(d.uid) === String(activeDrawingId));
           if (d) {
-            saveDrawing(d).then(() => {
-              setIsLocalSaving(false);
-              triggerDebouncedSync();
-            });
+            saveDrawing(d).then(isSaved => { if (isSaved) triggerDebouncedSync(); });
           }
         } else if (view === 'flowchart' && activeFlowchartId) {
           const f = flowcharts.find(f => String(f.id) === String(activeFlowchartId) || (f.uid && String(f.uid) === String(activeFlowchartId)));
@@ -186,7 +183,6 @@ export function useAutoSave(params: UseAutoSaveParams) {
     const timer = saveTimeoutRef.current;
     if (timer) clearTimeout(timer);
     if (notesSaveTimeoutRef.current) clearTimeout(notesSaveTimeoutRef.current);
-    if (drawingsSaveTimeoutRef.current) clearTimeout(drawingsSaveTimeoutRef.current);
     if (flowchartsSaveTimeoutRef.current) clearTimeout(flowchartsSaveTimeoutRef.current);
 
     try {
@@ -213,7 +209,7 @@ export function useAutoSave(params: UseAutoSaveParams) {
     }
 
     lastSaveCallRef.current = Date.now();
-    if (saveTimeoutRef.current === timer) setIsLocalSaving(false);
+    if (view !== 'drawings' && saveTimeoutRef.current === timer) setIsLocalSaving(false);
     await syncDrafts();
     // The canvas can still be edited during the save and the upload: save that edit too before the file is left.
     if (saveTimeoutRef.current !== timer) await flushPendingSavesRef.current();

@@ -1,7 +1,9 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { fetchSchemaForClient, getConnector } from "../../lib/db-connectors/registry.js";
 import { buildCatalogConnectionInfo } from "./middleware.js";
+import { inMysqlTimeZone, readRows, rowParameters } from "../../lib/db-connectors/exact-rows.js";
 import { assertDestructiveAllowed, assertWritable } from "../../lib/db-connectors/security.js";
+import { EXPORT_TIME_ZONE } from "../../../src/lib/db-row-export.js";
 import * as catalogsService from "./catalogs.service.js";
 import { logger } from "../../lib/logger.js";
 import {
@@ -80,8 +82,6 @@ export async function queryRecords(req: ExpressRequest, res: ExpressResponse) {
         return res.status(400).json({ error: err.message || "Invalid query options" });
       }
 
-      let columns: string[] = [];
-      let rows: Record<string, any>[] = [];
       let total: number | null = null;
       const tableInfo = withTotal ? await fetchTableInfo(info.type, client, info.database, tableSchema) : null;
       const tableSql = tableSqlFor(info.type, tableSchema);
@@ -91,28 +91,22 @@ export async function queryRecords(req: ExpressRequest, res: ExpressResponse) {
           const countRes = await (client as any).query(`SELECT COUNT(*)::int AS total FROM ${tableSql}${where.sql}`, where.params);
           total = countRes.rows[0]?.total || 0;
         }
-        const dataRes = await (client as any).query(`SELECT * FROM ${tableSql}${where.sql}${orderSql} LIMIT $${where.params.length + 1} OFFSET $${where.params.length + 2}`, [...where.params, limit, offset]);
-        columns = dataRes.fields.map((f: any) => f.name);
-        rows = dataRes.rows;
       } else if (info.type === "mysql") {
         if (withTotal) {
           const [countRows] = await (client as any).execute(`SELECT COUNT(*) AS total FROM ${tableSql}${where.sql}`, where.params);
           total = Number(countRows[0]?.total || 0);
         }
-        const [dataRows, dataFields] = await (client as any).execute(`SELECT * FROM ${tableSql}${where.sql}${orderSql} LIMIT ${limit} OFFSET ${offset}`, where.params);
-        columns = (dataFields || []).map((f: any) => f.name || f.column || f);
-        rows = dataRows;
       } else if (info.type === "sqlite") {
         if (withTotal) {
           const countResult = (client as any).exec(`SELECT COUNT(*) AS total FROM ${tableSql}${where.sql}`);
           total = countResult[0]?.values[0]?.[0] || 0;
         }
-        const dataResult = (client as any).exec(`SELECT * FROM ${tableSql}${where.sql}${orderSql} LIMIT ${limit} OFFSET ${offset}`);
-        if (dataResult[0]) {
-          columns = dataResult[0].columns;
-          rows = dataResult[0].values.map((vals: any[]) => Object.fromEntries(columns.map((col, i) => [col, vals[i]])));
-        }
       }
+      // The values of a SQLite filter are part of its SQL.
+      const readPage = () => readRows(info.type, client, `SELECT * FROM ${tableSql}${where.sql}${orderSql} LIMIT ${limit} OFFSET ${offset}`, info.type === "sqlite" ? [] : where.params);
+      const { columns, rows } = info.type === "mysql" && req.body.timeZone === EXPORT_TIME_ZONE
+        ? await inMysqlTimeZone(client, EXPORT_TIME_ZONE, readPage)
+        : await readPage();
 
       res.json({ columns, rows, total, page, pageSize: limit, tableInfo });
     } finally {
@@ -128,7 +122,7 @@ export async function updateRecord(req: ExpressRequest, res: ExpressResponse) {
   const userId = (req as any).user.id;
   const { id } = req.params;
   const { table, key, values } = req.body;
-  const updateList = Array.isArray(req.body.updates) ? req.body.updates : [{ key, values }];
+  const updateList: any[] = Array.isArray(req.body.updates) ? req.body.updates : [{ key, values }];
 
   if (!table?.trim()) return res.status(400).json({ error: "table name is required" });
   if (updateList.length === 0 || updateList.some((item: any) => !item?.key || typeof item.key !== "object")) return res.status(400).json({ error: "record key is required" });
@@ -165,13 +159,13 @@ export async function updateRecord(req: ExpressRequest, res: ExpressResponse) {
         let normalizedValues;
         let defaults: string[];
         try {
-          normalizedValues = validateRecordValues(info.type, item.values, columnByName);
+          normalizedValues = validateRecordValues(info.type, rowParameters(item.values), columnByName);
           defaults = validateDefaultColumns(item.defaults, columnByName, item.values);
         } catch (err: any) {
           return res.status(400).json({ error: err.message || "Invalid update values" });
         }
         try {
-          const update = buildRecordUpdate(info.type, normalizedValues, item.key, allowedColumns, defaults);
+          const update = buildRecordUpdate(info.type, normalizedValues, rowParameters(item.key), allowedColumns, defaults);
           statements.push({ sql: `UPDATE ${tableSql}${update.sql}`, params: update.params });
         } catch (err: any) {
           return res.status(400).json({ error: err.message || "Invalid update options" });
@@ -201,7 +195,7 @@ export async function createRecord(req: ExpressRequest, res: ExpressResponse) {
       assertWritable(info);
       const columnByName = new Map<string, any>((tableSchema.columns || []).map((column: any) => [column.name, column]));
       const allowedColumns = new Set(columnByName.keys());
-      const normalizedValues = validateRecordValues(info.type, values, columnByName, true);
+      const normalizedValues = validateRecordValues(info.type, rowParameters(values), columnByName, true);
       const insert = buildRecordInsert(info.type, normalizedValues, allowedColumns);
       const tableSql = tableSqlFor(info.type, tableSchema);
       if (info.type === "postgresql") await (client as any).query(`INSERT INTO ${tableSql}${insert.sql}`, insert.params);
@@ -237,7 +231,7 @@ export async function deleteRecord(req: ExpressRequest, res: ExpressResponse) {
       }
       const tableSql = tableSqlFor(info.type, tableSchema);
       const statements = keyList.map(item => {
-        const del = buildRecordDelete(info.type, item, allowedColumns);
+        const del = buildRecordDelete(info.type, rowParameters(item), allowedColumns);
         return { sql: `DELETE FROM ${tableSql}${del.sql}`, params: del.params };
       });
       await executeInTransaction(info.type, client, statements);

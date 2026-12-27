@@ -2,6 +2,8 @@ import { memo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { cellText } from '@/lib/db-cell';
+import { csvCell, jsonRow } from '@/lib/db-row-export';
 
 const SQL_RESULT_PAGE_SIZE = 50;
 
@@ -23,16 +25,11 @@ type DataQueryResultTableProps = {
 
 const safeFilename = (name: string) => name.replace(/[^A-Za-z0-9_.-]+/g, '_') || 'sql_query';
 
-const csvCell = (value: any) => {
-  const text = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
-
 export function downloadResult(result: QueryResult, filename: string, format: 'json' | 'csv') {
-  const rows = result.rows.map(row => Object.fromEntries(result.columns.map(column => [column, row[column]])));
-  const content = format === 'json'
-    ? JSON.stringify(rows, null, 2)
-    : [result.columns.map(csvCell).join(','), ...result.rows.map(row => result.columns.map(column => csvCell(row[column])).join(','))].join('\n');
+  const csvLine = (values: any[]) => values.map(value => csvCell(value, ',', '.')).join(',');
+  const content = format === 'csv'
+    ? [csvLine(result.columns), ...result.rows.map(row => csvLine(result.columns.map(column => row[column])))].join('\n')
+    : result.rows.length ? `[\n${result.rows.map(row => jsonRow(result.columns, row, '  ')).join(',\n')}\n]` : '[]';
   const blob = new Blob([content], { type: format === 'json' ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -73,7 +70,7 @@ export const DataQueryResultTable = memo(function DataQueryResultTable({
             {pageRows.map((row, index) => (
               <tr key={start + index} className="odd:bg-muted/30">
                 <td className="w-12 whitespace-nowrap border-b px-2 py-1.5 text-right text-muted-foreground">{start + index + 1}</td>
-                {result.columns.map(column => <td key={column} className="max-w-64 truncate whitespace-nowrap border-b px-2 py-1.5">{String(row[column] ?? '')}</td>)}
+                {result.columns.map(column => <td key={column} className="max-w-64 truncate whitespace-nowrap border-b px-2 py-1.5">{cellText(row[column])}</td>)}
               </tr>
             ))}
           </tbody>

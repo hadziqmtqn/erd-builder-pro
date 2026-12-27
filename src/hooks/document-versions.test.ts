@@ -34,7 +34,7 @@ import { useSyncService } from './useSyncService';
 
 const kinds = {
   notes: { field: 'content', use: (shown: ShownDocuments) => { const all = useNotes(false, shown); return { files: all.notes, select: all.selectNote, save: all.saveNote, rename: all.updateNote, create: all.createNote }; } },
-  drawings: { field: 'data', use: (shown: ShownDocuments) => { const all = useDrawings(false, shown); return { files: all.drawings, select: all.selectDrawing, save: all.saveDrawing, rename: all.updateDrawing, create: all.createDrawing }; } },
+  drawings: { field: 'data', use: (shown: ShownDocuments) => { const all = useDrawings(false, shown); return { files: all.drawings, select: all.selectDrawing, save: all.saveDrawing, rename: all.updateDrawing, create: all.createDrawing, setFiles: all.setDrawings, isSaved: all.isDrawingSaved }; } },
   flowcharts: { field: 'data', use: (shown: ShownDocuments) => { const all = useFlowcharts(false, shown); return { files: all.flowcharts, select: all.selectFlowchart, save: all.saveFlowchart, rename: all.updateFlowchart, create: all.createFlowchart }; } },
 };
 type Kind = keyof typeof kinds;
@@ -102,7 +102,7 @@ const loadLatest = async (kind: Kind) => {
   await settle();
 };
 
-const startServer = (kind: Kind) => () => {
+function setUp(kind: Kind) {
   toasts.clear();
   browser.clear();
   server.saves = [];
@@ -116,14 +116,14 @@ const startServer = (kind: Kind) => () => {
   vi.stubGlobal('indexedDB', browser);
   vi.stubGlobal('fetch', serve);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-};
+}
+const cleanUp = () => { vi.unstubAllGlobals(); vi.restoreAllMocks(); };
 
 describe.each(Object.keys(kinds) as Kind[])('saves of %s say which version they are based on (BUG-185)', kind => {
   const saved = () => server.files.get('f1')[kinds[kind].field];
 
-  beforeEach(startServer(kind));
-
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  beforeEach(() => setUp(kind));
+  afterEach(cleanUp);
 
   it('refuses an edit of the old content after something else in the app read the newer file', async () => {
     const tab = editor(kind);
@@ -280,8 +280,8 @@ describe.each(['notes', 'flowcharts'] as const)('loading an open file of %s agai
     await settle();
   };
 
-  beforeEach(startServer(kind));
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  beforeEach(() => setUp(kind));
+  afterEach(cleanUp);
 
   it('accepts the next edit after Load latest, and refuses it again when someone else saves after that', async () => {
     const tab = editor(kind);
@@ -346,5 +346,92 @@ describe.each(['notes', 'flowcharts'] as const)('loading an open file of %s agai
     await tab.sync();
     expect(server.saves).toEqual([200, 200]);
     expect(saved()).toBe('one, two');
+  });
+});
+
+describe('strokes that a reload keeps on the canvas stay based on the version they were drawn on (BUG-184, BUG-185)', () => {
+  beforeEach(() => setUp('drawings'));
+  afterEach(cleanUp);
+
+  /** A tab with a Drawing that can be drawn on without saving, as during the pause before the auto-save. */
+  function canvas() {
+    const tab = editor('drawings');
+    const files = () => tab.render() as ReturnType<typeof tab.render> & ReturnType<typeof kinds.drawings.use>;
+    return {
+      ...tab,
+      draw: (data: string) => files().setFiles(all => all.map(file => ({ ...file, data }))),
+      reload: async (options?: { keepUnsaved?: boolean; isStale?: () => boolean }) => { await files().select('f1', { silent: true, ...options }); await settle(); },
+      isSaved: () => files().isSaved('f1'),
+    };
+  }
+  const saved = () => server.files.get('f1').data;
+
+  it('refuses them when a teammate saved, also after another tab made this one look at the newer file', async () => {
+    const tab = canvas();
+    await tab.open();
+    tab.draw('mine');
+    teammateSaves('drawings', 'teammate');
+    await tab.reload({ keepUnsaved: true });
+    expect(tab.shows()).toBe('mine');
+    await tab.type('mine');
+    await tab.sync();
+    expect(server.saves).toEqual([409]);
+    expect(saved()).toBe('teammate');
+  });
+
+  it('accepts them when nobody else saved', async () => {
+    const tab = canvas();
+    await tab.open();
+    tab.draw('mine');
+    await tab.reload();
+    expect(tab.shows()).toBe('mine');
+    await tab.type('mine');
+    await tab.sync();
+    expect(server.saves).toEqual([200]);
+    expect(saved()).toBe('mine');
+  });
+
+  it('accepts the next stroke when this tab\'s own save was uploaded while the file reloaded', async () => {
+    const tab = canvas();
+    await tab.open();
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const answer = await serve(url, init); // the server answers the reload before the upload arrives
+      vi.stubGlobal('fetch', serve);
+      await tab.type('one');
+      await tab.sync();
+      return answer;
+    });
+    await tab.reload();
+    expect(tab.shows()).toBe('one');
+    await tab.type('one, two');
+    await tab.sync();
+    expect(server.saves).toEqual([200, 200]);
+    expect(saved()).toBe('one, two');
+  });
+
+  it('are untouched by an answer that is no longer wanted', async () => {
+    const tab = canvas();
+    await tab.open();
+    tab.draw('mine');
+    teammateSaves('drawings', 'teammate');
+    await tab.reload({ isStale: () => true });
+    expect([tab.shows(), tab.isSaved()]).toEqual(['mine', false]);
+    await tab.type('mine');
+    await tab.sync();
+    expect(server.saves).toEqual([409]);
+    expect(saved()).toBe('teammate');
+  });
+
+  it('give way to a version that really replaced the file, and the next stroke is based on that one', async () => {
+    const tab = canvas();
+    await tab.open();
+    tab.draw('mine');
+    teammateSaves('drawings', 'restored');
+    await tab.reload();
+    expect(tab.shows()).toBe('restored');
+    await tab.type('restored, and mine');
+    await tab.sync();
+    expect(server.saves).toEqual([200]);
+    expect(saved()).toBe('restored, and mine');
   });
 });

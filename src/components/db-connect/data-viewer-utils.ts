@@ -1,3 +1,6 @@
+import { cellText } from '@/lib/db-cell';
+import { quoteName } from '@/lib/db-row-export';
+
 export const RECORD_FILTER_OPERATORS = [
   '=', '!=', '<>', '>', '>=', '<', '<=',
   'LIKE', 'NOT LIKE', 'CONTAINS', 'NOT CONTAINS',
@@ -25,10 +28,9 @@ export const isDefaultValue = (value: unknown): value is typeof DEFAULT_VALUE =>
 
 // table_name can be a schema-qualified key for PostgreSQL non-public schemas; SQL must quote schema and name separately.
 export function quoteTableName(dbType: string | null, table: { table_name: string; table_schema?: string; base_name?: string }) {
-  const quote = (name: string) => dbType === 'mysql' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
   return table.base_name && table.table_schema && table.base_name !== table.table_name
-    ? `${quote(table.table_schema)}.${quote(table.base_name)}`
-    : quote(table.table_name);
+    ? `${quoteName(dbType, table.table_schema)}.${quoteName(dbType, table.base_name)}`
+    : quoteName(dbType, table.table_name);
 }
 
 // Around the tables of a SQL export. They are in the order of the sidebar, so one can come before the table its foreign
@@ -40,14 +42,7 @@ export function sqlExportFrame(dbType: string | null) {
 }
 
 export function formatRawCellValue(value: any) {
-  if (value === null) return 'NULL';
-  if (value === undefined) return '';
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
-}
-
-export function editableValue(value: any) {
-  if (value === null || value === undefined) return '';
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  return value === null ? 'NULL' : cellText(value);
 }
 
 export function parseEnumValues(value: any) {
@@ -62,9 +57,11 @@ export function createColumnHelpers(columnByName: Map<string, any>) {
   const columnType = (column: string) => String(columnMeta(column)?.type || '').toLowerCase();
   const columnFullType = (column: string) => String(columnMeta(column)?.full_type || columnMeta(column)?.enum_values || '').toLowerCase();
   const isBooleanColumn = (column: string) => /bool/.test(columnType(column)) || /^tinyint\(1\)/.test(columnFullType(column));
-  const isNumericColumn = (column: string) => !isBooleanColumn(column) && /int|decimal|numeric|float|double|real|serial|money/.test(columnType(column));
+  const isNumericColumn = (column: string) => !isBooleanColumn(column) && /int|decimal|numeric|float|double|real|serial|money/.test(columnType(column)) && !/interval|point|range/.test(columnType(column));
   const isDateColumn = (column: string) => /date/.test(columnType(column)) && !/time/.test(columnType(column));
   const isDateTimeColumn = (column: string) => /timestamp|datetime/.test(columnType(column));
+  // MySQL only: bytes are shown as 0x…, so that is also how they are typed. PostgreSQL has its own text for them.
+  const isBinaryColumn = (column: string) => /blob|binary|^bit$|vector/.test(columnType(column));
   const isLongColumn = (column: string) => /text|json|xml/.test(columnType(column));
   const enumValues = (column: string) => parseEnumValues(columnMeta(column)?.enum_values);
   const isEnumColumn = (column: string) => enumValues(column).length > 0;
@@ -81,6 +78,7 @@ export function createColumnHelpers(columnByName: Map<string, any>) {
 
   return {
     columnType,
+    isBinaryColumn,
     isBooleanColumn,
     isNumericColumn,
     isDateColumn,
@@ -102,16 +100,16 @@ export function timePart(value: any) {
   return match?.[1].length === 5 ? `${match[1]}:00` : match?.[1] || '00:00:00';
 }
 
-export function dateTimeValue(value: any) {
-  const date = datePart(value);
-  return date ? `${date} ${timePart(value)}` : '';
+// The date and time fields show no fraction of a second and no time zone, so a change in one of them keeps the rest.
+// Only the BC of an old PostgreSQL date goes when another date is picked, because it belongs to the date.
+export function replaceDatePart(value: any, date: string) {
+  const [, rest] = String(value || '').match(/[T ](\d.*?)(?: BC)?$/) || [];
+  return `${date} ${rest || '00:00:00'}`;
 }
 
-export function displayCellValue(column: string, value: any, helpers: ReturnType<typeof createColumnHelpers>) {
-  if (value === null) return 'NULL';
-  if (helpers.isDateTimeColumn(column)) return dateTimeValue(value);
-  if (helpers.isDateColumn(column)) return datePart(value);
-  return formatRawCellValue(value);
+export function replaceTimePart(value: any, time: string, newDate: string) {
+  const [, rest = ''] = String(value || '').match(/[T ]\d{2}:\d{2}(?::\d{2})?(.*)$/) || [];
+  return `${datePart(value) || newDate} ${time}${rest}`;
 }
 
 export function draftValue(column: string, value: any, helpers: ReturnType<typeof createColumnHelpers>) {
@@ -119,22 +117,19 @@ export function draftValue(column: string, value: any, helpers: ReturnType<typeo
     if (value === null || value === undefined || value === '') return '';
     return value === true || value === 1 || value === '1' ? '1' : '0';
   }
-  if (helpers.isDateTimeColumn(column)) return dateTimeValue(value);
-  if (helpers.isDateColumn(column)) return datePart(value);
-  return editableValue(value);
+  return cellText(value);
 }
 
 export function submitValue(column: string, value: any, helpers: ReturnType<typeof createColumnHelpers>) {
   if (helpers.isBooleanColumn(column)) return value === '' ? null : Number(value);
   if (helpers.isDateTimeColumn(column)) return String(value || '').replace('T', ' ');
-  if (helpers.isDateColumn(column)) return datePart(value);
+  if (helpers.isDateColumn(column)) return String(value || '').trim();
   if (helpers.isNumericColumn(column) && value !== '') {
     // Keep exact integer/decimal text; Number() would round BIGINT and high-precision DECIMAL.
-    return /float|double|real|money/.test(helpers.columnType(column)) ? Number(value) : String(value).trim();
+    // Text that is no number, such as NaN, is sent as it is and refused: as a number it would be saved as NULL.
+    return /float|double|real|money/.test(helpers.columnType(column)) && Number.isFinite(Number(value)) ? Number(value) : String(value).trim();
   }
-  if (/json/.test(helpers.columnType(column)) && value !== '') {
-    try { return JSON.parse(value); } catch {}
-  }
+  if (helpers.isBinaryColumn(column) && /^0x(?:[0-9a-f]{2})*$/i.test(value)) return { hex: value.slice(2).toLowerCase() };
   return value;
 }
 
