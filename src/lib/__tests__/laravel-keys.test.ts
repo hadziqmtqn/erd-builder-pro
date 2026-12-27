@@ -66,18 +66,27 @@ describe('Laravel foreign keys (BUG-177)', () => {
     expect(warnings).toEqual([`${file(2)}: left out because it is not plain text: delete rule of items.user_id`]);
   });
 
-  it('leaves out only the foreign key when its column has another type than the key', () => {
+  it('leaves out only the foreign key whose column type cannot be linked to the key', () => {
     const { tables, foreignKeys, warnings } = migrate(
       create('users', 'id()', "string('code', 5)->unique()"),
-      create('posts', 'id()', "unsignedInteger('user_id')", "foreign('user_id')->references('id')->on('users')", "foreignId('editor_id')->constrained('users')", "string('user_code', 9)", "foreign('user_code')->references('code')->on('users')", "enum('kind', ['a'])", "foreign('kind')->references('code')->on('users')"),
+      create('posts', 'id()', "string('user_id')", "foreign('user_id')->references('id')->on('users')", "foreignId('editor_id')->constrained('users')", "enum('kind', ['a'])", "foreign('kind')->references('code')->on('users')"),
     );
 
-    expect(tables.posts.columns).toEqual(['id', 'user_id', 'editor_id', 'user_code', 'kind']);
-    expect(foreignKeys).toEqual(['posts.editor_id > users.id', 'posts.user_code > users.code']);
+    expect(tables.posts.columns).toEqual(['id', 'user_id', 'editor_id', 'kind']);
+    expect(foreignKeys).toEqual(['posts.editor_id > users.id']);
     expect(warnings).toEqual([
-      'posts: foreign key (user_id) was left out because its type INT differs from "users.id" (BIGINT)',
+      'posts: foreign key (user_id) was left out because its type VARCHAR differs from "users.id" (BIGINT)',
       'posts: foreign key (kind) was left out because its type ENUM differs from "users.code" (VARCHAR)',
     ]);
+  });
+
+  it.each([
+    ["unsignedInteger('to')", 'id()', 'id'], ["string('to', 9)", "string('code', 5)->unique()", 'code'], ["char('to', 9)", "string('code', 5)->unique()", 'code'], ["enum('to', ['a'])", "enum('kind', ['a', 'b'])->unique()", 'kind'],
+  ])('keeps the foreign key of %s to %s, a type of the same family (BUG-178)', (column, key, name) => {
+    const { foreignKeys, warnings } = migrate(create('users', key), create('posts', column, `foreign('to')->references('${name}')->on('users')`));
+
+    expect(foreignKeys).toEqual([`posts.to > users.${name}`]);
+    expect(warnings).toEqual([]);
   });
 });
 
