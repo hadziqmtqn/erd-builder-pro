@@ -93,3 +93,15 @@ describe("column defaults from MySQL", () => {
     expect(await readColumn("varchar", raw`C:\new`, "", mode)).toMatchObject({ default_sql: raw`'C:\new'` });
   });
 });
+
+describe("BUG-192 foreign keys from MySQL", () => {
+  it("names the other database of a key that leaves the open one", async () => {
+    const key = { column: "user_id", ref_column: "id", constraint_name: "fk", on_delete: "CASCADE", on_update: "NO ACTION" };
+    const client = { execute: async () => [[{ table_name: "orders", foreign_keys: [
+      { ...key, ref_schema: null, ref_table: "users" },
+      { ...key, ref_schema: "crm", ref_table: "users" },
+    ] }]] };
+    const [orders] = await mysqlConnector.fetchSchema(client, { type: "mysql", database: "shop" });
+    expect(orders.foreign_keys).toEqual([{ ...key, ref_table: "users" }, { ...key, ref_schema: "crm", ref_table: "crm.users" }]);
+  });
+});

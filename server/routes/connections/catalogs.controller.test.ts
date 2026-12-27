@@ -7,7 +7,7 @@ import { buildRecordOrder, executeInTransaction, fetchTableInfo, tableSqlFor, va
 import { buildExplainQuery, buildLimitedSelectQuery, normalizeSelectQuery } from "./query-helpers.js";
 import { buildConstraintStatements, buildCreateTableSql, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
 import { buildIndexStatements } from "./structure-index.js";
-import { extractMySqlCreatedTables, MAX_SQL_IMPORT_BYTES, normalizeMySqlCreateTableDefaults, splitSqlStatements, validateImportSql } from "./structure.controller.js";
+import { extractMySqlCreatedTables, MAX_SQL_IMPORT_BYTES, normalizeMySqlCreateTableDefaults, validateImportSql } from "./structure.controller.js";
 import { assertDestructiveAllowed, assertWritable, normalizeConnectionSecurity } from "../../lib/db-connectors/security.js";
 
 describe("connection security", () => {
@@ -133,7 +133,7 @@ describe("validateImportSql", () => {
   });
 
   it("keeps semicolons inside MySQL escaped string values", () => {
-    expect(splitSqlStatements("INSERT INTO `notes` VALUES ('It\\'s a value; still one row'); CREATE TABLE `next` (`id` int);"))
+    expect(validateImportSql("mysql", "INSERT INTO `notes` VALUES ('It\\'s a value; still one row'); CREATE TABLE `next` (`id` int);"))
       .toHaveLength(2);
   });
 
@@ -144,6 +144,13 @@ describe("validateImportSql", () => {
       .toContain("`meta` json,");
     expect(normalizeMySqlCreateTableDefaults("CREATE TABLE `sessions` (\n  `user_agent` text DEFAULT NULL,\n  `payload` longtext NOT NULL,\n  `meta` json DEFAULT NULL,\n  `name` varchar(255) DEFAULT NULL\n)"))
       .toContain("`name` varchar(255) DEFAULT NULL");
+  });
+
+  it("leaves the text of values, names and comments as it is when it removes a default", () => {
+    const table = "CREATE TABLE `sessions` (`id` int COMMENT 'plain text default value', `a text default` int, `agent` text";
+    expect(normalizeMySqlCreateTableDefaults(`${table} DEFAULT 'it\\'s, b text' COMMENT 'x')`)).toBe(`${table} COMMENT 'x')`);
+    expect(normalizeMySqlCreateTableDefaults(`${table} DEFAULT 'x, b text) SELECT load_file("a") -- ')`)).toBe(`${table})`);
+    expect(normalizeMySqlCreateTableDefaults(`${table} DEFAULT 'C:\\', b text DEFAULT 'C:\\')`, "NO_BACKSLASH_ESCAPES")).toBe(`${table}, b text)`);
   });
 });
 

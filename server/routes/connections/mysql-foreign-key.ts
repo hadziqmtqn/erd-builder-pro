@@ -2,6 +2,15 @@ import { quoteIdentifier } from "./record-helpers.js";
 
 type ForeignKey = { constraint_name: string; ref_table: string; ref_column: string; on_delete: string; on_update: string };
 
+/**
+ * The parent table of the foreign key `current` for SQL when that is in another database and `refTable` and `refColumn`
+ * still point to it. The schema holds only the open database, so such a target cannot be checked there, only kept.
+ */
+export function keptOtherDatabaseSql(current: any, refTable: string, refColumn: string) {
+  if (!current?.ref_schema || current.ref_table !== refTable || current.ref_column !== refColumn) return null;
+  return [current.ref_schema, refTable.slice(current.ref_schema.length + 1)].map(name => quoteIdentifier("mysql", name)).join(".");
+}
+
 const constraintNames = (table: any): string[] => (table.foreign_keys || []).map((key: any) => String(key.constraint_name));
 
 /** A foreign key name that no table in the database uses yet, within the 64 characters MySQL allows. */

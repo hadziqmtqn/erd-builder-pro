@@ -6,7 +6,7 @@ import { postgresqlConnector } from "./postgresql.js";
 import type { ConnectionInfo } from "./types.js";
 import { buildCreateTableSql, buildStructureStatements } from "../../routes/connections/structure-helpers.js";
 import { buildIndexStatements } from "../../routes/connections/structure-index.js";
-import { splitSqlStatements, validateImportSql } from "../../routes/connections/structure.controller.js";
+import { validateImportSql } from "../../routes/connections/structure.controller.js";
 
 const suite = process.env.DB_CLIENT_INTEGRATION === "1" ? describe : describe.skip;
 const connection = { host: "127.0.0.1", user: "erdbpro_test", password: "erdbpro_test", database: "dbclient_test" };
@@ -92,7 +92,7 @@ suite("PostgreSQL indexes that are more than their columns", () => {
     const before = await stored();
     const sql = buildCreateTableSql("postgresql", await read());
     await client.query("DROP TABLE integration_indexes");
-    await run(splitSqlStatements(sql));
+    await run(validateImportSql("postgresql", sql));
     expect(await stored()).toEqual(before);
   });
 
@@ -124,7 +124,7 @@ suite("PostgreSQL indexes that are more than their columns", () => {
     expect(indexOf(table, "integration_indexes_pkey").column_name).toBe("PRIMARY KEY (id) INCLUDE (email)");
     const sql = buildCreateTableSql("postgresql", table);
     await client.query("DROP TABLE integration_indexes");
-    await run(splitSqlStatements(sql));
+    await run(validateImportSql("postgresql", sql));
     expect(await stored()).toEqual(before);
   });
 

@@ -64,6 +64,14 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
     type, uid: String(currentDocument.uid ?? currentDocument.id), title: currentDocument.title || currentDocument.name || 'Untitled', projectId: String(projectId),
   } : null;
   const current = loaded ?? panes[0] ?? null;
+  // The page's own editor still holds a file as it was before a pane edited it, so it loads that file again when it shows
+  // it next (BUG-185).
+  const paneFiles = useRef(new Set<string>());
+  const pageFile = !panes.length && match && loaded && [loaded.uid, String(currentDocument?.id)].includes(decodeURIComponent(match[2])) ? paneKey(loaded) : null;
+  useEffect(() => {
+    panes.forEach(file => paneFiles.current.add(paneKey(file)));
+    if (pageFile && paneFiles.current.delete(pageFile)) void root.refreshActiveDocument();
+  }, [panes, pageFile]);
   const scope = `${root.user?.id}:${root.teamScopeVersion}`;
   useLayoutEffect(() => {
     if (!paneAIRef) return;
@@ -80,7 +88,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
   useEffect(() => () => onFocusedSession(null), [onFocusedSession]);
   useEffect(() => {
     setPanes([]); setPending(null); setFocused(''); setLoadedTitles({}); sessions.current.clear(); scopes.current.clear(); onFocusedSession(null);
-    reserved.current = null;
+    reserved.current = null; paneFiles.current.clear();
   }, [scope, onFocusedSession]);
   useEffect(() => {
     if (root.isPublicView) { setPanes([]); setPending(null); setFocused(''); onFocusedSession(null); }

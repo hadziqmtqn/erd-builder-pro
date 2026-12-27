@@ -25,6 +25,14 @@ describe('DB Client AI context', () => {
     expect(context).toContain('metadata only');
   });
 
+  it('names the target of a foreign key, or only its table when the database cannot resolve the column', () => {
+    const context = buildDbClientTableContext({ dbType: 'mysql', activeView: 'structure', tableCount: 1, table: { table_name: 'orders', columns: [], foreign_keys: [
+      { column: 'user_id', ref_schema: 'crm', ref_table: 'crm.users', ref_column: 'id' }, { column: 'line', ref_table: 'plain', ref_column: '' },
+    ] } });
+    expect(context).toMatch(/- user_id -> crm\.users\.id$/m);
+    expect(context).toMatch(/- line -> plain$/m);
+  });
+
   it('labels active SQL as unexecuted and keeps the dialect', () => {
     const context = buildDbClientQueryContext('mysql', { name: 'Users', script: 'SELECT id FROM users' }, [
       { table_name: 'users', columns: [{ name: 'id' }] },

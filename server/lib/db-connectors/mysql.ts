@@ -124,6 +124,7 @@ export const mysqlConnector: DbConnector = {
           (SELECT JSON_ARRAYAGG(
             JSON_OBJECT(
               'column', kcu.COLUMN_NAME,
+              'ref_schema', NULLIF(kcu.REFERENCED_TABLE_SCHEMA, kcu.TABLE_SCHEMA),
               'ref_table', kcu.REFERENCED_TABLE_NAME,
               'ref_column', kcu.REFERENCED_COLUMN_NAME,
               'constraint_name', kcu.CONSTRAINT_NAME,
@@ -190,7 +191,8 @@ export const mysqlConnector: DbConnector = {
       table_schema: row.table_schema,
       comment: row.table_comment || null,
       columns: (row.columns || []).map((column: any) => readMysqlDefault(column, row.sql_mode)),
-      foreign_keys: row.foreign_keys || [],
+      foreign_keys: (row.foreign_keys || []).map(({ ref_schema, ...key }: any) =>
+        ref_schema ? { ...key, ref_schema, ref_table: `${ref_schema}.${key.ref_table}` } : key),
       indexes: (row.indexes || []).map((index: any) => readMysqlIndex(index, row.table_name, row.sql_mode, row.parsers?.[index.name])),
       checks: (row.checks || []).map((check: any) => ({ ...check, expression: mysqlExpressionSql(check.expression, row.sql_mode) })),
     }));

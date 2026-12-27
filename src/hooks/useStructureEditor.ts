@@ -210,10 +210,16 @@ export function useStructureEditor(
       draft.fkOnUpdate !== (currentFk?.on_update || 'NO ACTION');
   }, [activeTableSchema, currentFk, dbType, draft, selectedCheck, selectedColumn, selectedIndex, target]);
 
+  // A key to another MySQL database can only be kept: `tables` holds the open database, so its target is added here.
+  const otherDatabaseTable = useMemo(() => currentFk?.ref_schema
+    ? { table_name: currentFk.ref_table, columns: [{ name: currentFk.ref_column }] }
+    : null, [currentFk]);
+  const referenceTables = useMemo(() => otherDatabaseTable ? [otherDatabaseTable, ...tables] : tables, [otherDatabaseTable, tables]);
   const referenceColumns = useMemo(() => {
+    if (otherDatabaseTable && draft?.refTable === otherDatabaseTable.table_name) return otherDatabaseTable.columns;
     const table = tables.find((item: any) => item.table_name === draft?.refTable);
     return (table?.columns || []).filter((column: any) => compatibleType(dbType, draft?.columnType || '', columnType(column)));
-  }, [dbType, draft?.columnType, draft?.refTable, tables]);
+  }, [dbType, draft?.columnType, draft?.refTable, otherDatabaseTable, tables]);
 
   const save = useCallback(async () => {
     if (!target || !draft || !isDirty) return;
@@ -284,6 +290,7 @@ export function useStructureEditor(
     selectedColumn,
     selectedIndex,
     selectedCheck,
+    referenceTables,
     referenceColumns,
     setDraft,
     editTable: () => setTarget({ kind: 'table' }),
