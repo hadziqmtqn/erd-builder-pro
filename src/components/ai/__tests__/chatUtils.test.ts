@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { extractDBML, extractFlowchartJSON, extractSchemaContent, hasDBMLContent, hasFlowchartJSON, replyPaneTarget } from '../chatUtils';
+import { extractColumnMutations, extractDBML, extractFlowchartJSON, extractSchemaContent, hasColumnMutations, hasDBMLContent, hasFlowchartJSON, replyPaneTarget } from '../chatUtils';
 import { applyToErdContent } from '../actions/erdActions';
 import { previewFlowchartContent } from '../actions/flowchartActions';
 import { DEFAULT_FLOWCHART_COLOR } from '@/components/flowchart/flowchartColors';
@@ -60,6 +60,45 @@ Table addresses {
   postal_code VARCHAR(10]
 }
 \`\`\``)).toThrow();
+  });
+});
+
+describe('BUG-179 chat column changes', () => {
+  const add = '{"type": "add_column", "column": {"name": "phone", "type": "VARCHAR", "is_nullable": true, "is_pk": false}}';
+  const drop = '{"type": "drop_column", "column": "old_field"}';
+  const json = (code: string) => `\`\`\`json\n${code}\n\`\`\``;
+
+  it.each([
+    ['a table without a name', json(`{"mutations": [${add}, ${drop}]}`), [null]],
+    ['one table', json(`{"users": {"mutations": [${add}, ${drop}]}}`), ['users']],
+    ['several tables', json(`{"users": {"mutations": [${add}]}, "admins": {"mutations": [${drop}]}}`), ['users', 'admins']],
+    ['a code block for each table', `${json(`{"users": {"mutations": [${add}]}}`)}\n\n${json(`{"admins": {"mutations": [${drop}]}}`)}`, ['users', 'admins']],
+    ['JSON without a code block', `Here's the change for /users/{id}: {"users": {"mutations": [${add}]}} Click Append.`, ['users']],
+  ])('reads the changes of %s', (_case, content, tables) => {
+    expect(extractColumnMutations(content).map(item => item.table)).toEqual(tables);
+    expect(hasColumnMutations(content)).toBe(true);
+  });
+
+  it('reads the column name from text and from an object, and leaves out what it cannot apply', () => {
+    const changes = '{"type": "modify_column", "column": {"name": "email"}, "changes": {"type": "TEXT"}}';
+    const unusable = '{"type": "add_column", "column": "phone"}, {"type": "modify_column", "column": "email"}, {"type": "rename_table", "column": "users"}, null';
+
+    expect(extractColumnMutations(json(`{"mutations": [${drop}, ${changes}, ${unusable}]}`))).toEqual([{ table: null, mutations: [
+      { type: 'drop_column', name: 'old_field', values: {} },
+      { type: 'modify_column', name: 'email', values: { type: 'TEXT' } },
+    ] }]);
+  });
+
+  it.each([
+    ['an ordinary answer', 'Which columns do you want to add, remove or modify?'],
+    ['DBML', `\`\`\`dbml\n${dbml}\n\`\`\``],
+    ['flowchart JSON', json('{"nodes": [{"id": "start", "label": "Start"}], "edges": []}')],
+    ['sample data', json('{"users": [{"id": 1, "email": "ana@example.com"}], "total": 1}')],
+    ['a list with the same name', json('{"mutations": [{"type": "missense", "gene": "BRCA1"}]}')],
+    ['an empty list', json('{"users": {"mutations": []}}')],
+    ['an answer that was cut off', `\`\`\`json\n{"users": {"mutations": [${add}]}, "admins": {"mutations": [{"type": "drop_`],
+  ])('finds none in %s', (_case, content) => {
+    expect(hasColumnMutations(content)).toBe(false);
   });
 });
 

@@ -74,7 +74,7 @@ User types `@` in ChatInput → dropdown filters files from same project. Conten
 
 ### Content-Aware Action Buttons
 - Notes view: always shows Replace/Append, plus Database/Flowchart/Notes buttons when content detected
-- ERD view: shows Append only for SQL; Replace hidden
+- ERD view: shows Append for DBML, SQL and the column changes of Edit Columns (`hasColumnMutations`); Replace hidden. The answer itself picks the action, not the last picked tool, and a table that the answer names needs no selection (BUG-179)
 - Flowchart view: shows Replace/Append only for JSON
 - Notes button always visible across ALL views — opens `NoteFromTextDialog`
 - AI instructed to say "click the Database button" not "Append/Replace" for SQL content
