@@ -30,13 +30,15 @@ function findEditor(node: any): any {
   }
 }
 
+const browser = (extra = {}) => Object.assign(new EventTarget(), extra);
+
 beforeEach(() => {
   vi.useFakeTimers();
   harness.effects = [];
   harness.refs = [];
   harness.state = 0;
   harness.isGuest = false;
-  vi.stubGlobal('window', {});
+  vi.stubGlobal('window', browser());
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   vi.stubGlobal('fetch', vi.fn(async () => ({ blob: async () => new Blob(['png'], { type: 'image/png' }) })));
@@ -49,7 +51,7 @@ async function setup() {
   const appState = { theme: 'dark', collaborators: new Map() };
   harness.api = { getSceneElements: () => elements, getAppState: () => appState, getFiles: () => files };
   const onChange = vi.fn();
-  const editor = findEditor(ExcalidrawEditor({ drawing: { id: 1, uid: 'drawing-qa', data: '[]' } as any, onSave: vi.fn(), onChange, onDelete: vi.fn(), compact: true }));
+  const editor = findEditor(ExcalidrawEditor({ drawing: { id: 1, uid: 'drawing-qa', data: '[]' } as any, onChange, onDelete: vi.fn(), compact: true }));
   harness.effects.forEach(effect => effect());
   await vi.advanceTimersByTimeAsync(501);
   editor.onChange(elements, appState, files);
@@ -84,7 +86,7 @@ it('preserves the inline image on upload failure and retries on the next canvas 
 });
 
 it('keeps native Desktop images inline without uploading', async () => {
-  vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+  vi.stubGlobal('window', browser({ __TAURI_INTERNALS__: {} }));
   const { onChange } = await setup();
   expect(apiFetch).not.toHaveBeenCalled();
   expect(JSON.parse(onChange.mock.lastCall![0]).files.image.dataURL).toMatch(/^data:image/);
@@ -126,7 +128,7 @@ it('uploads an image added while the first upload is in flight', async () => {
 });
 
 it('saves content changes but not panning or selection alone', async () => {
-  vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+  vi.stubGlobal('window', browser({ __TAURI_INTERNALS__: {} }));
   const { editor, onChange, files, elements, appState } = await setup();
   const saves = onChange.mock.calls.length;
   editor.onChange(elements, { ...appState, scrollX: 120, selectedElementIds: { shape: true } }, files);

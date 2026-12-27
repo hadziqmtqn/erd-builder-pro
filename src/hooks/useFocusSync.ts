@@ -140,7 +140,7 @@ export function useFocusSync(params: UseFocusSyncParams) {
           const isStale = cloudItem && draft && !draft.sync_pending && readUpdatedAt(cloudItem) > draft.updated_at;
           if (isStale) {
             beginRefresh();
-            await localPersistence.deleteDraft(DraftType.DRAWINGS, activeDrawingId);
+            await shownDocuments.dropUploaded(DraftType.DRAWINGS, activeDrawingId, draft);
             await selectDrawing(activeDrawingId, { silent: true });
           }
         } else if (view === 'flowchart' && activeFlowchartId) {

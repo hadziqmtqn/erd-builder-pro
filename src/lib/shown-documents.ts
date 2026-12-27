@@ -51,4 +51,16 @@ export class ShownDocuments {
     const draft = await localPersistence.getDraft(type, id);
     return draft?.updated_at === base.draftAt ? draft.base_version ?? null : base.version;
   }
+
+  /**
+   * Deletes a draft that was uploaded. An editor that shows it shows the server version it became, so an edit made next is
+   * based on that version and not on the one before the upload (BUG-191). A newer save of this editor stays.
+   */
+  async dropUploaded(type: DraftType, id: string | number, draft: Pick<Draft, 'base_version' | 'updated_at'>): Promise<void> {
+    const key = this.key(type, id);
+    const draftAt = this.shown.get(key)?.draftAt ?? 0;
+    if (draftAt > draft.updated_at) return;
+    if (draftAt === draft.updated_at) this.shown.set(key, { version: draft.base_version ?? null, draftAt: null });
+    await localPersistence.deleteDraft(type, id);
+  }
 }

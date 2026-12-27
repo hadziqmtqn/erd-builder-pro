@@ -196,7 +196,6 @@ export function WorkspaceProvider({
   );
   const lastLoadedDiagramIdRef = useRef<any>(null);
   const lastLoadedNoteIdRef = useRef<any>(null);
-  const lastLoadedDrawingIdRef = useRef<string | null>(null);
   const lastLoadedFlowchartIdRef = useRef<any>(null);
   const lastProcessedDrawingUrlRef = useRef('');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -207,7 +206,6 @@ export function WorkspaceProvider({
 
   // Stable state refs
   const notesRef = useRef<any[]>([]);
-  const drawingsRef = useRef<any[]>([]);
   const flowchartsRef = useRef<any[]>([]);
   const nodesRef = useRef<any[]>([]);
   const edgesRef = useRef<any[]>([]);
@@ -336,7 +334,7 @@ export function WorkspaceProvider({
   projectListRef.current = projects;
 
   const {
-    drawings, setDrawings, activeDrawingUid: activeDrawingId, setActiveDrawingUid: setActiveDrawingId,
+    drawings, drawingsRef, setDrawings, isDrawingSaved, activeDrawingUid: activeDrawingId, setActiveDrawingUid: setActiveDrawingId,
     fetchDrawings, createDrawing, updateDrawing, deleteDrawing, moveDrawingToProject, saveDrawing: saveDrawingRaw,
     restoreDrawing, deleteDrawingPermanent,
     drawingsTotal,
@@ -374,7 +372,7 @@ export function WorkspaceProvider({
     } else if (view === 'notes' && dataType === DraftType.NOTES && String(id) === String(activeNoteUid)) {
       await selectNote(String(id), { silent: true });
     } else if (view === 'drawings' && dataType === DraftType.DRAWINGS && String(id) === String(activeDrawingId)) {
-      await selectDrawing(String(id), { silent: true });
+      await selectDrawing(String(id), { silent: true, keepUnsaved: true });
     } else if (view === 'flowchart' && dataType === DraftType.FLOWCHART && String(id) === String(activeFlowchartId)) {
       await selectFlowchart(String(id), { silent: true });
     }
@@ -383,11 +381,10 @@ export function WorkspaceProvider({
   // Sync refs with latest state
   useEffect(() => {
     notesRef.current = notes;
-    drawingsRef.current = drawings;
     flowchartsRef.current = flowcharts;
     nodesRef.current = nodes;
     edgesRef.current = edges;
-  }, [notes, drawings, flowcharts, nodes, edges]);
+  }, [notes, flowcharts, nodes, edges]);
 
   // ── Computed values ──
   const {
@@ -412,9 +409,8 @@ export function WorkspaceProvider({
 
   // Last loaded refs
   useEffect(() => {
-    if (activeDrawingId && !isDrawingItemLoading) lastLoadedDrawingIdRef.current = activeDrawingId;
     if (activeFlowchartId && !isFlowchartItemLoading) lastLoadedFlowchartIdRef.current = activeFlowchartId;
-  }, [activeDrawingId, isDrawingItemLoading, activeFlowchartId, isFlowchartItemLoading]);
+  }, [activeFlowchartId, isFlowchartItemLoading]);
 
   // Active item guard
   useActiveItemGuard({
@@ -457,10 +453,10 @@ export function WorkspaceProvider({
     noteCloudSyncTimeoutRef.current = null;
   }, [notesSaveTimeout, noteCloudSyncTimeoutRef]);
 
-  const { handleDrawingChange, drawingsSaveTimeoutRef } = useDrawingChangeHandler({
-    activeDrawingId, isIncomingSyncRef, drawingsRef, lastLoadedDrawingIdRef,
+  const { handleDrawingChange, saveDrawingNow } = useDrawingChangeHandler({
+    activeDrawingId, drawingsRef, isDrawingSaved,
     lastSaveCallRef, setIsLocalSaving, saveDrawing, setDrawings,
-    broadcastMessage, triggerDebouncedSync, isRefreshing, isDrawingItemLoading,
+    broadcastMessage, triggerDebouncedSync, isRefreshing,
   });
 
   const { handleFlowchartChange, flowchartsSaveTimeoutRef } = useFlowchartChangeHandler({
@@ -476,10 +472,9 @@ export function WorkspaceProvider({
     saveDiagram, isCanvasSaved, setIsLocalSaving, triggerDebouncedSync, broadcastMessage,
     isRefreshing, isERDItemLoading,
     activeNoteUid, notes, saveNote,
-    activeDrawingId, drawings, saveDrawing,
+    activeDrawingId, drawings, saveDrawing: saveDrawingNow,
     activeFlowchartId, flowcharts, saveFlowchart,
     notesSaveTimeoutRef: notesSaveTimeout,
-    drawingsSaveTimeoutRef,
     flowchartsSaveTimeoutRef,
     syncDrafts,
   });
@@ -517,7 +512,6 @@ export function WorkspaceProvider({
     lastProcessedDrawingUrlRef.current = targetPath;
     if (pathnameRef.current !== targetPath) navigate(targetPath, { replace: true });
     await selectDrawing(uid);
-    lastLoadedDrawingIdRef.current = uid;
   }
 
   const openFilesRef = useRef<Record<string, unknown>>({});
@@ -695,7 +689,7 @@ export function WorkspaceProvider({
         const n = notes.find(n => String(n.uid) === String(activeNoteUid));
         if (n) saveNote(n);
       } else if (view === 'drawings' && activeDrawingId) {
-        const d = drawings.find(d => String(d.uid ?? d.id) === String(activeDrawingId));
+        const d = drawingsRef.current.find(d => String(d.uid ?? d.id) === String(activeDrawingId));
         if (d) saveDrawing(d);
       } else if (view === 'flowchart' && activeFlowchartId) {
         const f = flowcharts.find(f => String(f.uid ?? f.id) === String(activeFlowchartId));

@@ -364,7 +364,7 @@ function Content({ pane, document }: { pane: CompanionPane; document: any }) {
       triggerDebouncedSync={triggerDebouncedSync}
     />
   );
-  return <ExcalidrawEditor compact drawing={document} onSave={saveDrawing} onChange={data => void saveDrawing({ ...document, data }).then(() => triggerDebouncedSync())} onDelete={() => {}} />;
+  return <ExcalidrawEditor compact drawing={document} onChange={data => void saveDrawing({ ...document, data }).then(() => triggerDebouncedSync())} onDelete={() => {}} />;
 }
 
 export function NotesCompanionPane({ pane }: { pane: CompanionPane }) {

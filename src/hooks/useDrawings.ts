@@ -1,13 +1,16 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, type SetStateAction } from 'react';
 import { toast } from 'sonner';
 import { Drawing, DraftType } from '../types';
 import { localPersistence } from '../lib/localPersistence';
 import { ShownDocuments } from '../lib/shown-documents';
 import { apiFetch } from '../lib/api';
 import { toastCreateError } from '../lib/file-types';
+import { reloadedDrawingData } from '../lib/drawing-content';
 
 const matchesDrawingId = (drawing: Drawing, uid: string | number) =>
   String(drawing.id) === String(uid) || String(drawing.uid) === String(uid);
+
+const drawingKey = (drawing: Drawing) => String(drawing.uid ?? drawing.id);
 
 const mergeDrawingRecord = (existing: Drawing | undefined, incoming: Drawing) => existing
   ? { ...existing, ...incoming, data: incoming.data !== undefined ? incoming.data : existing.data }
@@ -22,14 +25,21 @@ export function mergeSavedDrawingState(drawings: Drawing[], incoming: Drawing) {
 
 export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocuments) {
   const shown = useRef(shownDocuments ?? new ShownDocuments()).current;
-  const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [drawings, setDrawingsState] = useState<Drawing[]>([]);
   const [activeDrawingUid, setActiveDrawingUid] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isItemLoading, setIsItemLoading] = useState(false);
 
   const [drawingsTotal, setDrawingsTotal] = useState(0);
   const [hasMoreDrawings, setHasMoreFiles] = useState(false);
+  // The newest list, also before the next render: a save right after a stroke must include that stroke (BUG-184).
   const drawingsRef = useRef<Drawing[]>(drawings);
+  const setDrawings = useCallback((next: SetStateAction<Drawing[]>) => {
+    drawingsRef.current = typeof next === 'function' ? next(drawingsRef.current) : next;
+    setDrawingsState(drawingsRef.current);
+  }, []);
+  // The content of each opened file as it was last loaded or completely written.
+  const storedDataRef = useRef(new Map<string, string>());
   const activeDrawingUidRef = useRef(activeDrawingUid);
 
   const isGuestRef = useRef(isGuest);
@@ -38,7 +48,6 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
     isGuestRef.current || sessionStorage.getItem('auth_mode') === 'guest';
 
   // Keep refs in sync
-  drawingsRef.current = drawings;
   activeDrawingUidRef.current = activeDrawingUid;
 
   const normalizeDrawingData = (raw: any) => {
@@ -50,6 +59,18 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
       return '';
     }
   };
+
+  const findDrawing = (uid: string | number) => drawingsRef.current.find(d => matchesDrawingId(d, uid));
+  const storedDataOf = (uid: string | number) => {
+    const drawing = findDrawing(uid);
+    return drawing && storedDataRef.current.get(drawingKey(drawing));
+  };
+
+  /** False while the open file has strokes that are not written yet. A file that is not loaded has nothing to save. */
+  const isDrawingSaved = useCallback((uid: string | number) => {
+    const data = findDrawing(uid)?.data;
+    return data === undefined || data === storedDataOf(uid);
+  }, []);
 
   const fetchDrawings = useCallback(async (
     isLoadMore = false,
@@ -74,7 +95,9 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
       const startIdx = (pageNum - 1) * pageSize;
       const paged = filtered.slice(startIdx, startIdx + pageSize);
 
-      setDrawings(paged);
+      // The stored copy of the open file may be older than its canvas.
+      setDrawings(paged.map(d => storedDataOf(drawingKey(d)) === undefined || isDrawingSaved(drawingKey(d))
+        ? d : { ...d, data: findDrawing(drawingKey(d))!.data }));
       setDrawingsTotal(filtered.length);
       setHasMoreFiles(false);
       setIsLoading(false);
@@ -277,8 +300,10 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
   };
 
   const saveDrawing = useCallback(async (drawing: Drawing) => {
-    const drawingId = String(drawing.uid ?? drawing.id);
+    const drawingId = drawingKey(drawing);
     if (!drawingId) return false;
+    // Still loading: writing now would empty the file.
+    if (drawing.data === undefined) return true;
     
     try {
       const isSyncPending = !isGuestCheck();
@@ -301,6 +326,7 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
       }
 
       await shown.save(DraftType.DRAWINGS, drawingId, dataToSave, isSyncPending);
+      storedDataRef.current.set(drawingId, payload.data);
       return true;
     } catch (err) {
       console.error('Error in local saveDrawing:', err);
@@ -362,18 +388,35 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
     } catch (err) {}
   };
 
-  const selectDrawing = async (uid: string, options?: { silent?: boolean; isStale?: () => boolean }) => {
+  /**
+   * Opens a file, or with `silent` reloads the open one. A reload keeps strokes that are newer than what it brings;
+   * `keepUnsaved` keeps them even when the file was replaced, because another tab only saved it earlier than this one will.
+   */
+  const selectDrawing = async (uid: string, options?: { silent?: boolean; keepUnsaved?: boolean; isStale?: () => boolean }) => {
+    const storedAtStart = storedDataOf(uid);
+    /** The content to show for what was loaded; null when loading failed. */
+    const receiveData = (key: string, loaded: string | null): string => {
+      if (!options?.silent) {
+        storedDataRef.current.set(key, loaded ?? '');
+        return loaded ?? '';
+      }
+      const current = findDrawing(uid)?.data;
+      if (current !== undefined && options.keepUnsaved && !isDrawingSaved(uid)) return current;
+      const stored = storedDataOf(uid);
+      const data = reloadedDrawingData(current, loaded, [storedAtStart, stored]);
+      // A save that ended during the reload left older content in storage, so what replaced it still has to be written.
+      if (data === loaded && stored === storedAtStart) storedDataRef.current.set(key, data);
+      return data;
+    };
     if (!options?.silent) setIsItemLoading(true);
     try {
       if (isGuestCheck()) {
         const localData = await localPersistence.getResource(uid);
         if (!localData || localData.is_deleted) return;
+        const data = receiveData(drawingKey(localData), normalizeDrawingData(localData.data));
         setDrawings(prev => {
           const exists = prev.some(existing => matchesDrawingId(existing, uid));
-          const merged = {
-            ...localData,
-            data: normalizeDrawingData(localData.data),
-          };
+          const merged = { ...localData, data };
           return exists
             ? prev.map(existing => matchesDrawingId(existing, uid) ? { ...existing, ...merged } : existing)
             : [...prev, merged];
@@ -408,23 +451,25 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
             }
           }
         } catch (err) {
-          // Network/server failure — fall back to local draft entirely
-          effectiveData = draftData;
+          // Network/server failure — fall back to local draft entirely; a reload keeps what is on the canvas
+          effectiveData = options?.silent ? null : draftData;
         }
 
         if (options?.isStale?.()) return;
         if (draftShouldWin && !effectiveData) {
           effectiveData = draftData;
         }
-        if (effectiveData === null) {
-          effectiveData = '';
-        }
+        const loadedData = effectiveData;
+        effectiveData = receiveData(String(serverDrawing?.uid ?? uid), loadedData);
 
         // Only proceed if we have a valid drawing (even with empty data)
         if (effectiveData !== null) {
           const shownId = String(serverDrawing?.uid ?? uid);
-          if (localDraft && draftShouldWin) shown.showDraft(DraftType.DRAWINGS, shownId, localDraft);
-          else if (serverDrawing) shown.showServer(DraftType.DRAWINGS, shownId, serverDrawing);
+          // Strokes that stay on the canvas were drawn on the version it showed before, not on this one.
+          if (effectiveData === loadedData) {
+            if (localDraft && draftShouldWin) shown.showDraft(DraftType.DRAWINGS, shownId, localDraft);
+            else if (serverDrawing) shown.showServer(DraftType.DRAWINGS, shownId, serverDrawing);
+          }
           setDrawings(prev => {
             const exists = prev.some(existing => matchesDrawingId(existing, uid));
             const mergedDrawing = draftShouldWin && draftPayload
@@ -458,7 +503,9 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
 
   return {
     drawings,
+    drawingsRef,
     setDrawings,
+    isDrawingSaved,
     activeDrawingUid,
     setActiveDrawingUid,
     fetchDrawings,

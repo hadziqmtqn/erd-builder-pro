@@ -73,7 +73,7 @@ function openErd() {
     const files = useDiagrams(true, 'erd', true);
     return { ...files, ...useAutoSave({
       ...files, ...page, setIsLocalSaving, viewportRef, view: 'erd', isAuthenticated: true, isGuest: true, isPublicView: false, isRefreshing: false,
-      notesSaveTimeoutRef: noTimeout, drawingsSaveTimeoutRef: noTimeout, flowchartsSaveTimeoutRef: noTimeout,
+      notesSaveTimeoutRef: noTimeout, flowchartsSaveTimeoutRef: noTimeout,
     } as unknown as UseAutoSaveParams) };
   };
   render().setActiveDiagramId('shop');

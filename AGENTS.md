@@ -58,6 +58,16 @@ Editor onUpdate → handleNoteChange (debounced 800ms)
 
 `saveNote` calls `setNotes` directly — redundant with debounced handler but harmless.
 
+### Save Chain (Drawings, BUG-184)
+```
+Excalidraw onChange → useDrawingReports (at the end of a stroke, every 500 ms during one, on close)
+  → handleDrawingChange → drawingsRef (the newest content, synchronous) → one timer, one running save (at least every 3s)
+```
+
+- Never save content captured earlier: `useDrawingChangeHandler` reads the newest file from `drawingsRef` when a save starts, and what is drawn during a save waits for the next one. The workspace counts as saving until nothing waits.
+- Never push the canvas's own content back with `updateScene`: it replaces everything on the canvas, a stroke in progress included. `useDrawingReports` pushes only content that came from elsewhere, compared with `drawingContentKey`, because the server signs image URLs again on every load.
+- A silent `selectDrawing` keeps newer strokes unless the file was really replaced (`reloadedDrawingData`), such as by Restore version. Kept strokes stay based on the version they were drawn on: then `selectDrawing` calls neither `showServer` nor `showDraft`, or the save would overwrite a teammate's newer version (BUG-185).
+
 ### Which version a save is based on (BUG-185)
 A save must send the version of the content its own editor shows, or the server cannot refuse an edit that would overwrite someone else's. Each `WorkspaceProvider` (the page, every split-view pane, every tab) has its own `ShownDocuments` (`src/lib/shown-documents.ts`).
 - A loader calls `showServer` or `showDraft` only for content it really puts on screen. Reading a file for anything else, or dropping a late answer, must not call them.
