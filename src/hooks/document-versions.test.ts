@@ -23,15 +23,19 @@ vi.mock('sonner', () => ({ toast: {
 
 import { apiFetch } from '../lib/api';
 import { fakeIndexedDB } from '../lib/__tests__/fake-indexed-db';
+import { localPersistence } from '../lib/localPersistence';
+import { ShownDocuments } from '../lib/shown-documents';
+import { DraftType } from '../types';
 import { useDrawings } from './useDrawings';
 import { useFlowcharts } from './useFlowcharts';
 import { useNotes } from './useNotes';
+import { useReplaceActiveDocument, type ReplaceableDocument } from './useReplaceActiveDocument';
 import { useSyncService } from './useSyncService';
 
 const kinds = {
-  notes: { field: 'content', use: () => { const all = useNotes(false); return { files: all.notes, select: all.selectNote, save: all.saveNote, rename: all.updateNote, create: all.createNote }; } },
-  drawings: { field: 'data', use: () => { const all = useDrawings(false); return { files: all.drawings, select: all.selectDrawing, save: all.saveDrawing, rename: all.updateDrawing, create: all.createDrawing, setFiles: all.setDrawings, isSaved: all.isDrawingSaved }; } },
-  flowcharts: { field: 'data', use: () => { const all = useFlowcharts(false); return { files: all.flowcharts, select: all.selectFlowchart, save: all.saveFlowchart, rename: all.updateFlowchart, create: all.createFlowchart }; } },
+  notes: { field: 'content', use: (shown: ShownDocuments) => { const all = useNotes(false, shown); return { files: all.notes, select: all.selectNote, save: all.saveNote, rename: all.updateNote, create: all.createNote }; } },
+  drawings: { field: 'data', use: (shown: ShownDocuments) => { const all = useDrawings(false, shown); return { files: all.drawings, select: all.selectDrawing, save: all.saveDrawing, rename: all.updateDrawing, create: all.createDrawing, setFiles: all.setDrawings, isSaved: all.isDrawingSaved }; } },
+  flowcharts: { field: 'data', use: (shown: ShownDocuments) => { const all = useFlowcharts(false, shown); return { files: all.flowcharts, select: all.selectFlowchart, save: all.saveFlowchart, rename: all.updateFlowchart, create: all.createFlowchart }; } },
 };
 type Kind = keyof typeof kinds;
 
@@ -70,9 +74,10 @@ const settle = async () => { for (let turn = 0; turn < 30; turn++) await new Pro
 /** One tab or pane with the file's own hooks and draft queue. */
 function editor(kind: Kind) {
   const slots: any[] = [];
+  const shown = new ShownDocuments();
   const render = () => {
     Object.assign(hooks, { slots, cursor: 0 });
-    return { ...kinds[kind].use(), sync: useSyncService(true).syncDrafts };
+    return { ...kinds[kind].use(shown), sync: useSyncService(true).syncDrafts };
   };
   const file = () => render().files.find((item: any) => item.uid === 'f1') as any;
   return {
@@ -82,6 +87,9 @@ function editor(kind: Kind) {
     sync: async () => { await render().sync(); await settle(); },
     rename: async (title: string) => { await render().rename('f1', title); await settle(); },
     render,
+    shown,
+    /** The feature's whole hook, with this editor's state. */
+    as: <T,>(use: (shown: ShownDocuments) => T): T => { Object.assign(hooks, { slots, cursor: 0 }); return use(shown); },
   };
 }
 
@@ -251,6 +259,93 @@ describe.each(Object.keys(kinds) as Kind[])('saves of %s say which version they 
     await tab.render().save({ ...created, [kinds[kind].field]: 'imported' });
     await tab.sync();
     expect(server.saves).toEqual([200]);
+  });
+});
+
+// BUG-191: Load latest and Restore version replace the content, a refresh keeps an edit. Both decide what the next save is based on.
+type Reloaded = { type: ReplaceableDocument['type']; use: (shown: ShownDocuments) => Pick<ReplaceableDocument, 'edits' | 'show'> };
+const reloaded: Record<'notes' | 'flowcharts', Reloaded> = {
+  notes: { type: DraftType.NOTES, use: shown => { const all = useNotes(false, shown); return { edits: all.noteEdits, show: all.showLatestNote }; } },
+  flowcharts: { type: DraftType.FLOWCHART, use: shown => { const all = useFlowcharts(false, shown); return { edits: all.flowchartEdits, show: all.showLatestFlowchart }; } },
+};
+
+describe.each(['notes', 'flowcharts'] as const)('loading an open file of %s again (BUG-191)', kind => {
+  const saved = () => server.files.get('f1')[kinds[kind].field];
+  /** Load latest or Restore version in that tab. */
+  const replace = async (tab: ReturnType<typeof editor>) => {
+    const { type, use } = reloaded[kind];
+    const file = { type, route: kind, uid: 'f1', cancelEdit: () => {}, ...tab.as(use) };
+    hooks.slots = [];
+    await useReplaceActiveDocument(file, async () => {}, () => {})();
+    await settle();
+  };
+
+  beforeEach(() => setUp(kind));
+  afterEach(cleanUp);
+
+  it('accepts the next edit after Load latest, and refuses it again when someone else saves after that', async () => {
+    const tab = editor(kind);
+    await tab.open();
+    teammateSaves(kind, 'teammate');
+    await tab.type('mine');
+    await tab.sync();
+    await replace(tab);
+    expect(tab.shows()).toBe('teammate');
+    await tab.type('teammate and mine');
+    await tab.sync();
+    expect(server.saves).toEqual([409, 200]);
+    teammateSaves(kind, 'teammate again');
+    await tab.type('old');
+    await tab.sync();
+    expect(server.saves).toEqual([409, 200, 409]);
+    expect(saved()).toBe('teammate again');
+  });
+
+  it('still refuses the edit when the latest version could not be loaded', async () => {
+    const tab = editor(kind);
+    await tab.open();
+    teammateSaves(kind, 'teammate');
+    await tab.type('mine');
+    await tab.sync();
+    vi.stubGlobal('fetch', async () => { throw new TypeError('offline'); });
+    await replace(tab);
+    vi.stubGlobal('fetch', serve);
+    expect(tab.shows()).not.toBe('teammate');
+    await tab.type('mine, continued');
+    await tab.sync();
+    expect(server.saves).toEqual([409]);
+    expect(saved()).toBe('teammate');
+  });
+
+  it('accepts an edit made while the tab loads its own saved file again on return', async () => {
+    const tab = editor(kind);
+    await tab.open();
+    await tab.type('one');
+    await tab.sync();
+    // As `useFocusSync` does before it loads the file.
+    const { type, use } = reloaded[kind];
+    await tab.shown.dropUploaded(type, 'f1', (await localPersistence.getDraft(type, 'f1'))!);
+    const returning = tab.open();
+    tab.as(use).edits.revision += 1;
+    await tab.type('one, two');
+    await returning;
+    await tab.sync();
+    expect(server.saves).toEqual([200, 200]);
+    expect(saved()).toBe('one, two');
+  });
+
+  it('keeps a newer draft of this tab when the uploaded one is dropped', async () => {
+    const tab = editor(kind);
+    const { type } = reloaded[kind];
+    await tab.open();
+    await tab.type('one');
+    await tab.sync();
+    const uploaded = (await localPersistence.getDraft(type, 'f1'))!;
+    await tab.type('one, two');
+    await tab.shown.dropUploaded(type, 'f1', uploaded);
+    await tab.sync();
+    expect(server.saves).toEqual([200, 200]);
+    expect(saved()).toBe('one, two');
   });
 });
 

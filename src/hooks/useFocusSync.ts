@@ -131,7 +131,7 @@ export function useFocusSync(params: UseFocusSyncParams) {
           const isStale = cloudItem && draft && !draft.sync_pending && readUpdatedAt(cloudItem) > draft.updated_at;
           if (isStale) {
             beginRefresh();
-            await localPersistence.deleteDraft(DraftType.NOTES, activeNoteUid);
+            await shownDocuments.dropUploaded(DraftType.NOTES, activeNoteUid, draft);
             await selectNote(activeNoteUid, { silent: true, contentVersionAtStart: getContentVersion() });
           }
         } else if (view === 'drawings' && activeDrawingId) {
@@ -149,7 +149,7 @@ export function useFocusSync(params: UseFocusSyncParams) {
           const isStale = cloudItem && draft && !draft.sync_pending && readUpdatedAt(cloudItem) > draft.updated_at;
           if (isStale) {
             beginRefresh();
-            await localPersistence.deleteDraft(DraftType.FLOWCHART, activeFlowchartId);
+            await shownDocuments.dropUploaded(DraftType.FLOWCHART, activeFlowchartId, draft);
             await selectFlowchart(String(activeFlowchartId), { silent: true });
           }
         }

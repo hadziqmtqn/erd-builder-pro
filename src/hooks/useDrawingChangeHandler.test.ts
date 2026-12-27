@@ -41,6 +41,7 @@ vi.mock('../lib/api', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
+import { createOpenFileEdits } from '../lib/open-file-edits';
 import { useAutoSave } from './useAutoSave';
 import { useDrawingChangeHandler } from './useDrawingChangeHandler';
 import { useDrawings } from './useDrawings';
@@ -71,7 +72,7 @@ async function openWorkspace() {
     const { flushPendingSaves } = useAutoSave({
       view: 'drawings', activeDrawingId: files.activeDrawingUid, drawings: files.drawings, saveDrawing: saveDrawingNow,
       isLocalSavingRef, lastSaveCallRef, setIsLocalSaving, triggerDebouncedSync, broadcastMessage, syncDrafts: async () => {},
-      notesSaveTimeoutRef: { current: null }, flowchartsSaveTimeoutRef: { current: null }, notes: [], flowcharts: [], nodes: [], edges: [],
+      flowchartsSaveTimeoutRef: { current: null }, flowchartEdits: createOpenFileEdits(), notes: [], flowcharts: [], nodes: [], edges: [],
     } as any);
     return { files, handleDrawingChange, flushPendingSaves };
   };

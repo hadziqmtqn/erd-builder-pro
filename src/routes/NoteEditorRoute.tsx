@@ -5,6 +5,8 @@ import type { TeamsState } from '@/hooks/useTeams';
 import type { CommentFileRef } from '@/lib/fileComments';
 import { FileQuestion } from 'lucide-react';
 import { ProjectFileTabs } from '@/components/ProjectFileTabs';
+import { useLoadLatestRequests } from '@/hooks/useReplaceActiveDocument';
+import { DraftType } from '@/types';
 
 const NotesView = React.lazy(() => import('@/components/views/NotesView').then(m => ({ default: m.NotesView })));
 
@@ -17,6 +19,8 @@ export function NoteEditorRoute() {
     activeNote, activeNoteUid, saveNote, handleNoteChange, deleteNote,
     isPublicView, isLoading, isNoteItemLoading, handleNoteSelect,
   } = ctx;
+
+  useLoadLatestRequests(DraftType.NOTES, activeNote, ctx.replaceActiveDocument);
 
   // Safety net: URL has id but context hasn't synced yet
   const processedUrlRef = useRef(false);

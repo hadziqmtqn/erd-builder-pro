@@ -74,6 +74,14 @@ A save must send the version of the content its own editor shows, or the server 
 - Save drafts of an open file with `shown.save(...)`, not `localPersistence.saveDraft(...)`: the draft then keeps its `base_version`, and an edit made during an upload continues from the uploaded version (`src/lib/draft-lineage.ts`).
 - The version cache in localStorage (`diagram_versions`) is shared by all tabs and moves on every read. It only stands in for drafts without a base, and records this browser's own renames.
 
+### Loading an open Note or Flowchart again (BUG-191)
+- **Refresh, role change, focus sync** (`refreshActiveDocument`, `silent`): an edit made before or during the load stays on screen and is saved. **Load latest and Restore version** (`replaceActiveDocument`) show the server's version and drop the edit; when that version cannot be loaded, nothing changes and the user can try again.
+- When an edit stays on screen, the loader calls neither `showServer` nor `showDraft`, so the server still refuses the edit when someone else saved (BUG-185, above). `shown.versionsAhead()` tells a newer answer from one that is older than this editor's own last save.
+- `OpenFileEdits` (`src/lib/open-file-edits.ts`) is the state the autosave, the loader and Load latest share. Do not put `isRefreshing` back in the save timers: it is the value from the render that made the edit.
+- While `waiting` names a file, a refresh keeps its content. Whatever stops the timer of an edit has to save that edit first and then clear `waiting`, unless a newer edit took its place. `flushPendingSaves` does so for the waiting Flowchart on every page, because the route can change before the file is left. It leaves the timer of a Note alone: until it fires, only the timer has the new text.
+- Drop an uploaded draft of an open file with `shown.dropUploaded(...)`, not `localPersistence.deleteDraft(...)`: the next edit is then based on the uploaded version, not on the one before it, and the server does not refuse it.
+- Load latest is answered by the mounted editor route (`useLoadLatestRequests`), because in split view the workspace behind the panes has the same file open.
+
 ### Cross-Feature Session Scoping
 **Architecture decision**: Use `project_id` on `ai_chat_sessions` as truth source, **not** `referenced_file_info` (JSONB). `referenced_file_info` is a cache that goes stale — files deleted/moved invalidate references. With `project_id`, dynamic queries of all files per project run on every `sendMessage()` — always fresh, zero maintenance.
 

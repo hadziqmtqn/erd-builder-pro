@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Node, Edge } from '@xyflow/react';
 import { Entity, DraftType } from '@/types';
+import type { OpenFileEdits } from '@/lib/open-file-edits';
 import { BroadcastMessageType } from './useBroadcastChannel';
 
 export interface UseAutoSaveParams {
@@ -34,9 +35,8 @@ export interface UseAutoSaveParams {
   flowcharts: any[];
   saveFlowchart: (flowchart: any) => Promise<any>;
   // For flushPendingSaves
-  // For flushPendingSaves
-  notesSaveTimeoutRef: { current: NodeJS.Timeout | null };
   flowchartsSaveTimeoutRef: { current: NodeJS.Timeout | null };
+  flowchartEdits: OpenFileEdits;
   syncDrafts: () => Promise<void>;
   nodes: Node<Entity>[];
   edges: Edge[];
@@ -55,7 +55,7 @@ export function useAutoSave(params: UseAutoSaveParams) {
     activeNoteUid, notes, saveNote,
     activeDrawingId, drawings, saveDrawing,
     activeFlowchartId, flowcharts, saveFlowchart,
-    notesSaveTimeoutRef, flowchartsSaveTimeoutRef,
+    flowchartsSaveTimeoutRef, flowchartEdits,
     syncDrafts,
   } = params;
 
@@ -177,13 +177,21 @@ export function useAutoSave(params: UseAutoSaveParams) {
     isRefreshing, isERDItemLoading,
   ]);
 
+  /** Saves a flowchart in place of its timer. Its edit waits until it is saved, or a newer one took its place (BUG-191). */
+  async function flushFlowchart(id: string | number) {
+    const timer = flowchartsSaveTimeoutRef.current;
+    if (timer) clearTimeout(timer);
+    const f = flowcharts.find(f => String(f.id) === String(id) || (f.uid && String(f.uid) === String(id)));
+    if (f ? !await saveFlowchart(f) : view === 'flowchart') throw new Error('Could not save the flowchart.');
+    if (flowchartsSaveTimeoutRef.current === timer) flowchartEdits.waiting = null;
+  }
+
   async function flushPendingSaves() {
     if (!isLocalSavingRef.current) return;
 
     const timer = saveTimeoutRef.current;
     if (timer) clearTimeout(timer);
-    if (notesSaveTimeoutRef.current) clearTimeout(notesSaveTimeoutRef.current);
-    if (flowchartsSaveTimeoutRef.current) clearTimeout(flowchartsSaveTimeoutRef.current);
+    // The timer of a Note goes on: until it fires, only the timer has the new text.
 
     try {
       if (view === 'erd' && activeDiagramId) {
@@ -199,10 +207,10 @@ export function useAutoSave(params: UseAutoSaveParams) {
       } else if (view === 'drawings' && activeDrawingId) {
         const d = drawings.find(d => String(d.id) === String(activeDrawingId) || String(d.uid) === String(activeDrawingId));
         if (!d || !await saveDrawing(d)) throw new Error('Could not save the drawing.');
-      } else if (view === 'flowchart' && activeFlowchartId) {
-        const f = flowcharts.find(f => String(f.id) === String(activeFlowchartId) || (f.uid && String(f.uid) === String(activeFlowchartId)));
-        if (!f || !await saveFlowchart(f)) throw new Error('Could not save the flowchart.');
       }
+      // After Back, the route already shows another page while the edit of the flowchart still waits.
+      const flowchartId = view === 'flowchart' ? activeFlowchartId : flowchartEdits.waiting;
+      if (flowchartId) await flushFlowchart(flowchartId);
     } catch (err) {
       console.warn('[AutoSave] Flush save failed:', err);
       throw err;
