@@ -21,16 +21,14 @@ import '@xyflow/react/dist/style.css';
 import { LayoutGrid, Loader2, Plus, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/providers/WorkspaceContext';
+import { useCompanionERDSave } from '@/hooks/useCompanionERDSave';
 import { apiFetch } from '@/lib/api';
-import { localPersistence } from '@/lib/localPersistence';
 import { findGuestFile } from '@/lib/guest-files';
 import { type Entity } from '@/types';
 import EntityNode, { NOTES_COMPANION_ENTITY_EDIT_EVENT } from '@/components/diagram/EntityNode';
-import { edgeToRelationship } from '@/lib/diagram-payload';
 import { constrainTableChanges, separateTables, alignErdHandles } from '@/lib/erd-geometry';
 import { autoLayoutERD } from '@/lib/autoLayoutERD';
 import { readRememberedViewport, readSavedViewport, rememberViewport } from '@/lib/erd-viewport';
-import { erdToDBML } from '@/lib/dbml-converter';
 import { applyToErdContent } from '@/components/ai/actions/erdActions';
 import { loadDbmlCore } from '@/lib/dbml-core';
 import { computeSchemaDiff, type DiffResult } from '@/lib/schema-diff';
@@ -76,45 +74,12 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
   const [showChecklist, setShowChecklist] = useState(false);
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const persistedViewport = useMemo(() => readRememberedViewport(document.uid ?? document.id) ?? readSavedViewport(document), [document]);
   const savedViewport = persistedViewport ?? { x: 0, y: 0, zoom: 1 };
   const viewportRef = useRef(savedViewport);
   nodesRef.current = nodes;
   edgesRef.current = edges;
-  const persist = useCallback((nextNodes: Node<Entity>[], nextEdges: Edge[]) => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      const entities = nextNodes.map(node => ({ ...node.data, x: node.position.x, y: node.position.y }));
-      const relationships = nextEdges.map(edgeToRelationship);
-      const dbmlSource = erdToDBML(nextNodes, nextEdges);
-      try {
-        if (isGuest) {
-          const item = await findGuestFile('erd', document.uid ?? document.id);
-          if (item) await localPersistence.saveResource({
-            ...item,
-            entities,
-            relationships,
-            data: null,
-            dbml_source: dbmlSource,
-            viewport_x: viewportRef.current.x,
-            viewport_y: viewportRef.current.y,
-            viewport_zoom: viewportRef.current.zoom,
-            updated_at: new Date().toISOString(),
-          });
-        } else {
-          const response = await apiFetch(`/api/diagrams/save/${document.uid ?? document.id}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ entities, relationships, viewport: viewportRef.current, data: null, dbmlSource }),
-          });
-          if (!response.ok) throw new Error();
-        }
-      } catch {
-        toast.error('Could not save ERD changes');
-      }
-    }, 350);
-  }, [document.id, document.uid, isGuest]);
+  const persist = useCompanionERDSave(document, isGuest, viewportRef);
 
   useEffect(() => {
     if (!previewSchema || !previewKey) return;

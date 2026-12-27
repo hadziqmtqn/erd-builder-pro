@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { Entity } from '@/types';
+import { withoutNarrowedIndexes } from './dbml-expression-indexes';
 
 export const ERD_HISTORY_PREVIEW_EVENT = 'erd-history-preview';
 
@@ -46,5 +47,5 @@ export function diagramSnapshotToCanvas(snapshot: Record<string, any>): Pick<Erd
       constraint_name: relationship.constraint_name,
     },
   }));
-  return { nodes, edges };
+  return { nodes: withoutNarrowedIndexes(nodes, snapshot.dbml_source ?? ''), edges };
 }
