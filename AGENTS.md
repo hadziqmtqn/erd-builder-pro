@@ -267,6 +267,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - The DB Client reads rows only through `readRows` (`server/lib/db-connectors/exact-rows.ts`). It takes every value as the database writes it, before the driver makes a Date, a Buffer or a rounded number of it. A value that is more than text, a number or a boolean travels as a small object (`DbCell` in `src/lib/db-cell.ts`: `hex`, `number`, `json`, `array`).
 - Show and edit such a value with `cellText`, write it in a JSON export with `cellJson`, and write SQL and CSV only with `src/lib/db-row-export.ts`. Never use `String(value)`, `JSON.stringify(row)` or `new Date()` on a row. The server turns the objects of a key or a changed row back with `rowParameters`.
 - A MySQL `TIMESTAMP` depends on the time zone of the session: a SQL export reads it in UTC and its file sets the same time zone around the INSERT lines (`insertFrame`).
+- The MCP tool `db_query_read_only` reads through `readRows` too and writes its rows with `jsonRow` (BUG-195). `runReadOnlyQuery` returns JSON text: never parse and stringify it again, or the numbers inside a JSON column are rounded.
 - `npm run test:db-client:integration` writes every column type out and in again on MySQL and PostgreSQL.
 
 ## Account Update — Mode-Aware

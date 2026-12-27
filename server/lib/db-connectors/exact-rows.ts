@@ -34,7 +34,6 @@ const pgArrays = new Map<number, number>([
 function pgArray(array: string, itemType: number): DbCell {
   const item = (text: string | null) => {
     if (text === null) return null;
-    if (itemType === 114 || itemType === 3802) return JSON.parse(text);
     return pgScalars.get(itemType)?.(text) ?? text;
   };
   // The declared type of arrayParser is that of an older version.

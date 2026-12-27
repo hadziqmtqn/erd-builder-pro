@@ -11,7 +11,7 @@ export type DbCell =
   | { number: string }
   /** A JSON column, as the database writes it. */
   | { json: string }
-  /** A PostgreSQL array: its text, and its items for a JSON export. */
+  /** A PostgreSQL array: its text, and its items, each of them a cell or a nested array, for a JSON document. */
   | { array: string; items: unknown[] };
 
 /** The text that people see and edit. */
@@ -25,10 +25,11 @@ export function cellText(value: unknown): string {
 
 /** The value inside a JSON document. JSON columns and arrays stay nested, and a number that JSON readers would round is text. */
 export function cellJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(cellJson).join(',')}]`;
   if (value !== null && typeof value === 'object') {
     const cell = value as Record<string, any>;
     if (typeof cell.json === 'string') return cell.json;
-    if (Array.isArray(cell.items)) return JSON.stringify(cell.items);
+    if (Array.isArray(cell.items)) return cellJson(cell.items);
     if (typeof cell.number === 'string' && Number.isSafeInteger(Number(cell.number))) return String(Number(cell.number));
     return JSON.stringify(cellText(value));
   }
