@@ -35,10 +35,11 @@ const append = (erd: Canvas, answer: unknown, ...selected: string[]) => {
   const content = typeof answer === 'string' ? answer : JSON.stringify(answer);
   return applyToErdContent(erd.nodes, erd.edges, 'erd-edit-column', content, { selectedNodeId: ids[0] ?? null, selectedNodeIds: ids });
 };
-/** Review Changes and Merge Selected with every change selected. */
-const merge = (erd: Canvas, result: ErdApplyResult) => {
+/** Review Changes and Merge Selected, with every kind of change selected unless the test names some. */
+const merge = (erd: Canvas, result: ErdApplyResult, selected = ['new', 'modified', 'deleted']) => {
   const diff = computeSchemaDiff(erd.nodes, erd.edges, result.nodes, result.edges);
-  const merged = mergeSchemaChanges(erd.nodes, erd.edges, result.nodes, result.edges, diff, diff.changes.map(change => change.id));
+  const approved = diff.changes.filter(change => selected.includes(change.state)).map(change => change.id);
+  const merged = mergeSchemaChanges(erd.nodes, erd.edges, result.nodes, result.edges, diff, approved);
   return { ...merged, changes: diff.changes.map(change => `${change.state} ${change.label}`) };
 };
 
@@ -160,5 +161,21 @@ describe('BUG-179 Append applies an Edit Columns answer', () => {
 
     expect(after(drop('user_id'))).toEqual([]);
     expect(after(modify('user_id', { name: 'author_id' }))).toEqual(['posts.author_id>users.id']);
+  });
+
+  it('renames a column in place, and keeps both columns and relationships when only the new name is selected', () => {
+    const erd = canvas();
+    const result = append(erd, { posts: { mutations: [modify('user_id', { name: 'author_id' })] } }, 'posts')!;
+    const renamed = merge(erd, result);
+    const both = merge(erd, result, ['new']);
+
+    expect(columns(renamed, 'posts').author_id.id).toBe(columns(erd, 'posts').user_id.id);
+    expect(renamed.edges.map(edge => edge.id)).toEqual(erd.edges.map(edge => edge.id));
+
+    expect(Object.keys(columns(both, 'posts'))).toEqual(['id', 'user_id', 'author_id']);
+    expect(both.edges.map(edge => relationKey(edge, both.nodes))).toEqual(['posts.user_id>users.id', 'posts.author_id>users.id']);
+    // A save keeps one row per id, so a shared id would lose the new column and its relationship.
+    expect(new Set(table(both, 'posts').data.columns.map(column => column.id)).size).toBe(3);
+    expect(new Set(both.edges.map(edge => edge.id)).size).toBe(2);
   });
 });

@@ -28,6 +28,11 @@ function edgeForFinalNodes(edge: Edge, proposedNodes: Node<Entity>[], finalNodes
   };
 }
 
+/** A renamed column and its relationship keep their id. When the old one stays as well, the new one gets an id of its own, because a save keeps one row per id. */
+const withFreeId = <T extends { id: string }>(item: T, kept: { id: string }[]): T => (
+  kept.some(other => other.id === item.id) ? { ...item, id: crypto.randomUUID() } : item
+);
+
 export function mergeSchemaChanges(
   currentNodes: Node<Entity>[], currentEdges: Edge[], proposedNodes: Node<Entity>[], proposedEdges: Edge[], diff: DiffResult, approvedIds: string[],
 ) {
@@ -56,7 +61,7 @@ export function mergeSchemaChanges(
       const columnName = key(proposedColumn.name);
       if (current.data.columns.some(column => key(column.name) === columnName)) continue;
       const change = changes.get(`column:${name}.${columnName}`);
-      if (change && approved.has(change.id)) columns.push(proposedColumn);
+      if (change && approved.has(change.id)) columns.push(withFreeId(proposedColumn, columns));
     }
     const details = applyTableMetadata
       ? { comment: proposed.data.comment, constraints: proposed.data.constraints || [], indexes: proposed.data.indexes || [] }
@@ -86,7 +91,7 @@ export function mergeSchemaChanges(
     }
     if (change.state !== 'deleted' && change.proposed && 'source' in change.proposed) {
       const remapped = edgeForFinalNodes(change.proposed as Edge, proposedNodes, finalNodes);
-      if (remapped) finalEdges.push(remapped);
+      if (remapped) finalEdges.push(withFreeId(remapped, finalEdges));
     }
   }
   return { nodes: separateTables(finalNodes), edges: finalEdges };
