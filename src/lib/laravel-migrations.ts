@@ -1,28 +1,10 @@
+import { dropColumns, dropForeign, dropIndex, keyName, leaveOutUnknown, renameColumn, type Column, type Relation, type Table } from './laravel-tables.js';
+
 export interface LaravelMigrationFile {
   path: string;
   content: string;
 }
 
-type Column = {
-  name: string;
-  type: string;
-  nullable: boolean;
-  primary?: boolean;
-  unique?: boolean;
-  defaultValue?: string;
-  comment?: string;
-};
-
-type Relation = {
-  column: string;
-  targetTable: string;
-  targetColumn: string;
-  onDelete?: string;
-  onUpdate?: string;
-};
-
-type Index = { columns: string[]; unique: boolean; name?: string };
-type Table = { name: string; columns: Column[]; relations: Relation[]; indexes: Index[] };
 type Method = { name: string; args: string };
 
 const scalarTypes: Record<string, string> = {
@@ -52,6 +34,11 @@ function matchingBrace(text: string, open: number, opening = '{', closing = '}')
     else if (char === closing && --depth === 0) return index;
   }
   return -1;
+}
+
+/** PHP code without its comments: a call in a comment does nothing, and an apostrophe there does not open a string. */
+function withoutComments(code: string) {
+  return code.replace(/'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|\/\/[^\n]*|#(?!\[)[^\n]*|\/\*[\s\S]*?\*\//g, match => (/^['"]/.test(match) ? match : ' '));
 }
 
 function upBody(content: string) {
@@ -90,11 +77,18 @@ function stringValue(value = '') {
   return '';
 }
 
-function stringList(value = '') {
+function isList(value = '') {
+  return value.startsWith('[') && value.endsWith(']');
+}
+
+/** Each string of an argument that is one string or a list, with '' for what is not plain text, such as a variable. */
+function strings(value = '') {
   const trimmed = value.trim();
-  if (trimmed.startsWith('[') && trimmed.endsWith(']')) return splitTopLevel(trimmed.slice(1, -1)).map(stringValue).filter(Boolean);
-  const single = stringValue(trimmed);
-  return single ? [single] : [];
+  return (isList(trimmed) ? splitTopLevel(trimmed.slice(1, -1)) : [trimmed]).map(stringValue);
+}
+
+function stringList(value = '') {
+  return strings(value).filter(Boolean);
 }
 
 function methods(statement: string): Method[] {
@@ -141,7 +135,7 @@ function pluralizeForeignKey(column: string) {
   return base.endsWith('s') ? `${base}es` : base.endsWith('y') ? `${base.slice(0, -1)}ies` : `${base}s`;
 }
 
-function columnFromMethods(chain: Method[]): Column | null {
+function columnFromMethods(tableName: string, chain: Method[]): Column | null {
   const first = chain[0];
   if (!first) return null;
   const args = splitTopLevel(first.args);
@@ -176,7 +170,7 @@ function columnFromMethods(chain: Method[]): Column | null {
   for (const method of chain.slice(1)) {
     if (method.name === 'nullable') column.nullable = true;
     else if (method.name === 'primary') column.primary = true;
-    else if (method.name === 'unique') column.unique = true;
+    else if (method.name === 'unique') column.unique = keyName(tableName, [column.name], 'unique', stringValue(method.args));
     else if (method.name === 'default') column.defaultValue = literal(method.args);
     else if (method.name === 'usecurrent') column.defaultValue = '`CURRENT_TIMESTAMP`';
     else if (method.name === 'comment') column.comment = stringValue(method.args);
@@ -190,16 +184,23 @@ function addColumn(table: Table, column: Column) {
   else table.columns.push(column);
 }
 
+function addIndex(table: Table, columns: string[], type: 'index' | 'unique', name: string) {
+  table.indexes.push({ key: keyName(table.name, columns, type, name), columns, unique: type === 'unique', name: name || undefined });
+}
+
 function addRelation(table: Table, chain: Method[], column: string) {
   const constrained = chain.find(method => method.name === 'constrained');
   const references = chain.find(method => method.name === 'references');
   const on = chain.find(method => method.name === 'on');
   if (!constrained && !(references && on)) return;
   const constrainedArgs = splitTopLevel(constrained?.args || '');
+  const referencesArgs = splitTopLevel(references?.args || '');
+  const name = stringValue(constrainedArgs[2]) || stringValue(referencesArgs[1]) || stringValue(splitTopLevel(chain[0].args)[1]);
   const relation: Relation = {
+    key: keyName(table.name, [column], 'foreign', name),
     column,
     targetTable: stringValue(constrainedArgs[0]) || stringValue(on?.args) || pluralizeForeignKey(column),
-    targetColumn: stringValue(constrainedArgs[1]) || stringValue(references?.args) || 'id',
+    targetColumn: stringValue(constrainedArgs[1]) || stringValue(referencesArgs[0]) || 'id',
   };
   const deleteMethod = chain.find(method => ['cascadeondelete', 'restrictondelete', 'nullondelete'].includes(method.name));
   const updateMethod = chain.find(method => ['cascadeonupdate', 'restrictonupdate'].includes(method.name));
@@ -209,12 +210,17 @@ function addRelation(table: Table, chain: Method[], column: string) {
   table.relations.push(relation);
 }
 
-function applyBlock(table: Table, block: string, warnings: string[], filePath: string) {
+function applyBlock(tables: Map<string, Table>, table: Table, block: string, warnings: string[], filePath: string) {
   for (const statement of statements(block)) {
     const chain = methods(statement);
     const first = chain[0];
     if (!first) continue;
     const args = splitTopLevel(first.args);
+    const readNames = () => {
+      const names = args.flatMap(strings);
+      if (names.includes('')) warnings.push(`${filePath}: dynamic name in $table->${first.name}() cannot be evaluated; skipped`);
+      return names;
+    };
     if (['enum', 'set'].includes(first.name) && stringList(args[1]).length === 0) {
       warnings.push(`${filePath}: dynamic values for $table->${first.name}('${stringValue(args[0])}') cannot be evaluated; mapped to VARCHAR`);
     }
@@ -235,21 +241,28 @@ function applyBlock(table: Table, block: string, warnings: string[], filePath: s
       const idType = first.name.includes('uuid') ? 'UUID' : first.name.includes('ulid') ? 'ULID' : 'BIGINT';
       addColumn(table, { name: `${name}_type`, type: 'VARCHAR', nullable });
       addColumn(table, { name: `${name}_id`, type: idType, nullable });
-      table.indexes.push({ columns: [`${name}_type`, `${name}_id`], unique: false, name: stringValue(args[1]) || undefined });
+      addIndex(table, [`${name}_type`, `${name}_id`], 'index', stringValue(args[1]));
       continue;
     }
     if (first.name === 'dropcolumn') {
-      const removed = args.flatMap(stringList);
-      table.columns = table.columns.filter(column => !removed.includes(column.name));
-      table.relations = table.relations.filter(relation => !removed.includes(relation.column));
+      dropColumns(table, readNames());
       continue;
     }
     if (first.name === 'renamecolumn') {
-      const from = stringValue(args[0]);
-      const to = stringValue(args[1]);
-      const column = table.columns.find(item => item.name === from);
-      if (column && to) column.name = to;
-      for (const relation of table.relations) if (relation.column === from) relation.column = to;
+      const [from, to] = readNames();
+      if (from && to) renameColumn(tables, table, from, to);
+      continue;
+    }
+    if (first.name === 'dropindex' || first.name === 'dropunique' || first.name === 'dropforeign') {
+      const names = readNames();
+      if (names.includes('')) continue;
+      const ownName = isList(args[0]) ? '' : names[0];
+      if (first.name === 'dropforeign') dropForeign(table, keyName(table.name, names, 'foreign', ownName));
+      else dropIndex(table, keyName(table.name, names, first.name === 'dropindex' ? 'index' : 'unique', ownName));
+      continue;
+    }
+    if (first.name === 'dropprimary') {
+      for (const column of table.columns) column.primary = false;
       continue;
     }
     if (first.name === 'foreign') {
@@ -264,12 +277,12 @@ function applyBlock(table: Table, block: string, warnings: string[], filePath: s
         const column = table.columns.find(item => item.name === name);
         if (column) column.primary = true;
       }
-      else if (columns.length) table.indexes.push({ columns, unique: first.name === 'unique', name: stringValue(args[1]) || undefined });
+      else if (columns.length) addIndex(table, columns, first.name, stringValue(args[1]));
       continue;
     }
-    const column = columnFromMethods(chain);
+    const column = columnFromMethods(table.name, chain);
     if (!column) {
-      if (!['dropforeign', 'dropindex', 'dropunique', 'dropprimary'].includes(first.name)) warnings.push(`${filePath}: unsupported $table->${first.name}()`);
+      warnings.push(`${filePath}: unsupported $table->${first.name}()`);
       continue;
     }
     addColumn(table, column);
@@ -305,7 +318,7 @@ export function laravelMigrationsToDBML(files: LaravelMigrationFile[]) {
   const tables = new Map<string, Table>();
   const warnings: string[] = [];
   for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
-    const body = upBody(file.content);
+    const body = upBody(withoutComments(file.content));
     if (!body) { warnings.push(`${file.path}: up() method was not found`); continue; }
     for (const operation of operations(body)) {
       if (operation.kind === 'drop') { tables.delete(operation.table.toLowerCase()); continue; }
@@ -325,9 +338,10 @@ export function laravelMigrationsToDBML(files: LaravelMigrationFile[]) {
         tables.set(operation.table.toLowerCase(), table);
       }
       if (!table) { warnings.push(`${file.path}: Schema::table('${operation.table}') has no parsed create migration`); continue; }
-      applyBlock(table, operation.block || '', warnings, file.path);
+      applyBlock(tables, table, operation.block || '', warnings, file.path);
     }
   }
+  warnings.push(...leaveOutUnknown(tables));
 
   const enumBlocks = [...tables.values()].flatMap(table => table.columns.flatMap(column => {
     if (!column.type.startsWith('ENUM(')) return [];
