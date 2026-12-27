@@ -1,3 +1,5 @@
+import { canRelateTypes } from './relation-types.js';
+
 export type Column = {
   name: string;
   /** The DBML type with its length, or ENUM for a column with `values`. */
@@ -105,13 +107,13 @@ export function renameTable(tables: Tables, table: Table, to: string) {
 
 const typeOf = (column: Column) => column.type.replace(/\(.*/, '');
 
-/** Why DBML cannot read a foreign key: it needs both columns, with the same type. */
+/** Why DBML cannot read a foreign key: it needs both columns, with types that can be linked. */
 function problemOf(byName: Map<string, Table>, table: Table, { column, targetTable, targetColumn }: Relation): string {
   const from = findColumn(table, column);
   const to = findColumn(byName.get(targetTable), targetColumn);
   if (!from) return `because of the unknown column "${column}"`;
   if (!to) return `because of the unknown ${byName.has(targetTable) ? `column "${targetTable}.${targetColumn}"` : `table "${targetTable}"`}`;
-  if (!from.values && !to.values && typeOf(from) === typeOf(to)) return '';
+  if (canRelateTypes(from.type, to.type)) return '';
   return `because its type ${typeOf(from)} differs from "${targetTable}.${targetColumn}" (${typeOf(to)})`;
 }
 
