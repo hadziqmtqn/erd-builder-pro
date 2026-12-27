@@ -259,6 +259,55 @@ function assertTableRenameAllowed(currentTable: string, nextTable: string, schem
   if (children.length > 0) throw new Error(`Table "${currentTable}" is referenced by child table "${children[0]}" and cannot be renamed`);
 }
 
+/**
+ * The statements for the foreign key of a column. The panel sends the key with every save of its column, so one that did
+ * not change is left alone: the database keeps it, also when the column or the table gets another name.
+ */
+function foreignKeyStatements(
+  type: string,
+  tableNameSql: string,
+  patch: StructureForeignKeyPatch | undefined,
+  column: { current: any; defaultName: string; columnSql: string; columnType: string; keepsType: boolean },
+  tableSchema: any,
+  schema: any[],
+): string[] {
+  const { current } = column;
+  const dropSql = current
+    ? [`ALTER TABLE ${tableNameSql} DROP ${type === "postgresql" ? "CONSTRAINT IF EXISTS" : "FOREIGN KEY"} ${quoteIdentifier(type, current.constraint_name)}`]
+    : [];
+  if (!patch?.enabled) return dropSql;
+
+  const next = {
+    constraint_name: String(patch.constraint_name || column.defaultName),
+    ref_table: String(patch.ref_table || ""),
+    ref_column: String(patch.ref_column || ""),
+    on_delete: fkAction(patch.on_delete),
+    on_update: fkAction(patch.on_update),
+  };
+  const unchanged = Boolean(current) && (Object.keys(next) as (keyof typeof next)[]).every(field => next[field] === current[field]);
+  if (unchanged && column.keepsType) return [];
+
+  const refTable = schema.find((item: any) => item.table_name === next.ref_table);
+  if (!unchanged) {
+    assertIdentifier(refTable ? baseName(refTable) : next.ref_table, "referenced table");
+    assertIdentifier(next.ref_column, "referenced column");
+    assertIdentifier(next.constraint_name, "foreign key constraint name");
+  }
+  const refColumn = refTable?.columns?.find((item: any) => item.name === next.ref_column);
+  if (schema.length > 0 && !refColumn) throw new Error("Invalid referenced column");
+  if (refColumn) assertCompatibleType(type, column.columnType, refColumn);
+  if (unchanged) return [];
+
+  // The panel shows one column. Saving that would replace a key over several columns with a weaker one.
+  if (current && tableSchema.foreign_keys.filter((fk: any) => fk.constraint_name === current.constraint_name).length > 1) {
+    throw new Error(`Foreign key "${current.constraint_name}" covers several columns and cannot be changed here`);
+  }
+  const foreignKeySql = `FOREIGN KEY (${column.columnSql}) REFERENCES ${refTable ? tableSqlFor(type, refTable) : quoteIdentifier(type, next.ref_table)} (${quoteIdentifier(type, next.ref_column)}) ON DELETE ${next.on_delete} ON UPDATE ${next.on_update}${current?.deferrable ? ` ${current.deferrable}` : ""}`;
+  if (current && type === "mysql") return replaceMysqlForeignKey(tableNameSql, current, next, foreignKeySql, schema);
+  // PostgreSQL runs both in one transaction, so the old key is back when it refuses the new one.
+  return [...dropSql, `ALTER TABLE ${tableNameSql} ADD CONSTRAINT ${quoteIdentifier(type, next.constraint_name)} ${foreignKeySql}`];
+}
+
 function addPostgresEnumValuesStatements(type: string, column: any, values: string[] | undefined) {
   if (type !== "postgresql" || !Array.isArray(values) || values.length === 0 || !Array.isArray(column?.enum_values)) return [];
   const current = new Set(parseEnumValues(column.enum_values));
@@ -418,34 +467,13 @@ export function buildStructureStatements(type: string, tableSchema: any, patch: 
     statements.push(`COMMENT ON COLUMN ${workingTableSql}.${nextColumnSql} IS ${commentValueSql(type, patch.column.comment, sqlText)}`);
   }
 
-  const oldFk = (tableSchema.foreign_keys || []).find((fk: any) => fk.column === currentColumn);
-  const replacesMysqlFk = type === "mysql" && !isNewColumn && Boolean(oldFk?.constraint_name) && Boolean(patch.foreignKey?.enabled);
-  if (!isNewColumn && oldFk?.constraint_name && !replacesMysqlFk) {
-    statements.push(type === "postgresql"
-      ? `ALTER TABLE ${workingTableSql} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(type, oldFk.constraint_name)}`
-      : `ALTER TABLE ${workingTableSql} DROP FOREIGN KEY ${quoteIdentifier(type, oldFk.constraint_name)}`);
-  }
-  if (patch.foreignKey?.enabled) {
-    const refTable = String(patch.foreignKey.ref_table || "");
-    const refColumn = String(patch.foreignKey.ref_column || "");
-    const refTableSchema = schema.find((item: any) => item.table_name === refTable);
-    assertIdentifier(refTableSchema ? baseName(refTableSchema) : refTable, "referenced table");
-    assertIdentifier(refColumn, "referenced column");
-    const refColumnSchema = refTableSchema?.columns?.find((column: any) => column.name === refColumn);
-    if (schema.length > 0 && !refColumnSchema) throw new Error("Invalid referenced column");
-    if (refColumnSchema) assertCompatibleType(type, nextType, refColumnSchema);
-    const name = String(patch.foreignKey.constraint_name || constraintName(nextTable, nextColumn));
-    assertIdentifier(name, "foreign key constraint name");
-    const onDelete = fkAction(patch.foreignKey.on_delete);
-    const onUpdate = fkAction(patch.foreignKey.on_update);
-    const foreignKeySql = `FOREIGN KEY (${nextColumnSql}) REFERENCES ${refTableSchema ? tableSqlFor(type, refTableSchema) : quoteIdentifier(type, refTable)} (${quoteIdentifier(type, refColumn)}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`;
-    if (replacesMysqlFk) {
-      const nextFk = { constraint_name: name, ref_table: refTable, ref_column: refColumn, on_delete: onDelete, on_update: onUpdate };
-      statements.push(...replaceMysqlForeignKey(workingTableSql, oldFk, nextFk, foreignKeySql, tableSchema, schema));
-    } else {
-      statements.push(`ALTER TABLE ${workingTableSql} ADD CONSTRAINT ${quoteIdentifier(type, name)} ${foreignKeySql}`);
-    }
-  }
+  statements.push(...foreignKeyStatements(type, workingTableSql, patch.foreignKey, {
+    current: isNewColumn ? undefined : (tableSchema.foreign_keys || []).find((fk: any) => fk.column === currentColumn && fk.constraint_name),
+    defaultName: constraintName(nextTable, nextColumn),
+    columnSql: nextColumnSql,
+    columnType: nextType,
+    keepsType: !isNewColumn && normalizeType(type, nextType) === normalizeType(type, columnType(existingColumn)),
+  }, tableSchema, schema));
 
   return statements;
 }
