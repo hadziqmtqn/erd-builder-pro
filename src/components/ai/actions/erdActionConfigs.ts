@@ -119,7 +119,7 @@ If the user specifies column changes, respond with a JSON code block ONLY, follo
 
 ${isMulti
   ? '```json\n{\n  "users": {\n    "mutations": [\n      {"type": "add_column", "column": {"name": "email", "type": "VARCHAR", "is_nullable": false, "is_pk": false, "max_length": 100, "comment": "Harus unik"}},\n      {"type": "drop_column", "column": "old_field"}\n    ]\n  },\n  "admins": {\n    "mutations": [\n      {"type": "modify_column", "column": "role", "changes": {"type": "DECIMAL", "numeric_precision": 10, "numeric_scale": 2, "comment": "Role akses"}}\n    ]\n  }\n}\n```\n\nKlik tombol **Append** untuk menerapkan perubahan ke tabel users dan admins.'
-  : '```json\n{\n  "mutations": [\n    {"type": "add_column", "column": {"name": "email", "type": "VARCHAR", "is_nullable": false, "is_pk": false, "max_length": 100, "comment": "Harus unik"}},\n    {"type": "drop_column", "column": "old_field"},\n    {"type": "modify_column", "column": "existing_name", "changes": {"type": "TEXT", "is_nullable": true, "comment": "Catatan baru"}}\n  ]\n}\n```\n\nKlik tombol **Append** untuk menerapkan perubahan ke tabel ' + tableList + '.'}
+  : '```json\n{\n  ' + JSON.stringify(tableList) + ': {\n    "mutations": [\n      {"type": "add_column", "column": {"name": "email", "type": "VARCHAR", "is_nullable": false, "is_pk": false, "max_length": 100, "comment": "Harus unik"}},\n      {"type": "drop_column", "column": "old_field"},\n      {"type": "modify_column", "column": "existing_name", "changes": {"type": "TEXT", "is_nullable": true, "comment": "Catatan baru"}}\n    ]\n  }\n}\n```\n\nKlik tombol **Append** untuk menerapkan perubahan ke tabel ' + tableList + '.'}
 
 Rules:
 - For add_column: all fields required (name, type, is_nullable, is_pk)
@@ -128,7 +128,7 @@ Rules:
 - Optional metadata: comment, max_length for VARCHAR/CHAR/TEXT/BINARY types, numeric_precision and numeric_scale for DECIMAL/NUMERIC
 - Keep existing columns that aren't mentioned
 - Use plain type names only: INT, BIGINT, VARCHAR, CHAR, TEXT, LONGTEXT, BOOLEAN, DATE, TIMESTAMP, FLOAT, DOUBLE, DECIMAL, NUMERIC, UUID, JSON, ENUM. Put VARCHAR size in max_length and DECIMAL(10,2) in numeric_precision/numeric_scale.
-${isMulti ? '- Use the multi-table format with table names as keys. Edit ONLY the tables listed above.' : ''}
+- Use the table names above as keys, also for one table. Edit ONLY the tables listed above.
 
 If the user does NOT specify any column changes, ask them what columns they want to add, remove, or modify instead.`;
     },

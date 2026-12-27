@@ -3,9 +3,8 @@ import { Entity, Column } from '@/types';
 import { parseSQLToERD, parseSqlDdl, toColumn } from '../../../lib/sqlParser.js';
 import { listRelations, mergeTableDetails, type ParsedRelation } from '../../../lib/sql-metadata.js';
 import { dbmlToERD } from '../../../lib/dbml-converter.js';
-import { COLUMN_TYPES } from '../../../lib/utils.js';
-import { parseTypeModifiers, supportsColumnLength, supportsNumericPrecision } from '../../../lib/column-metadata.js';
 import { extractDBML } from '../chatUtils.js';
+import { applyColumnMutations } from './erdColumnMutations.js';
 import { separateTables, tableSize } from '../../../lib/erd-geometry.js';
 import { relationKey, relationKeyFor } from '../../../lib/schema-diff.js';
 import { fitTableDetails } from '../../../lib/table-details.js';
@@ -191,234 +190,10 @@ function mergeIntoDiagram(
   return { nodes: separateTables(mergedNodes), edges: mergedEdges };
 }
 
-function extractJSONFromMarkdown(text: string): string {
-  const jsonBlockRegex = /```(?:json)?\n?([\s\S]*?)```/g;
-  const blocks: string[] = [];
-  let match;
-  while ((match = jsonBlockRegex.exec(text)) !== null) {
-    const content = match[1].trim();
-    if (content.length > 0) blocks.push(content);
-  }
-  if (blocks.length > 0) return blocks.join('\n');
-  return text.trim();
-}
-
-interface ColumnMutation {
-  type: 'add_column' | 'drop_column' | 'modify_column';
-  column?: any;
-  changes?: any;
-}
-
 export interface ErdApplyResult {
   nodes: Node<Entity>[];
   edges: Edge[];
   action: string;
-}
-
-/**
- * Attempts to parse AI response as multi-table or single-table column mutations.
- *
- * Multi-table format:
- * ```json
- * { "table_name_1": { "mutations": [...] }, "table_name_2": { "mutations": [...] } }
- * ```
- *
- * Single-table format (fallback):
- * ```json
- * { "mutations": [...] }
- * ```
- *
- * Returns null if parsing fails.
- */
-function tryParseMultiColumnChanges(
-  currentNodes: Node<Entity>[],
-  selectedNodeIds: string[],
-  primaryNodeId: string | null,
-  aiResponse: string,
-): Node<Entity>[] | null {
-  const jsonStr = extractJSONFromMarkdown(aiResponse);
-  let parsed: Record<string, any>;
-  try {
-    parsed = JSON.parse(jsonStr);
-  } catch {
-    const objMatch = jsonStr.match(/\{[\s\S]*\}/);
-    if (!objMatch) return null;
-    try { parsed = JSON.parse(objMatch[0]); } catch { return null; }
-  }
-
-  if (!parsed || typeof parsed !== 'object') return null;
-
-  // Detect format: if first key maps to an object with "mutations" array → multi-table
-  const topKeys = Object.keys(parsed);
-  const isMultiTable = topKeys.length > 0 && topKeys.some(k => {
-    const v = parsed[k];
-    return v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v.mutations);
-  });
-
-  let updatedNodes = [...currentNodes];
-
-  if (isMultiTable) {
-    // Multi-table: {"table_name": { "mutations": [...] }}
-    const nameToNode = new Map<string, { index: number; node: Node<Entity> }>();
-    updatedNodes.forEach((n, i) => nameToNode.set(n.data.name.toLowerCase(), { index: i, node: n }));
-
-    for (const [tableName, payload] of Object.entries(parsed)) {
-      if (!payload || typeof payload !== 'object' || !Array.isArray(payload.mutations)) continue;
-      const entry = nameToNode.get(tableName.toLowerCase());
-      if (!entry) continue;
-
-      const result = applySingleColumnChanges(entry.node, payload.mutations);
-      if (result) {
-        updatedNodes[entry.index] = result;
-      }
-    }
-  } else {
-    // Single-table: {"mutations": [...]}
-    // Try to infer which selected node this mutation targets.
-    // Strategy: extract referenced column names from mutations, find which selected node has those columns.
-    const mutations = (parsed.mutations || []) as ColumnMutation[];
-    if (mutations.length === 0) return null;
-
-    // Collect column names mentioned in mutations
-    const mentionedColNames = new Set<string>();
-    for (const m of mutations) {
-      if (m.type === 'drop_column') {
-        const name = typeof m.column === 'string' ? m.column : m.column?.name;
-        if (name) mentionedColNames.add(name.toLowerCase());
-      } else if (m.type === 'add_column') {
-        // add_column doesn't reference existing columns; skip
-      } else if (m.type === 'modify_column') {
-        if (m.column?.name) mentionedColNames.add(m.column.name.toLowerCase());
-      }
-    }
-
-    // If we have column references, find the node among selected that has the most matches
-    let targetId = primaryNodeId || selectedNodeIds[0] || '';
-    if (mentionedColNames.size > 0 && selectedNodeIds.length > 1) {
-      let bestMatchId = targetId;
-      let bestMatchCount = -1;
-      for (const nid of selectedNodeIds) {
-        const node = updatedNodes.find(n => n.id === nid);
-        if (!node) continue;
-        const matchCount = (node.data.columns || []).filter(
-          c => mentionedColNames.has(c.name.toLowerCase())
-        ).length;
-        if (matchCount > bestMatchCount) {
-          bestMatchCount = matchCount;
-          bestMatchId = nid;
-        }
-      }
-      if (bestMatchCount >= 0) targetId = bestMatchId;
-    }
-
-    const nodeIndex = updatedNodes.findIndex(n => n.id === targetId);
-    if (nodeIndex === -1) return null;
-
-    const result = applySingleColumnChanges(updatedNodes[nodeIndex], mutations);
-    if (!result) return null;
-    updatedNodes[nodeIndex] = result;
-  }
-
-  return updatedNodes;
-}
-
-/**
- * Applies column mutations to a single entity node.
- * Returns updated node or null if no changes made.
- */
-function applySingleColumnChanges(
-  node: Node<Entity>,
-  mutations: ColumnMutation[],
-): Node<Entity> | null {
-  if (!mutations || !Array.isArray(mutations) || mutations.length === 0) return null;
-
-  let columns = [...(node.data.columns || [])];
-  let changed = false;
-
-  for (const mutation of mutations) {
-    switch (mutation.type) {
-      case 'add_column': {
-        if (!mutation.column || !mutation.column.name || !mutation.column.type) continue;
-        const rawType = mutation.column.type.toUpperCase().replace(/\(.*\)/, '');
-        const normalizedType = COLUMN_TYPES.includes(rawType) ? rawType : 'VARCHAR';
-        const modifiers = parseTypeModifiers(mutation.column.type);
-        const maxLength = mutation.column.max_length ?? mutation.column.maxLength ?? modifiers.max_length;
-        const numericPrecision = mutation.column.numeric_precision ?? mutation.column.numericPrecision ?? modifiers.numeric_precision;
-        const numericScale = mutation.column.numeric_scale ?? mutation.column.numericScale ?? modifiers.numeric_scale;
-        const hasLength = supportsColumnLength(normalizedType);
-        const hasPrecision = supportsNumericPrecision(normalizedType);
-        columns.push({
-          id: `col_${Date.now()}_${columns.length}`,
-          name: mutation.column.name,
-          type: normalizedType,
-          is_pk: mutation.column.is_pk || false,
-          is_nullable: mutation.column.is_nullable || false,
-          comment: mutation.column.comment || '',
-          max_length: hasLength && maxLength ? Number(maxLength) : null,
-          numeric_precision: hasPrecision && numericPrecision ? Number(numericPrecision) : null,
-          numeric_scale: hasPrecision && numericScale !== null && numericScale !== undefined ? Number(numericScale) : null,
-          sort_order: columns.length,
-        });
-        changed = true;
-        break;
-      }
-
-      case 'drop_column': {
-        const colName = typeof mutation.column === 'string' ? mutation.column : mutation.column?.name;
-        if (!colName) continue;
-        const before = columns.length;
-        columns = columns.filter(c => c.name.toLowerCase() !== colName.toLowerCase());
-        if (columns.length !== before) changed = true;
-        break;
-      }
-
-      case 'modify_column': {
-        const colName = mutation.column?.name;
-        if (!colName || !mutation.changes) continue;
-        const idx = columns.findIndex(c => c.name.toLowerCase() === colName.toLowerCase());
-        if (idx === -1) continue;
-        const typeModifiers = mutation.changes.type ? parseTypeModifiers(mutation.changes.type) : null;
-        columns[idx] = {
-          ...columns[idx],
-          ...(mutation.changes.type !== undefined && {
-            type: (() => {
-              const rt = mutation.changes.type.toUpperCase().replace(/\(.*\)/, '');
-              return COLUMN_TYPES.includes(rt) ? rt : 'VARCHAR';
-            })(),
-          }),
-          ...(mutation.changes.is_nullable !== undefined && { is_nullable: mutation.changes.is_nullable }),
-          ...(mutation.changes.is_pk !== undefined && { is_pk: mutation.changes.is_pk }),
-          ...(mutation.changes.name !== undefined && { name: mutation.changes.name }),
-          ...(mutation.changes.comment !== undefined && { comment: mutation.changes.comment }),
-        };
-        if (!supportsColumnLength(columns[idx].type)) columns[idx].max_length = null;
-        else if ((mutation.changes.max_length ?? mutation.changes.maxLength) !== undefined) columns[idx].max_length = mutation.changes.max_length ?? mutation.changes.maxLength;
-        if (!supportsNumericPrecision(columns[idx].type)) {
-          columns[idx].numeric_precision = null;
-          columns[idx].numeric_scale = null;
-        } else {
-          if (typeModifiers?.numeric_precision !== null && typeModifiers?.numeric_precision !== undefined) columns[idx].numeric_precision = typeModifiers.numeric_precision;
-          if (typeModifiers?.numeric_scale !== null && typeModifiers?.numeric_scale !== undefined) columns[idx].numeric_scale = typeModifiers.numeric_scale;
-          if ((mutation.changes.numeric_precision ?? mutation.changes.numericPrecision) !== undefined) columns[idx].numeric_precision = mutation.changes.numeric_precision ?? mutation.changes.numericPrecision;
-          if ((mutation.changes.numeric_scale ?? mutation.changes.numericScale) !== undefined) columns[idx].numeric_scale = mutation.changes.numeric_scale ?? mutation.changes.numericScale;
-        }
-        changed = true;
-        break;
-      }
-    }
-  }
-
-  if (!changed) return null;
-
-  return {
-    ...node,
-    selected: undefined,
-    data: {
-      ...node.data,
-      ...fitTableDetails(node.data, columns),
-      columns,
-    },
-  };
 }
 
 /**
@@ -583,15 +358,10 @@ export function applyToErdContent(
     }
 
     case 'erd-edit-column': {
-      const nodeIds = extra?.selectedNodeIds?.length
-        ? extra.selectedNodeIds
-        : (extra?.selectedNodeId ? [extra.selectedNodeId] : []);
-      if (nodeIds.length === 0) return null;
-
-      const updatedNodes = tryParseMultiColumnChanges(currentNodes, nodeIds, extra?.selectedNodeId ?? null, aiResponse);
-      if (!updatedNodes) return null;
-
-      return { nodes: separateTables(updatedNodes), edges: currentEdges, action: 'erd-edit-column' };
+      // The main table first: it wins when several selected tables fit an answer that names none.
+      const selectedIds = [extra?.selectedNodeId, ...(extra?.selectedNodeIds ?? [])].filter(id => id != null);
+      const nodes = applyColumnMutations(currentNodes, aiResponse, selectedIds);
+      return nodes && { nodes: separateTables(nodes), edges: currentEdges, action: 'erd-edit-column' };
     }
 
     // Read-only actions — no diagram mutations
