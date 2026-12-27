@@ -5,7 +5,8 @@ import { postgresqlConnector } from "../../lib/db-connectors/postgresql.js";
 import { buildRecordDelete, buildRecordInsert, buildRecordUpdate, buildRecordWhere, validateRecordValues } from "./catalogs.controller.js";
 import { buildRecordOrder, executeInTransaction, fetchTableInfo, tableSqlFor, validateDefaultColumns } from "./record-helpers.js";
 import { buildExplainQuery, buildLimitedSelectQuery, normalizeSelectQuery } from "./query-helpers.js";
-import { buildConstraintStatements, buildCreateTableSql, buildIndexStatements, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
+import { buildConstraintStatements, buildCreateTableSql, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
+import { buildIndexStatements } from "./structure-index.js";
 import { extractMySqlCreatedTables, MAX_SQL_IMPORT_BYTES, normalizeMySqlCreateTableDefaults, splitSqlStatements, validateImportSql } from "./structure.controller.js";
 import { assertDestructiveAllowed, assertWritable, normalizeConnectionSecurity } from "../../lib/db-connectors/security.js";
 
@@ -82,6 +83,8 @@ describe("validateImportSql", () => {
   it("accepts table import SQL and rejects obvious wrong-driver files", () => {
     expect(validateImportSql("postgresql", 'CREATE TABLE "users" ("id" integer); INSERT INTO "users" ("id") VALUES (1);')).toHaveLength(2);
     expect(validateImportSql("mysql", '-- dump\n/* table */\nCREATE TABLE `users` (`id` int);')).toEqual(['CREATE TABLE `users` (`id` int)']);
+    expect(validateImportSql("mysql", "CREATE FULLTEXT INDEX `words` ON `users` (`name`); CREATE SPATIAL INDEX `place` ON `users` (`place`); CREATE UNIQUE INDEX `name` ON `users` (`name`(10));")).toHaveLength(3);
+    expect(() => validateImportSql("mysql", "CREATE USER `words`;")).toThrow("Only table import SQL");
     expect(() => validateImportSql("postgresql", "CREATE TABLE `users` (`id` int AUTO_INCREMENT);")).toThrow("not PostgreSQL");
     expect(() => validateImportSql("mysql", 'CREATE TABLE "users" ("id" serial);')).toThrow("not MySQL");
     expect(() => validateImportSql("sqlite", "CREATE TABLE users (id int) ENGINE=InnoDB;")).toThrow("incompatible with SQLite");

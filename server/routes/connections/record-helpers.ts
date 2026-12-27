@@ -26,6 +26,12 @@ const DATE_TYPES = new Set(["date"]);
 const TIME_TYPES = new Set(["time", "time without time zone", "time with time zone"]);
 const DATETIME_TYPES = new Set(["timestamp", "timestamp without time zone", "timestamp with time zone", "datetime"]);
 
+const IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_$]*$/;
+
+export function assertIdentifier(value: string, label: string) {
+  if (!IDENTIFIER_RE.test(value || "")) throw new Error(`Invalid ${label}`);
+}
+
 export function quoteIdentifier(type: string, name: string) {
   return type === "mysql" ? `\`${name.replace(/`/g, "``")}\`` : `"${name.replace(/"/g, '""')}"`;
 }
