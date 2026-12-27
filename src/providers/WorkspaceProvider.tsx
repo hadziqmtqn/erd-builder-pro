@@ -345,7 +345,7 @@ export function WorkspaceProvider({
     fetchDrawings, createDrawing, updateDrawing, deleteDrawing, moveDrawingToProject, saveDrawing: saveDrawingRaw,
     restoreDrawing, deleteDrawingPermanent,
     drawingsTotal,
-    isLoading: isDrawingsLoading, isItemLoading: isDrawingItemLoading, selectDrawing, duplicateDrawing,
+    isLoading: isDrawingsLoading, isItemLoading: isDrawingItemLoading, drawingLoadFailure, selectDrawing, duplicateDrawing,
   } = useDrawings(isGuest, shownDocuments);
 
   const {
@@ -1158,6 +1158,7 @@ export function WorkspaceProvider({
     isFlowchartsLoading,
     isNoteItemLoading,
     isDrawingItemLoading,
+    drawingLoadFailure,
     isFlowchartItemLoading,
     isERDItemLoading,
     isLoading: isProjectsLoading,
@@ -1255,7 +1256,7 @@ export function WorkspaceProvider({
     activeDrawingId, setActiveDrawingId, activeFlowchartId, setActiveFlowchartId,
     activeProjectId, setActiveProjectId,
     isDiagramsLoading, isNotesLoading, isDrawingsLoading, isFlowchartsLoading, isProjectsLoading,
-    isNoteItemLoading, isDrawingItemLoading, isFlowchartItemLoading, isERDItemLoading,
+    isNoteItemLoading, isDrawingItemLoading, drawingLoadFailure, isFlowchartItemLoading, isERDItemLoading,
     isLocalSaving, isRefreshing, isSyncing, isOnline,
     searchQuery, setSearchQuery,
     fileSearchQuery, setFileSearchQuery, fileSearchRef,
