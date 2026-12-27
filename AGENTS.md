@@ -132,6 +132,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 - **Edge handle self-heal**: after flip (drag PK→FK), recomputes suffix matching side position. Detects impossible suffix pairs (source+target) and rewrites.
 - **4 handles per column**: `-target` (left), `-source-l` (left), `-source` (right), `-target-r` (right).
 - **Deleted columns (BUG-171)**: a constraint or index that uses a deleted column goes as a whole, never onto the columns that are left, because a narrower unique rule refuses valid rows. Code that takes a column out of a table also takes its `constraints` and `indexes` from `fitTableDetails` (`src/lib/table-details.ts`). Every export does the same for ERDs that older versions saved with the id of a deleted column. Only a primary key stays, on the columns still marked as the key.
+- **Laravel migrations (BUG-172)**: `laravelMigrationsToDBML` reads the PHP as text into its own table model (`src/lib/laravel-tables.ts`), where a call that drops or renames something must also change the indexes and foreign keys; a dropped column follows the rule above. The DBML parser refuses the whole schema for one index or foreign key on an unknown column or table, so `leaveOutUnknown` leaves those out with a warning. Any warning fails `erdbpro schema check --fail-on-warnings`, so warn only when the result may differ from what the migrations do.
 
 ### Drag Performance
 - `styledNodes`/`styledEdges` preserve references — only create new objects for nodes whose selected state changed.
