@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import initSqlJs from "sql.js";
 import type { ConnectionInfo, ConnectorClient, ForeignKeySchema, TableSchema, DbConnector } from "./types.js";
 import { readSqliteIndex } from "./index-definition.js";
+import { logger } from "../logger.js";
 
 type CachedDatabase = { db: any; signature: string; refs: number };
 // ponytail: one in-process SQLite handle per file; mtime/size changes trigger a reload.
@@ -26,6 +27,41 @@ function getSql() {
 function fileSignature(path: string) {
   const stat = fs.statSync(path);
   return `${stat.mtimeMs}:${stat.size}`;
+}
+
+/** Overwrites the file in place. It is not emptied first, so a full disk still has room to put `original` back. */
+function overwriteFile(path: string, content: Uint8Array, original: Uint8Array) {
+  const write = (bytes: Uint8Array) => {
+    fs.writeFileSync(path, bytes, { flag: "r+" });
+    fs.truncateSync(path, bytes.length);
+  };
+  try {
+    write(content);
+  } catch (err) {
+    try { write(original); } catch (restoreErr) { logger.error({ err: restoreErr }, "Could not put the SQLite file back after a failed write"); }
+    throw err;
+  }
+}
+
+/**
+ * Changes a database file completely or not at all (BUG-196). `change` works on its own copy, so when it fails, nothing
+ * of it is left in the copy that the other requests share.
+ */
+export async function changeSqliteFile(path: string, change: (db: any) => void) {
+  const SQL = await getSql();
+  // Nothing may wait from here to the write, or two changes at the same time would overwrite each other.
+  const original = fs.readFileSync(path);
+  const db = new SQL.Database(new Uint8Array(original)); // sql.js writes into the bytes it is given
+  try {
+    change(db);
+    overwriteFile(path, db.export(), original);
+  } finally {
+    db.close();
+  }
+  // The shared copy is old now, even when the size and time of the file are the same. Its last reader closes it.
+  const shared = databases.get(path);
+  databases.delete(path);
+  if (shared?.refs === 0) shared.db.close();
 }
 
 /** A table and its rows from `PRAGMA table_info`: cid, name, type, notnull, dflt_value, pk. */
