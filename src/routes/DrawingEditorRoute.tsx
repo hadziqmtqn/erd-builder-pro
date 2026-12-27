@@ -1,7 +1,7 @@
 import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useOutletContext, useParams } from 'react-router-dom';
-import { Image } from 'lucide-react';
+import { DrawingLoadFailed, DrawingNotFound } from '@/components/DrawingLoadFailed';
 import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { FileCommentMarkersProvider, type FileCommentMarkerConfig } from '@/components/diagram/FileCommentMarkers';
 import type { TeamsState } from '@/hooks/useTeams';
@@ -16,7 +16,7 @@ export function DrawingEditorRoute() {
 
   const {
     activeDrawing, activeDrawingId, handleDrawingChange, deleteDrawing,
-    isPublicView, isLoading, isDrawingItemLoading, handleDrawingSelect,
+    isPublicView, isLoading, isDrawingItemLoading, drawingLoadFailure, handleDrawingSelect,
   } = ctx;
   const drawingProjectId = activeDrawing?.project_id ?? activeDrawing?.projectId;
   const drawingFileId = activeDrawing?.uid ?? activeDrawingId;
@@ -51,13 +51,18 @@ export function DrawingEditorRoute() {
   }, [id, activeDrawingId, isPublicView, handleDrawingSelect]);
 
   if (!isPublicView && !activeDrawingId) {
-    if (id && !processedUrlRef.current) {
+    if (id && (!processedUrlRef.current || isDrawingItemLoading)) {
       return (
         <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
           <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading drawing...</p>
         </div>
       );
+    }
+    if (id && drawingLoadFailure?.uid === id) {
+      return drawingLoadFailure.reason === 'missing'
+        ? <DrawingNotFound />
+        : <DrawingLoadFailed onRetry={() => void handleDrawingSelect(id)} />;
     }
     return (
       <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
@@ -66,15 +71,7 @@ export function DrawingEditorRoute() {
     );
   }
 
-  if (!activeDrawing && !isDrawingItemLoading) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
-        <Image className="w-12 h-12 text-muted-foreground/40 mb-4" />
-        <p className="text-sm font-medium text-muted-foreground">Drawing not found</p>
-        <p className="text-xs text-muted-foreground/60 mt-1">This drawing may have been deleted or is no longer available.</p>
-      </div>
-    );
-  }
+  if (!activeDrawing && !isDrawingItemLoading) return <DrawingNotFound />;
 
   if (!activeDrawing) {
     return (
