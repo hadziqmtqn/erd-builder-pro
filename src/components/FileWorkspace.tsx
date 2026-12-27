@@ -261,17 +261,19 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', stop);
     return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); };
   }, []);
-  if (!current || (!match && !panes.length) || root.isPublicView) return <>{children}</>;
+  if ((!match && !panes.length) || root.isPublicView) return <>{children}</>;
+  // Without a loaded file only the parts around the route are left out. Another element tree here would mount the route again
+  // each time a file opens or fails to load, and a new route loads its file: a failing file would load forever (BUG-204).
   const selected = panes.find(file => paneKey(file) === focused) ?? current;
-  const selectedDocument = sessions.current.get(paneKey(selected))?.workspace.activeDocument
-    ?? (loaded && paneKey(selected) === paneKey(loaded) ? currentDocument : undefined);
+  const selectedDocument = (selected ? sessions.current.get(paneKey(selected)) : undefined)?.workspace.activeDocument
+    ?? (loaded && selected && paneKey(selected) === paneKey(loaded) ? currentDocument : undefined);
   // React 18 drops a boolean `inert`; the empty-string attribute is what blocks input while saves flush.
   // shortcut: React 18 only, switch back to `inert={busy}` when upgrading to React 19.
   const inertWhileBusy = (busy ? { inert: '' } : {}) as { inert?: boolean };
-  return <FilePanesContext.Provider value={{ files: panes, focused, desktop, canSplit: Boolean(panes[0] ?? current), open, select, close }}>
+  return <FilePanesContext.Provider value={current && { files: panes, focused, desktop, canSplit: true, open, select, close }}>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <ProjectFileTabs host currentView={selected.type} currentFile={selectedDocument} />
-      {!panes.length ? <div className="flex min-h-0 flex-1 flex-col overflow-hidden" {...inertWhileBusy}><ReadOnlyFileNotice />{children}</div> : <div ref={host} data-file-panes className="flex min-h-0 flex-1 overflow-hidden" aria-label="Open files">
+      {selected && <ProjectFileTabs host currentView={selected.type} currentFile={selectedDocument} />}
+      {!panes.length ? <div className="flex min-h-0 flex-1 flex-col overflow-hidden" {...inertWhileBusy}>{current && <ReadOnlyFileNotice />}{children}</div> : <div ref={host} data-file-panes className="flex min-h-0 flex-1 overflow-hidden" aria-label="Open files">
         {panes.map((file, index) => {
           const key = paneKey(file);
           let sessionScope = scopes.current.get(key);

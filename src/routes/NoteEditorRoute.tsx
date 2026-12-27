@@ -3,7 +3,7 @@ import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useOutletContext, useParams } from 'react-router-dom';
 import type { TeamsState } from '@/hooks/useTeams';
 import type { CommentFileRef } from '@/lib/fileComments';
-import { FileQuestion } from 'lucide-react';
+import { FileLoadFailed, FileNotFound } from '@/components/FileLoadFailed';
 import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { useLoadLatestRequests } from '@/hooks/useReplaceActiveDocument';
 import { DraftType } from '@/types';
@@ -17,7 +17,7 @@ export function NoteEditorRoute() {
 
   const {
     activeNote, activeNoteUid, saveNote, handleNoteChange, deleteNote,
-    isPublicView, isLoading, isNoteItemLoading, handleNoteSelect,
+    isPublicView, isLoading, isNoteItemLoading, noteLoadFailure, handleNoteSelect,
   } = ctx;
 
   useLoadLatestRequests(DraftType.NOTES, activeNote, ctx.replaceActiveDocument);
@@ -46,13 +46,16 @@ export function NoteEditorRoute() {
     : null;
 
   if (!isPublicView && !activeNoteUid) {
-    if (id && !processedUrlRef.current) {
+    if (id && (!processedUrlRef.current || isNoteItemLoading)) {
       return (
         <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
           <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading note...</p>
         </div>
       );
+    }
+    if (id && noteLoadFailure?.uid === id) {
+      return <FileLoadFailed kind="note" reason={noteLoadFailure.reason} onRetry={() => void handleNoteSelect(id)} />;
     }
     return (
       <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
@@ -62,13 +65,7 @@ export function NoteEditorRoute() {
   }
 
   if (!activeNote && !isNoteItemLoading) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
-        <FileQuestion className="w-12 h-12 text-muted-foreground/40 mb-4" />
-        <p className="text-sm font-medium text-muted-foreground">Note not found</p>
-        <p className="text-xs text-muted-foreground/60 mt-1">This note may have been deleted or is no longer available.</p>
-      </div>
-    );
+    return <FileNotFound kind="note" />;
   }
 
   if (!activeNote) {

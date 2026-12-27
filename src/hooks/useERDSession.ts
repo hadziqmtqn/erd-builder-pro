@@ -2,6 +2,7 @@ import { readPendingERDCanvas } from '@/lib/erd-draft-canvas';
 import { useEditorActive } from '@/contexts/FileSessionContext';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { apiFetch, isInstalledApp } from '../lib/api';
+import { loadFile, type FileLoadFailure } from '../lib/file-load';
 import { 
   useNodesState, 
   useEdgesState, 
@@ -48,6 +49,7 @@ export function useERDSession(
   const editorActive = useEditorActive();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<Entity>>([]);
   const [isItemLoading, setIsItemLoading] = useState(false);
+  const [loadFailure, setLoadFailure] = useState<FileLoadFailure | null>(null);
   const [saveCounter, setSaveCounter] = useState(0);
   
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -122,6 +124,15 @@ export function useERDSession(
     loadingRef.current = load;
     // A load that started later owns the canvas; a late answer for this one must not replace it.
     const isStale = () => loadingRef.current !== load || !!options?.isStale?.();
+    /** Ends a load that has nothing to show. An empty canvas that stays open would be saved over the file (BUG-204). */
+    const giveUp = (reason: FileLoadFailure['reason']) => {
+      if (loadingRef.current !== load) return null;
+      setIsItemLoading(false);
+      if (options?.silent || isStale()) return null;
+      setLoadFailure({ uid: String(id), reason });
+      setActiveDiagramId(null);
+      return null;
+    };
 
     if (!options?.silent) {
       setIsItemLoading(true);
@@ -146,36 +157,23 @@ export function useERDSession(
           const allDiagrams = await localPersistence.getAllResources('erd');
           localData = allDiagrams.find((d: any) => d.uid === id) || null;
         }
-        if (!localData) {
-          setIsItemLoading(false);
-          return null;
-        }
+        if (!localData) return giveUp('missing');
         data = localData;
       } else {
-        if (options?.isStale?.()) {
-          setIsItemLoading(false);
-          return null;
+        if (options?.isStale?.()) return giveUp('failed');
+        const { file, failure, isUnreachable } = await loadFile<Diagram>('diagrams', id);
+        if (!file) {
+          // The page itself says why a file did not open. A reload that failed leaves the canvas as it is.
+          if (options?.silent && !isUnreachable && !options.isStale?.()) toast.error("Failed to load diagram details");
+          return giveUp(failure);
         }
-        const res = await apiFetch(`/api/diagrams/${id}`);
-        if (!res.ok) {
-          const errText = await res.text();
-          if (!options?.isStale?.()) {
-            console.error(`Failed to fetch diagram ${id}:`, res.status, errText);
-            toast.error("Failed to load diagram details");
-          }
-          setIsItemLoading(false);
-          return null;
-        }
-        data = await res.json();
+        data = file;
         if (!draft && data.uid && String(data.uid) !== String(id)) {
           draft = await localPersistence.getDraft(DraftType.ERD, data.uid);
         }
       }
       
-      if (!data || data.is_deleted) {
-        setIsItemLoading(false);
-        return null;
-      }
+      if (!data || data.is_deleted) return giveUp('missing');
 
       // Ensure entities and relationships are at least empty arrays
       if (!data.entities) data.entities = [];
@@ -335,10 +333,12 @@ export function useERDSession(
 
       // Now hide loading — viewport is already in the correct position
       setIsItemLoading(false);
+      if (!options?.silent) setLoadFailure(null);
 
       return finalData;
     } catch (err) {
-      setIsItemLoading(false);
+      console.error('Failed to load the diagram:', err);
+      return giveUp('failed');
     } finally {
       if (loadingRef.current === load) loadingRef.current = null;
     }
@@ -873,6 +873,7 @@ export function useERDSession(
     canRedo,
     takeSnapshot,
     isItemLoading,
+    loadFailure,
     saveCounter,
     onNodeDragStop,
     onMoveEnd: handleMoveEnd,

@@ -3,7 +3,7 @@ import { Node, Edge, OnNodesChange, OnEdgesChange, OnConnect } from '@xyflow/rea
 import { BroadcastMessageType } from '../hooks/useBroadcastChannel';
 import { Entity, AppView, Project } from '../types';
 import type { FileAccessRole } from '@/lib/fileOwnership';
-import type { DrawingLoadFailure } from '@/lib/drawing-load';
+import type { FileLoadFailure } from '@/lib/file-load';
 import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
 
 export interface FlowchartExportHandler {
@@ -63,8 +63,11 @@ export interface WorkspaceContextValue {
   isFlowchartsLoading: boolean;
   isNoteItemLoading: boolean;
   isDrawingItemLoading: boolean;
-  /** Set while the Drawing that was opened last could not be loaded; no Drawing is active then. */
-  drawingLoadFailure: DrawingLoadFailure | null;
+  /** Set while the file of this kind that was opened last could not be loaded; no file of this kind is active then. */
+  noteLoadFailure: FileLoadFailure | null;
+  drawingLoadFailure: FileLoadFailure | null;
+  flowchartLoadFailure: FileLoadFailure | null;
+  diagramLoadFailure: FileLoadFailure | null;
   isFlowchartItemLoading: boolean;
   isERDItemLoading: boolean;
   isLoading: boolean;

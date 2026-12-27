@@ -131,3 +131,13 @@ it('never saves the empty canvas of a flowchart that is still opening (BUG-191)'
   expect(saveFlowchart).not.toHaveBeenCalled();
   expect(setIsLocalSaving).toHaveBeenLastCalledWith(false);
 });
+
+it('does not take the empty canvas of a flowchart that is still loading as its content (BUG-204)', async () => {
+  const flowcharts = { current: [{ id: 1, uid: 'flow', title: 'Checkout', data: undefined }] };
+  const setFlowcharts = vi.fn();
+  const { edits, saveFlowchart, setIsLocalSaving, sync, handler } = setupReload({ flowchartsRef: flowcharts, setFlowcharts, isFlowchartItemLoading: true });
+  handler.handleFlowchartChange([], []);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(edits.revision).toBe(0);
+  for (const nothing of [setFlowcharts, saveFlowchart, setIsLocalSaving, sync]) expect(nothing).not.toHaveBeenCalled();
+});

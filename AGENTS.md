@@ -74,6 +74,13 @@ A save must send the version of the content its own editor shows, or the server 
 - Save drafts of an open file with `shown.save(...)`, not `localPersistence.saveDraft(...)`: the draft then keeps its `base_version`, and an edit made during an upload continues from the uploaded version (`src/lib/draft-lineage.ts`).
 - The version cache in localStorage (`diagram_versions`) is shared by all tabs and moves on every read. It only stands in for drafts without a base, and records this browser's own renames.
 
+### A file that cannot be loaded (BUG-202, BUG-204)
+- Read a file with `loadFile` (`src/lib/file-load.ts`). A failure is never an empty file: an empty canvas that can be edited is saved over the real one. When opening fails, no file is active, `<kind>LoadFailure` in the workspace says why, and the route shows `FileLoadFailed` with "Try again", or "not found" for a 404 and a file in the Trash.
+- A draft that was not sent yet still opens, for a Drawing, a Flowchart and a listed Note. An ERD shows the message and keeps its draft: the draft has no name, Project or role, so it opens when the file loads.
+- A silent reload that fails changes nothing on screen and sets no failure. Only the load of the file opened last may end `isItemLoading` or change the active file; a late answer for a file that was left does neither.
+- `FileWorkspace` keeps the same elements around the route whether or not a file is open. Another element tree would mount the route again each time a load closes the file, and the new route would load it again without end.
+- `handleFlowchartChange` ignores the canvas while the flowchart's `data` is `undefined`: the canvas also reports itself before the file is loaded.
+
 ### Loading an open Note or Flowchart again (BUG-191)
 - **Refresh, role change, focus sync** (`refreshActiveDocument`, `silent`): an edit made before or during the load stays on screen and is saved. **Load latest and Restore version** (`replaceActiveDocument`) show the server's version and drop the edit; when that version cannot be loaded, nothing changes and the user can try again.
 - When an edit stays on screen, the loader calls neither `showServer` nor `showDraft`, so the server still refuses the edit when someone else saved (BUG-185, above). `shown.versionsAhead()` tells a newer answer from one that is older than this editor's own last save.

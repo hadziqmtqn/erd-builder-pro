@@ -1,7 +1,7 @@
 import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useOutletContext, useParams } from 'react-router-dom';
-import { DrawingLoadFailed, DrawingNotFound } from '@/components/DrawingLoadFailed';
+import { FileLoadFailed, FileNotFound } from '@/components/FileLoadFailed';
 import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { FileCommentMarkersProvider, type FileCommentMarkerConfig } from '@/components/diagram/FileCommentMarkers';
 import type { TeamsState } from '@/hooks/useTeams';
@@ -60,9 +60,7 @@ export function DrawingEditorRoute() {
       );
     }
     if (id && drawingLoadFailure?.uid === id) {
-      return drawingLoadFailure.reason === 'missing'
-        ? <DrawingNotFound />
-        : <DrawingLoadFailed onRetry={() => void handleDrawingSelect(id)} />;
+      return <FileLoadFailed kind="drawing" reason={drawingLoadFailure.reason} onRetry={() => void handleDrawingSelect(id)} />;
     }
     return (
       <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
@@ -71,7 +69,7 @@ export function DrawingEditorRoute() {
     );
   }
 
-  if (!activeDrawing && !isDrawingItemLoading) return <DrawingNotFound />;
+  if (!activeDrawing && !isDrawingItemLoading) return <FileNotFound kind="drawing" />;
 
   if (!activeDrawing) {
     return (
