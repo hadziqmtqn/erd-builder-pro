@@ -45,6 +45,13 @@ describe('DBML linter', () => {
     expect(await underlined(written)).toEqual([]);
   });
 
+  it('marks an enum without the name of its column, and accepts one with a number behind that name (BUG-177)', async () => {
+    const text = (name: string) => `Table order_item {\n  id BIGINT [pk]\n  status ${name}\n}\n\nEnum ${name} {\n  sent\n}`;
+
+    expect(await underlined(text('order_item_status_2'))).toEqual([]);
+    expect(await underlined(text('item_status_2'))).toEqual(['3:10 item_status_2']);
+  });
+
   it('marks a syntax error after a Checks block where it is', async () => {
     expect(await underlined(`${PRODUCTS}\nTable orders {\n  id BIGINT [pk,, not null]\n}`)).toEqual(['9:17 ,']);
   });

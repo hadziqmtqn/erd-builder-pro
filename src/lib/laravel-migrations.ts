@@ -130,6 +130,5 @@ export function laravelMigrationsToDBML(files: LaravelMigrationFile[]) {
     warnings.push(...readMigration(tables, writeOut(methods, 'up')).map(message => `${path}: ${message}`));
   }
   warnings.push(...leaveOutUnknown(tables));
-  const written = tablesToDBML([...tables.values()]);
-  return { dbml: written.dbml, warnings: [...new Set([...warnings, ...written.warnings])] };
+  return { dbml: tablesToDBML([...tables.values()]), warnings: [...new Set(warnings)] };
 }
