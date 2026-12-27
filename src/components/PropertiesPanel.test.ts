@@ -1,5 +1,6 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Runs the table editor and the canvas hook without a DOM runtime, each with its own working state, so that a deletion
@@ -68,14 +69,22 @@ function openEditor(table: () => Entity, onUpdateEntity: () => (entity: Entity) 
   const inRow = (id: string, matches: (props: any) => boolean) =>
     elements(rows().find(row => row.props['data-column-id'] === id)).find(element => matches(element.props))!.props;
   const name = (id: string) => inRow(id, props => props.placeholder === 'Column name');
+  const leave = (id: string) => name(id).onBlur({ target: { value: name(id).value } });
 
   return {
     render,
+    ids: () => rows().map(row => row.props['data-column-id']),
     /** Sends the edits that wait. The canvas changes, so the editor renders again. */
     settle: () => { vi.runAllTimers(); render(); },
     names: () => rows().map(row => name(row.props['data-column-id']).value),
     type: (id: string, value: string) => name(id).onChange({ target: { value } }),
-    leave: (id: string) => name(id).onBlur({ target: { value: name(id).value } }),
+    leave,
+    /** Clicks More settings while the name has the focus: the press comes first, and then the name is left. */
+    openMore: (id: string) => {
+      inRow(id, props => props.render?.props['aria-label']?.startsWith('More settings')).render.props.onMouseDown?.();
+      leave(id);
+    },
+    makeUnique: (id: string) => inRow(id, props => props.onCheckedChange).onCheckedChange(true),
     toggleKey: (id: string) => inRow(id, props => props['aria-label']?.startsWith('Primary key')).onClick(),
     addColumn: () => render().find(element => element.props.children?.type === Plus)!.props.onClick(),
     askToDelete: (id: string) => inRow(id, props => props.title === 'Delete column').onClick(),
@@ -90,15 +99,31 @@ function deleteColumn(editor: ReturnType<typeof openEditor>, id: string) {
   editor.settle();
 }
 
-/** The canvas with the table `users`. */
-function openCanvas() {
+/** The canvas with one table. */
+function openCanvas(data = users) {
   const slots: unknown[] = [];
   const canvas = () => {
     Object.assign(hooks, { slots, cursor: 0 });
     return useERDSession(false, true, true, () => {});
   };
-  canvas().setNodes([{ id: 'users', type: 'entity', position: { x: 0, y: 0 }, data: users }]);
+  canvas().setNodes([{ id: 'users', type: 'entity', position: { x: 0, y: 0 }, data }]);
   return { canvas, table: () => canvas().nodes[0].data };
+}
+
+/** The canvas and an editor on its table that stays open. */
+function setup(data = users) {
+  const { canvas, table } = openCanvas(data);
+  const editor = openEditor(table, () => canvas().updateEntity);
+  editor.render();
+  // The editor renders again after every change of the canvas.
+  const change = (step: () => void) => { step(); editor.render(); };
+  return {
+    canvas, table, editor, change,
+    undo: () => change(() => canvas().undo()),
+    redo: () => change(() => canvas().redo()),
+    names: () => table().columns.map(item => item.name),
+    keys: () => table().columns.filter(item => item.is_pk).map(item => item.name),
+  };
 }
 
 const scroll = vi.fn();
@@ -143,21 +168,6 @@ describe('BUG-171 deleting a column in the table editor', () => {
 });
 
 describe('BUG-174 a table editor that stays open while the table changes outside it', () => {
-  const setup = () => {
-    const { canvas, table } = openCanvas();
-    const editor = openEditor(table, () => canvas().updateEntity);
-    editor.render();
-    // The editor renders again after every change of the canvas.
-    const change = (step: () => void) => { step(); editor.render(); };
-    return {
-      canvas, table, editor, change,
-      undo: () => change(() => canvas().undo()),
-      redo: () => change(() => canvas().redo()),
-      names: () => table().columns.map(item => item.name),
-      keys: () => table().columns.filter(item => item.is_pk).map(item => item.name),
-    };
-  };
-
   it('shows what Undo and Redo bring back, and the next edit keeps it', () => {
     const { table, editor, undo, redo, names } = setup();
     deleteColumn(editor, 'status');
@@ -303,5 +313,86 @@ describe('BUG-174 a table editor that stays open while the table changes outside
     editor.render();
     editor.render();
     expect(scroll).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BUG-175 a new column name that another column has', () => {
+  const error = vi.spyOn(toast, 'error');
+  const refused = () => error.mock.calls.map(([message]) => message);
+  beforeEach(() => { error.mockClear(); });
+
+  it('goes back when the field is left, so that the next edit does not send it', () => {
+    const { canvas, editor, names, keys } = setup();
+    editor.type('nick', ' Status ');
+    editor.leave('nick');
+    expect(refused()).toEqual(['Column name "Status" already exists in this table']);
+    expect(editor.names()).toEqual(['email', 'status', 'nick']);
+    expect(canvas().canUndo).toBe(false);
+
+    editor.toggleKey('email');
+    editor.settle();
+    expect(names()).toEqual(['email', 'status', 'nick']);
+    expect(keys()).toEqual(['email']);
+  });
+
+  it.each([
+    ['that waits', ['toggleKey', 'type', 'leave']],
+    ['that is made before the field is left', ['type', 'toggleKey', 'leave']],
+  ] as const)('goes back alone, without the edit %s', (_, steps) => {
+    const { editor, names, keys } = setup();
+    const act = { toggleKey: () => editor.toggleKey('email'), type: () => editor.type('nick', 'status'), leave: () => editor.leave('nick') };
+    steps.forEach(step => act[step]());
+    editor.settle();
+    expect(editor.names()).toEqual(['email', 'status', 'nick']);
+    expect(names()).toEqual(['email', 'status', 'nick']);
+    expect(keys()).toEqual(['email']);
+    expect(refused()).toHaveLength(1);
+  });
+
+  it('goes back when More settings is opened, and a free name is sent then', () => {
+    const { table, editor, names } = setup();
+    editor.type('nick', 'nickname');
+    editor.openMore('nick');
+    expect(names()).toEqual(['email', 'status', 'nickname']);
+
+    editor.type('nick', 'status');
+    editor.openMore('nick');
+    editor.makeUnique('nick');
+    editor.settle();
+    expect(names()).toEqual(['email', 'status', 'nickname']);
+    expect(table().columns[2].is_unique).toBe(true);
+  });
+
+  it('is replaced by a free name in an added column', () => {
+    const { editor, names } = setup();
+    editor.addColumn();
+    editor.addColumn();
+    const added = editor.ids()[4];
+    editor.type(added, 'email');
+    editor.leave(added);
+    expect(editor.names()).toEqual(['email', 'status', 'nick', 'new_column', 'new_column_1']);
+    editor.settle();
+    expect(names()).toEqual(['email', 'status', 'nick', 'new_column', 'new_column_1']);
+  });
+
+  it('is replaced by a free name when Redo brings back a column that has it', () => {
+    const { editor, undo, redo, names } = setup();
+    editor.addColumn();
+    editor.settle();
+    undo();
+    editor.addColumn();
+    redo();
+    editor.settle();
+    expect(names()).toEqual(['email', 'status', 'nick', 'new_column', 'new_column_1']);
+  });
+
+  it('stays in a table that already has it twice', () => {
+    const { editor, names, keys } = setup({ ...users, columns: [column('email'), { ...column('copy'), name: 'email' }] });
+    editor.leave('copy');
+    editor.toggleKey('copy');
+    editor.settle();
+    expect(names()).toEqual(['email', 'email']);
+    expect(keys()).toEqual(['email']);
+    expect(refused()).toEqual([]);
   });
 });

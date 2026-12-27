@@ -1,8 +1,12 @@
 import { useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { takeBackDuplicateNames } from '@/lib/column-names';
 import { rebaseTable, same } from '@/lib/table-rebase';
 import type { Entity } from '@/types';
 
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => void;
+
+const tellDuplicateName = (name: string) => toast.error(`Column name "${name}" already exists in this table`);
 
 /**
  * The table editor's own copy of the selected table. Only this copy has a name that is still being typed, and an edit
@@ -19,18 +23,25 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
   latest.current = { selectedEntity, onUpdateEntity };
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const setEditingEntity = (entity: Entity) => setState(previous => ({ ...previous, editingEntity: entity }));
+  const setEditingEntity = (entity: Entity) =>
+    setState(previous => previous.editingEntity === entity ? previous : { ...previous, editingEntity: entity });
   const cancelPendingSync = () => {
     if (syncTimer.current) clearTimeout(syncTimer.current);
   };
 
-  /** Shows an edit and sends it. The table can change before that, so the edit goes on top of the version of that moment. */
-  const syncWithParent = (updated: Entity, immediate: boolean = false) => {
-    // Leaving an unchanged field is no edit, even where its handler fills in a default.
-    if (!immediate && same(editingEntity, base)) return;
+  /**
+   * Shows an edit and sends it. The table can change before that, so the edit goes on top of the version of that moment.
+   * A new column name that another column has never goes out (BUG-175).
+   */
+  const syncWithParent = (draft: Entity, immediate: boolean = false) => {
+    if (!editingEntity || !base) return;
+    const updated = takeBackDuplicateNames(draft, base, tellDuplicateName);
+    // Leaving a field that is unchanged, or whose name was refused, is no edit, even where its handler fills in a default.
+    if (!immediate && same(takeBackDuplicateNames(editingEntity, base), base)) return setEditingEntity(base);
     const onLatest = () => {
       const { selectedEntity: table } = latest.current;
-      return base && table?.id === updated.id ? rebaseTable(updated, base, table) : updated;
+      if (table?.id !== updated.id) return updated;
+      return takeBackDuplicateNames(rebaseTable(updated, base, table), table, tellDuplicateName);
     };
 
     setEditingEntity(onLatest());

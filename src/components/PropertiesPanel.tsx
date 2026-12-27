@@ -14,6 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ColumnTypeSelect } from './ColumnTypeSelect';
 import TableCodePanel from './diagram/TableCodePanel';
+import { newColumnName } from '@/lib/column-names';
 import { normalizeColumnDefault, supportsColumnLength, supportsNumericPrecision } from '@/lib/column-metadata';
 import { reorderColumns } from '@/lib/reorder-columns';
 import { fitTableDetails } from '@/lib/table-details';
@@ -65,7 +66,6 @@ export default function PropertiesPanel({
   const [dropTarget, setDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(null);
   const draggedColumnIdRef = useRef<string | null>(null);
   const dropTargetRef = useRef<typeof dropTarget>(null);
-  const suppressColumnBlurRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollToEndRef = useRef(false);
   const lastAddedIdRef = useRef<string | null>(null);
@@ -106,7 +106,7 @@ export default function PropertiesPanel({
     const maxSortOrder = editingEntity.columns.reduce((max, col) => Math.max(max, col.sort_order || 0), -1);
     const newColumn: Column = {
       id: Math.random().toString(36).substring(2, 11),
-      name: 'new_column',
+      name: newColumnName(editingEntity.columns),
       type: 'VARCHAR',
       max_length: DEFAULT_VARCHAR_LENGTH,
       is_pk: false,
@@ -172,32 +172,6 @@ export default function PropertiesPanel({
   };
 
   const updateColumnSync = (colId: string, updates: Partial<Column>, immediate: boolean = false) => {
-    if (suppressColumnBlurRef.current) {
-      suppressColumnBlurRef.current = false;
-      return;
-    }
-
-    // Validate duplicate column name before syncing
-    if ('name' in updates && typeof updates.name === 'string') {
-      const newName = updates.name.trim();
-      const isDuplicate = editingEntity.columns.some(
-        c => c.id !== colId && c.name.toLowerCase() === newName.toLowerCase()
-      );
-      if (isDuplicate) {
-        toast.error(`Column name "${newName}" already exists in this table`);
-        // Revert local state to current value (before onChange changed it)
-        const currentCol = editingEntity.columns.find(c => c.id === colId);
-        if (currentCol) {
-          setEditingEntity({
-            ...editingEntity,
-            columns: editingEntity.columns.map(c => c.id === colId ? currentCol : c),
-          });
-        }
-        return;
-      }
-      // Use trimmed name
-      updates = { ...updates, name: newName };
-    }
     if ('type' in updates) {
       const currentCol = editingEntity.columns.find(c => c.id === colId);
       updates = {
@@ -490,7 +464,7 @@ export default function PropertiesPanel({
                   placeholder="Column name"
                   value={col.name}
                   onChange={(e) => updateColumnLocal(col.id, { name: e.target.value })}
-                  onBlur={(e) => updateColumnSync(col.id, { name: e.target.value })}
+                  onBlur={(e) => updateColumnSync(col.id, { name: e.target.value.trim() })}
                   className="h-8 min-w-0 flex-1 text-xs font-bold bg-background/50 border-border/50 focus-visible:ring-1 shadow-sm transition-all"
                 />
                 <Button
@@ -602,12 +576,6 @@ export default function PropertiesPanel({
                         variant="outline"
                         size="icon"
                         aria-expanded={openAttributeColumnId === col.id}
-                        onMouseDown={() => {
-                          suppressColumnBlurRef.current = true;
-                          window.setTimeout(() => {
-                            suppressColumnBlurRef.current = false;
-                          }, 0);
-                        }}
                         className={cn(
                           "h-8 w-8 transition-colors",
                           openAttributeColumnId === col.id
