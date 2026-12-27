@@ -10,6 +10,7 @@ import { ShownDocuments } from '../lib/shown-documents';
 import { hasTableOf, syncDBMLWithCanvas } from '../lib/dbml-canvas-sync';
 import { applyDBMLMetadata } from '../lib/dbml-converter';
 import { isDbmlCoreLoaded, loadDbmlCore } from '../lib/dbml-core';
+import { isSameCanvas, type SavedCanvas } from '../lib/saved-canvas';
 import { toastCreateError } from '../lib/file-types';
 
 function normalizeDiagramRecord(diagram: any): Diagram {
@@ -97,6 +98,9 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
   // The text from before the last table was deleted. Undo brings the table back into this text, with its comments.
   const emptiedDbmlRef = useRef<Record<string, string>>({});
   const saveGenerationRef = useRef(new Map<string, number>());
+  /** What the last save wrote; null while a save runs or when nothing was saved yet. */
+  const savedCanvasRef = useRef<SavedCanvas | null>(null);
+  const isCanvasSaved = useCallback((nodes: Node<Entity>[], edges: Edge[]) => isSameCanvas(savedCanvasRef.current, nodes, edges), []);
 
   const isGuestRef = useRef(isGuest);
   useEffect(() => { isGuestRef.current = isGuest; }, [isGuest]);
@@ -414,6 +418,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
     const saveKey = String(activeDiagramId);
     const generation = (saveGenerationRef.current.get(saveKey) ?? 0) + 1;
     saveGenerationRef.current.set(saveKey, generation);
+    savedCanvasRef.current = null;
     
     const { dbmlSource } = options || {};
     
@@ -548,6 +553,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
 
       if (saveGenerationRef.current.get(saveKey) !== generation) return;
       await shown.save(DraftType.ERD, activeDiagramId, data, isSyncPending);
+      if (saveGenerationRef.current.get(saveKey) === generation) savedCanvasRef.current = { nodes, edges };
     } catch (err) {
       console.error('Error in local saveDiagram:', err);
       return false;
@@ -567,6 +573,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
     deleteDiagramPermanent,
     moveDiagramToProject,
     saveDiagram,
+    isCanvasSaved,
     hasMoreDiagrams,
     diagramsTotal,
     isLoading
