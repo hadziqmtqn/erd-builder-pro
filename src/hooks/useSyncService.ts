@@ -321,6 +321,28 @@ function announceConflict(type: DraftType, id: string | number) {
   });
 }
 
+export const LOAD_LATEST_EVENT = 'document-load-latest';
+export type LoadLatestRequest = { type: DraftType; id: string };
+
+/** Asks the editor that shows a file to load its latest version itself. Returns whether one does; it calls `preventDefault()`. */
+export const requestLoadLatest = (detail: LoadLatestRequest): boolean =>
+  !window.dispatchEvent(new CustomEvent(LOAD_LATEST_EVENT, { detail, cancelable: true }));
+
+/** Takes a draft out of the upload queue. It is kept as a recovery copy. */
+export async function setAsideDraft(type: DraftType, id: string | number): Promise<void> {
+  const draft = await localPersistence.getDraft(type, id);
+  if (draft) await localPersistence.saveDraft(type, `${id}:recovery`, draft.data, false);
+  await localPersistence.deleteDraft(type, id);
+}
+
+/** Load latest: the editor that shows the file loads it. When none does, the draft makes way, so the file opens with it. */
+export async function loadLatestVersion(type: DraftType, id: string | number): Promise<void> {
+  if (requestLoadLatest({ type, id: String(id) })) return;
+  await setAsideDraft(type, id);
+  await clearCachedDiagramVersion(documentVersionKey(type, id));
+  window.dispatchEvent(new CustomEvent('document-conflict-resolved'));
+}
+
 /** Offers the server's latest version of an open file in place; any local draft is kept as a recovery copy first. */
 export function offerLatestVersion(
   type: DraftType,
@@ -333,13 +355,7 @@ export function offerLatestVersion(
     description: message.description,
     action: {
       label: 'Load latest',
-      onClick: async () => {
-        const draft = await localPersistence.getDraft(type, id);
-        if (draft) await localPersistence.saveDraft(type, `${id}:recovery`, draft.data, false);
-        await localPersistence.deleteDraft(type, id);
-        await clearCachedDiagramVersion(documentVersionKey(type, id));
-        window.dispatchEvent(new CustomEvent('document-conflict-resolved'));
-      },
+      onClick: () => loadLatestVersion(type, id),
     },
   });
 }

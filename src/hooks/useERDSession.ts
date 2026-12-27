@@ -27,6 +27,7 @@ import { separateTables } from '../lib/erd-geometry';
 import { erdCanvasFromDiagram } from '../lib/erd-canvas-data';
 import { markForeignKeyColumns } from '../lib/erd-foreign-keys';
 import { canRelateTypes } from '../lib/relation-types';
+import { takeBackDuplicateTableName, tellDuplicateTableName } from '../lib/table-names';
 
 export function useERDSession(
   isPublicView: boolean,
@@ -513,19 +514,9 @@ export function useERDSession(
     return id;
   };
 
-  const updateEntity = useCallback((updatedEntity: Entity) => {
-    // Check for duplicate name (excluding itself)
-    const nameExists = nodes.some(n => 
-      n.id !== updatedEntity.id && 
-      n.data.name.toLowerCase() === updatedEntity.name.toLowerCase()
-    );
-
-    if (nameExists) {
-      toast.error("Duplicate Table Name", {
-        description: `A table with the name "${updatedEntity.name}" already exists.`,
-      });
-      return;
-    }
+  /** Puts an edited table on the canvas. False when another table has its new name: then nothing changes (BUG-176). */
+  const updateEntity = useCallback((updatedEntity: Entity): boolean => {
+    if (takeBackDuplicateTableName(updatedEntity, nodes, tellDuplicateTableName) !== updatedEntity) return false;
 
     takeSnapshot(nodes, edges);
     setNodes((nds) => {
@@ -580,6 +571,7 @@ export function useERDSession(
       
       return separateTables(newNodes);
     });
+    return true;
   }, [setNodes, setEdges, takeSnapshot, nodes, edges, options?.broadcastNodeUpdate, options?.broadcastEdgesUpdate]);
 
   const deleteEntity = useCallback((id: string) => {

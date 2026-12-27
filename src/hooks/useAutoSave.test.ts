@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect } from 'react';
 import { useAutoSave, type UseAutoSaveParams } from './useAutoSave';
 import { flushWorkspaceEditors, PANE_FLUSH_CHILDREN } from '@/lib/file-panes';
+import { createOpenFileEdits } from '@/lib/open-file-edits';
 
 vi.mock('react', () => ({ useEffect: vi.fn(), useLayoutEffect: vi.fn(), useRef: (value: unknown) => ({ current: value }) }));
 
@@ -11,7 +12,7 @@ function params(view: string): UseAutoSaveParams {
     activeDiagramId: 'erd', activeNoteUid: 'note', activeDrawingId: 'drawing', activeFlowchartId: 'flowchart',
     notes: [{ uid: 'note' }], drawings: [{ id: 'drawing' }], flowcharts: [{ uid: 'flowchart' }],
     nodes: [], edges: [], viewportRef: { current: {} }, lastSaveCallRef: { current: 0 },
-    notesSaveTimeoutRef: { current: null }, flowchartsSaveTimeoutRef: { current: null },
+    flowchartsSaveTimeoutRef: { current: null }, flowchartEdits: createOpenFileEdits(),
     saveDiagram: vi.fn().mockResolvedValue(undefined), isCanvasSaved: () => false, saveNote: vi.fn().mockResolvedValue(true),
     saveDrawing: vi.fn().mockResolvedValue(true), saveFlowchart: vi.fn().mockResolvedValue(true),
     setIsLocalSaving: vi.fn(), triggerDebouncedSync: vi.fn(), syncDrafts: vi.fn().mockResolvedValue(undefined),
