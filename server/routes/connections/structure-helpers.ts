@@ -516,7 +516,7 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
     .filter(index => index.definition || (type === "postgresql" && !index.is_primary))
     .map(index => `${index.definition ?? createIndexSql(type, tableSqlFor(type, tableSchema), index.name, splitIndexColumns(index.column_name), index)};`);
   const comment = tableSchema.comment && type === "postgresql"
-    ? `COMMENT ON TABLE ${tableSql(type, tableSchema.table_schema, tableName)} IS ${sqlText(tableSchema.comment)}`
+    ? `COMMENT ON TABLE ${tableSql(type, tableSchema.table_schema, tableName)} IS ${sqlText(tableSchema.comment)};`
     : "";
   return [createTable, ...indexes, comment].filter(Boolean).join("\n\n");
 }
