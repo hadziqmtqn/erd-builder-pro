@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Runs the real useDiagrams and useAutoSave without a DOM runtime: state and refs live in slots, and an effect runs
-// again, after its clean-up, when one of its dependencies changes.
-const hooks = vi.hoisted(() => ({ slots: [] as any[], cursor: 0 }));
+// again, after its clean-up, when one of its dependencies changes. As in React, layout effects go before the others.
+const hooks = vi.hoisted(() => ({ slots: [] as any[], cursor: 0, effects: [] as (() => void)[] }));
 vi.mock('react', async original => {
   const isSame = (before: unknown[] | undefined, now: unknown[]) => !!before && now.every((dep, i) => Object.is(dep, before[i]));
   return {
@@ -20,13 +20,20 @@ vi.mock('react', async original => {
     useEffect: (effect: () => void | (() => void), deps: unknown[]) => {
       const slot = hooks.slots[hooks.cursor++] ??= {};
       if (isSame(slot.deps, deps)) return;
-      slot.cleanUp?.();
-      Object.assign(slot, { deps, cleanUp: effect() });
+      slot.deps = deps;
+      hooks.effects.push(() => { slot.cleanUp?.(); slot.cleanUp = effect(); });
+    },
+    useLayoutEffect: (effect: () => void | (() => void), deps: unknown[]) => {
+      const slot = hooks.slots[hooks.cursor++] ??= {};
+      if (isSame(slot.deps, deps)) return;
+      slot.deps = deps;
+      hooks.effects.unshift(() => { slot.cleanUp?.(); slot.cleanUp = effect(); });
     },
   };
 });
-const disk = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as string[], saveTime: 0, isFull: false }));
+const disk = vi.hoisted(() => ({ files: {} as Record<string, any>, drafts: {} as Record<string, any>, saves: [] as string[], saveTime: 0, isFull: false }));
 vi.mock('../lib/localPersistence', () => ({
+  getDraftOwner: () => '',
   localPersistence: {
     getResource: async (id: string) => structuredClone(disk.files[id]),
     saveResource: async (file: any) => {
@@ -34,11 +41,11 @@ vi.mock('../lib/localPersistence', () => ({
       if (disk.saveTime) await new Promise(resolve => setTimeout(resolve, disk.saveTime));
       disk.files[file.id] = structuredClone(file);
     },
-    saveDraft: async (_type: string, id: string) => { disk.saves.push(id); },
+    saveDraft: async (_type: string, id: string, data: string) => { disk.saves.push(id); disk.drafts[id] = JSON.parse(data); },
   },
 }));
 vi.mock('../lib/diagramVersioning', () => ({ getCachedDiagramVersion: async () => null }));
-vi.mock('../lib/api', () => ({ apiFetch: vi.fn() }));
+vi.mock('../lib/api', () => ({ apiFetch: vi.fn(async () => Response.json({ success: true })) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import type { Edge, Node } from '@xyflow/react';
@@ -55,10 +62,10 @@ const table = (id: string, name: string) => ({
 const relation = { id: 'r1', source: 'users', target: 'users' } as Edge;
 const erdFile = (id: string, table: string) => ({ type: 'erd', id, uid: id, name: id, entities: [{ id: table, name: table }], relationships: [] });
 
-/** A guest with the file `shop` open and a second file, `blog`. */
-function openErd() {
+/** A guest, or a signed-in user, with the file `shop` open and a second file, `blog`. */
+function openErd({ isGuest = true } = {}) {
   hooks.slots = [];
-  Object.assign(disk, { files: { shop: erdFile('shop', 'users'), blog: erdFile('blog', 'posts') }, saves: [], saveTime: 0, isFull: false });
+  Object.assign(disk, { files: { shop: erdFile('shop', 'users'), blog: erdFile('blog', 'posts') }, drafts: {}, saves: [], saveTime: 0, isFull: false });
   const page = {
     nodes: [table('users', 'users')], edges: [relation], saveCounter: 0, isERDItemLoading: false,
     isLocalSavingRef: { current: false }, lastLoadedDiagramIdRef: { current: 'shop' }, lastSaveCallRef: { current: 0 },
@@ -70,11 +77,13 @@ function openErd() {
   const viewportRef = { current: { x: 0, y: 0, zoom: 1 } };
   const render = () => {
     hooks.cursor = 0;
-    const files = useDiagrams(true, 'erd', true);
-    return { ...files, ...useAutoSave({
-      ...files, ...page, setIsLocalSaving, viewportRef, view: 'erd', isAuthenticated: true, isGuest: true, isPublicView: false, isRefreshing: false,
+    const files = useDiagrams(true, 'erd', isGuest);
+    const hook = { ...files, ...useAutoSave({
+      ...files, ...page, setIsLocalSaving, viewportRef, view: 'erd', isAuthenticated: true, isGuest, isPublicView: false, isRefreshing: false,
       flowchartsSaveTimeoutRef: { current: null }, flowchartEdits: createOpenFileEdits(),
     } as unknown as UseAutoSaveParams) };
+    hooks.effects.splice(0).forEach(run => run());
+    return hook;
   };
   render().setActiveDiagramId('shop');
   render();
@@ -113,6 +122,7 @@ beforeAll(async () => { await loadDbmlCore(); });
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+  vi.stubGlobal('sessionStorage', { getItem: () => null });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -235,6 +245,38 @@ describe('BUG-181 opening another file', () => {
     expect(erd.savedName()).toBe('customers');
     expect(disk.saves).toEqual(['shop', 'shop']);
     expect(erd.page.isLocalSavingRef.current).toBe(false);
+  });
+});
+
+describe('BUG-199 leaving the file before an edit of the table editor is rendered', () => {
+  it.each(['before', 'after'])('keeps that edit when the auto-save of an earlier edit was still to run (%s the DBML text saved the older canvas)', async order => {
+    const erd = openErd();
+    erd.edit('members');
+    const older = erd.page.nodes, newer = older.map(node => ({ ...node, data: { ...node.data, name: 'customers' } }));
+    const save = (nodes: typeof older) => { void erd.render().saveDiagram(nodes, erd.page.edges, { x: 0, y: 0, zoom: 1 }); };
+    erd.render().sentCanvasRef.current = { id: 'shop', nodes: newer, edges: erd.page.edges };
+    save(newer);
+    if (order === 'after') save(older);
+    erd.render().setActiveDiagramId('blog');
+    erd.render();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(erd.savedName()).toBe('customers');
+    expect(disk.files.blog.entities[0].name).toBe('posts');
+  });
+});
+
+describe('BUG-199 moving the file to the Trash while an edit waits', () => {
+  it.each([['as a guest', true], ['signed in', false]])('keeps the edit for a restore, and the file stays in the Trash (%s)', async (_, isGuest) => {
+    const erd = openErd({ isGuest });
+    erd.edit('members');
+    const deleting = erd.render().deleteDiagram('shop');
+    await vi.advanceTimersByTimeAsync(100);
+    await deleting;
+    expect(erd.render().activeDiagramId).toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(disk.saves).toEqual(['shop']);
+    expect(disk.drafts.shop.nodes[0].data.name).toBe('members');
+    if (isGuest) expect(disk.files.shop).toMatchObject({ is_deleted: true, entities: [{ name: 'members' }] });
   });
 });
 

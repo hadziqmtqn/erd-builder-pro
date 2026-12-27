@@ -4,7 +4,7 @@ import { useAutoSave, type UseAutoSaveParams } from './useAutoSave';
 import { flushWorkspaceEditors, PANE_FLUSH_CHILDREN } from '@/lib/file-panes';
 import { createOpenFileEdits } from '@/lib/open-file-edits';
 
-vi.mock('react', () => ({ useEffect: vi.fn(), useRef: (value: unknown) => ({ current: value }) }));
+vi.mock('react', () => ({ useEffect: vi.fn(), useLayoutEffect: vi.fn(), useRef: (value: unknown) => ({ current: value }) }));
 
 function params(view: string): UseAutoSaveParams {
   return {

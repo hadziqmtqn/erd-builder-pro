@@ -6,6 +6,7 @@ vi.mock('react', async original => ({
   ...await original<typeof import('react')>(),
   useCallback: (callback: unknown) => callback,
   useEffect: () => {},
+  useLayoutEffect: () => {},
   useRef: (current: unknown) => react.slots[react.cursor++] ??= { current },
   useState: (initial: unknown) => {
     const slot = react.cursor++;

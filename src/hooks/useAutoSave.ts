@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Node, Edge } from '@xyflow/react';
 import { Entity, DraftType } from '@/types';
+import { getDraftOwner } from '@/lib/localPersistence';
 import type { OpenFileEdits } from '@/lib/open-file-edits';
 import { BroadcastMessageType } from './useBroadcastChannel';
 
@@ -177,6 +178,35 @@ export function useAutoSave(params: UseAutoSaveParams) {
     isRefreshing, isERDItemLoading,
   ]);
 
+  // Leaving the file or the page cancels the timer above, so its waiting edit is saved here, with the canvas and the
+  // file of the last commit (BUG-199). React can show the next page before it has rendered an edit of the table editor
+  // that was already saved: `sentCanvasRef` holds that newer canvas, so that the older one is not saved over it. The
+  // effect below runs only once the nodes of that edit are rendered, and from then on the last commit has the edit too.
+  const sentCanvasRef = useRef<{ id: unknown; nodes: Node<Entity>[]; edges: Edge[] } | null>(null);
+  useEffect(() => { sentCanvasRef.current = null; }, [nodes]);
+  const saveOnLeaveRef = useRef(() => {});
+  useEffect(() => {
+    const owner = getDraftOwner();
+    saveOnLeaveRef.current = () => {
+      const sent = sentCanvasRef.current?.id === activeDiagramId ? sentCanvasRef.current : null;
+      if ((saveCounter === lastProcessedCounterRef.current && !sent) || view !== 'erd' || isPublicView || !activeDiagramId) return;
+      if (isERDItemLoading || lastLoadedDiagramIdRef.current !== activeDiagramId || nodes.length === 0) return;
+      // After a sign-out the draft would have no owner, and the next user of this browser would get it. `AuthProvider` sets
+      // the owner while it renders, so before the commit that removes the workspace and runs this.
+      if (getDraftOwner() !== owner) return;
+      lastProcessedCounterRef.current = saveCounter;
+      const canvas = sent ?? { nodes, edges };
+      void saveCanvas(canvas.nodes, canvas.edges).then(() => {
+        lastSaveCallRef.current = Date.now();
+        triggerDebouncedSync();
+        broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.ERD, activeDiagramId);
+      });
+    };
+  });
+  // A layout effect is cleaned up before the table editor closes: a click that still waits there is saved after this
+  // canvas, not under it.
+  useLayoutEffect(() => () => saveOnLeaveRef.current(), [activeDiagramId, view]);
+
   /** Saves a flowchart in place of its timer. Its edit waits until it is saved, or a newer one took its place (BUG-191). */
   async function flushFlowchart(id: string | number) {
     const timer = flowchartsSaveTimeoutRef.current;
@@ -228,6 +258,7 @@ export function useAutoSave(params: UseAutoSaveParams) {
 
   return {
     saveTimeoutRef,
+    sentCanvasRef,
     flushPendingSaves,
   };
 }
