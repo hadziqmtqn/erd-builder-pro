@@ -232,6 +232,37 @@ describe.each<[string, (file: ReturnType<typeof savedBefore>) => Pick<Canvas, 'n
     expect(usersIn(savedBefore(shop.replace(byLogin, 'email [unique, name: "by_login"]'), 'by_login')))
       .toEqual([['by_login', ['email']], ['by_status', ['status']]]);
   });
+
+  it('keeps the index when the text has it too, next to the line with the expression', () => {
+    expect(usersIn(savedBefore(replaced(shop, [`    ${byLogin}\n`, `    ${byLogin}\n    email [unique, name: "by_login"]\n`]), 'by_login')))
+      .toEqual([['by_login', ['email']], ['by_status', ['status']]]);
+  });
+});
+
+/** The canvas of this ERD after it is saved with this text and opened again. */
+const reopen = ({ nodes, edges }: Pick<Canvas, 'nodes' | 'edges'>, text: string) => erdCanvasFromDiagram({
+  entities: nodes.map(node => ({ ...node.data, ...node.position })),
+  relationships: edges.map(edgeToRelationship) as any[],
+  dbml_source: text,
+});
+
+it('BUG-173 keeps an index that the user adds under the name of the one with an expression', () => {
+  const canvas = dbmlToERD(shop);
+  addIndex(canvas, 'users', 'by_login', 'email');
+  const text = syncDBMLWithCanvas(shop, canvas.nodes, canvas.edges);
+  const { nodes, edges } = reopen(canvas, text);
+
+  expect(text).toBe(replaced(shop, ['    status [name: "by_status"]\n', '    status [name: "by_status"]\n    (email) [name: "by_login"]\n']));
+  expect(indexesOf(tableOf({ nodes, edges }, 'users').data)).toEqual([['by_status', ['status']], ['by_login', ['email']]]);
+  expect(syncDBMLWithCanvas(text, nodes, edges)).toBe(text);
+});
+
+it('BUG-173 keeps the index of the same table in another schema', () => {
+  const text = `${usersWith('(email, `lower(status)`) [unique, name: "x"]').replace('users', 'a.users')}${usersWith('email [unique, name: "x"]').replace('users', 'b.users')}`;
+  const canvas = dbmlToERD(text);
+  const { nodes, edges } = reopen(canvas, text);
+
+  expect(syncDBMLWithCanvas(text, nodes, edges)).toBe(text);
 });
 
 it('BUG-173 writes nothing for such an ERD in the text of the user', () => {

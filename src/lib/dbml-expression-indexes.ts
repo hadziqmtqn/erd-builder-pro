@@ -1,19 +1,22 @@
 import type { Node } from '@xyflow/react';
 import type { Entity } from '@/types';
-import { DBML_TOKEN_RE, indexPartsIn, readDBMLUnits, type DBMLLine, type DBMLNames, type DBMLUnit } from './dbml-text-units';
+import {
+  DBML_TOKEN_RE, indexPartsIn, readDBMLUnits, readTableHeader, type DBMLLine, type DBMLNames, type DBMLUnit,
+} from './dbml-text-units';
 
 // An index on the canvas has only columns, so a line such as (email, `lower(status)`) is in the user's text alone.
 
 const isIndex = ({ key }: DBMLLine) => /^indexes (?![{}]$)/.test(key);
 const isExpression = (part: string) => part.startsWith('`');
+const hasExpression = ({ code }: DBMLLine) => indexPartsIn(code).some(isExpression);
 
-/** The index lines of a table that have an expression, also the one in `Indexes { … }` on one line. */
-function expressionIndexesIn(unit: DBMLUnit): DBMLLine[] {
+/** The index lines of a table, also the one in `Indexes { … }` on one line. */
+function indexLinesIn(unit: DBMLUnit): DBMLLine[] {
   return unit.lines.flatMap(line => {
     if (line.key !== 'indexes {' || line.braces) return isIndex(line) ? [line] : [];
     const code = line.code.slice(line.code.indexOf('{') + 1, line.code.lastIndexOf('}')).trim();
     return readDBMLUnits(`Table t {\nIndexes {\n${code}\n}\n}`)[0].lines.filter(isIndex);
-  }).filter(line => indexPartsIn(line.code).some(isExpression));
+  });
 }
 
 /** The line with the new names of its columns, or null when it names a column that is gone. */
@@ -48,7 +51,7 @@ function addIndex(unit: DBMLUnit, code: string, key: string) {
 export function carryExpressionIndexes(unit: DBMLUnit, names: DBMLNames, before?: DBMLUnit, after?: DBMLUnit, canvas?: DBMLUnit) {
   if (!before || !after || !canvas) return;
   const table = unit.key.slice('table '.length);
-  for (const { key, code } of expressionIndexesIn(unit)) {
+  for (const { key, code } of indexLinesIn(unit).filter(hasExpression)) {
     // A column in backticks is no expression: the app reads that index.
     if ([before, canvas].some(schema => schema.lines.some(line => line.key === key))) continue;
     addIndex(before, code.trim(), key);
@@ -76,19 +79,28 @@ const MAY_HAVE_EXPRESSION_RE = /\bindexes\b(?:(?!\n\s*\})[\s\S])*?`/i;
 
 /**
  * Before BUG-173 the app read an index with an expression as an index on its other columns, and saved that one with the
- * ERD. While the text still has the line, the ERD opens without it: the user did not make it.
+ * ERD. While the text still has the line, the ERD opens without it: the user did not make it. One that the text has on
+ * these columns too, under the same name, is the user's own and stays.
  */
 export function withoutNarrowedIndexes(nodes: Node<Entity>[], text: string): Node<Entity>[] {
   if (!MAY_HAVE_EXPRESSION_RE.test(text)) return nodes;
   const signatureOf = (...parts: (string | undefined)[]) => parts.join('\n').toLowerCase();
-  const narrowed = new Set(readDBMLUnits(text).filter(unit => unit.kind === 'table').flatMap(unit => expressionIndexesIn(unit).map(({ code }) =>
-    signatureOf(unit.key, indexNameIn(code), ...indexPartsIn(code).filter(part => !isExpression(part))))));
+  const [narrowed, own] = [new Set<string>(), new Set<string>()];
+  for (const unit of readDBMLUnits(text).filter(({ kind }) => kind === 'table')) {
+    for (const line of indexLinesIn(unit)) {
+      const columns = indexPartsIn(line.code).filter(part => !isExpression(part));
+      (hasExpression(line) ? narrowed : own).add(signatureOf(readTableHeader(unit).name, indexNameIn(line.code), ...columns));
+    }
+  }
   if (!narrowed.size) return nodes;
 
   return nodes.map(node => {
     const { name, columns, indexes } = node.data;
     const nameOf = (id: string) => columns.find(column => String(column.id) === String(id))?.name;
-    const own = indexes?.filter(index => !narrowed.has(signatureOf(`table ${name}`, index.name, ...(index.column_ids ?? []).map(nameOf))));
-    return own?.length === indexes?.length ? node : { ...node, data: { ...node.data, indexes: own } };
+    const kept = indexes?.filter(index => {
+      const signature = signatureOf(name, index.name, ...(index.column_ids ?? []).map(nameOf));
+      return own.has(signature) || !narrowed.has(signature);
+    });
+    return kept?.length === indexes?.length ? node : { ...node, data: { ...node.data, indexes: kept } };
   });
 }
