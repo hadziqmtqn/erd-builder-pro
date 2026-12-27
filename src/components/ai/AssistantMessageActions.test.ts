@@ -65,6 +65,12 @@ describe('BUG-179 Append for an Edit Columns answer', () => {
     },
   );
 
+  it('applies the column changes of an answer that also shows the table as DBML', () => {
+    // Such an example can leave columns out, and applying it would delete them.
+    const answer = `${answers.severalTables}\n\n${answers.dbml}`;
+    expect(click('Append', propsFor('erd', answer))).toEqual([[answer, 'append', 'erd-edit-column']]);
+  });
+
   it('still tells the flowchart canvas which tool was picked', () => {
     expect(click('Append', propsFor('flowchart', answers.flowchart, 'flowchart-insert'))).toEqual([[answers.flowchart, 'append', 'flowchart-insert']]);
     expect(click('Replace All', propsFor('flowchart', answers.flowchart, 'flowchart-import'))).toEqual([[answers.flowchart, 'replace', 'flowchart-import']]);

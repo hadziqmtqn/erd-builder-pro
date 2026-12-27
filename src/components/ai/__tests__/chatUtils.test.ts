@@ -74,6 +74,8 @@ describe('BUG-179 chat column changes', () => {
     ['several tables', json(`{"users": {"mutations": [${add}]}, "admins": {"mutations": [${drop}]}}`), ['users', 'admins']],
     ['a code block for each table', `${json(`{"users": {"mutations": [${add}]}}`)}\n\n${json(`{"admins": {"mutations": [${drop}]}}`)}`, ['users', 'admins']],
     ['JSON without a code block', `Here's the change for /users/{id}: {"users": {"mutations": [${add}]}} Click Append.`, ['users']],
+    ['JSON after a brace that has no end', `Use the format { then the tables. {"users": {"mutations": [${add}]}}`, ['users']],
+    ['code blocks of which the last has no end', `${json(`{"users": {"mutations": [${add}]}}`)}\n\n\`\`\`json\n{"admins": {"mutations": [${drop}]}}`, ['users', 'admins']],
   ])('reads the changes of %s', (_case, content, tables) => {
     expect(extractColumnMutations(content).map(item => item.table)).toEqual(tables);
     expect(hasColumnMutations(content)).toBe(true);
@@ -97,6 +99,8 @@ describe('BUG-179 chat column changes', () => {
     ['a list with the same name', json('{"mutations": [{"type": "missense", "gene": "BRCA1"}]}')],
     ['an empty list', json('{"users": {"mutations": []}}')],
     ['an answer that was cut off', `\`\`\`json\n{"users": {"mutations": [${add}]}, "admins": {"mutations": [{"type": "drop_`],
+    ['an answer that was cut off in its second code block', `${json(`{"users": {"mutations": [${add}]}}`)}\n\n\`\`\`json\n{"admins": {"mutations": [{"type": "drop_`],
+    ['an answer that was cut off at the start of its second code block', `${json(`{"users": {"mutations": [${add}]}}`)}\n\n\`\`\`json\n{\n`],
   ])('finds none in %s', (_case, content) => {
     expect(hasColumnMutations(content)).toBe(false);
   });
