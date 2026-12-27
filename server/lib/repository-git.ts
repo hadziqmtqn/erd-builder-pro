@@ -62,10 +62,12 @@ async function resolveCommit(root: string, ref: string) {
 }
 
 async function listPaths(root: string, ref: string) {
-  const output = ref === WORKTREE_REF
-    ? await git(root, ["ls-files", "--cached", "--others", "--exclude-standard"])
-    : await git(root, ["ls-tree", "-r", "--name-only", await resolveCommit(root, ref)]);
-  return output.split("\n").map(value => value.trim()).filter(Boolean);
+  const list = async (...args: string[]) => (await git(root, args)).split("\n").map(value => value.trim()).filter(Boolean);
+  if (ref !== WORKTREE_REF) return list("ls-tree", "-r", "--name-only", await resolveCommit(root, ref));
+  const paths = await list("ls-files", "--cached", "--others", "--exclude-standard");
+  // The index still holds a file that is deleted but not staged.
+  const deleted = new Set(await list("ls-files", "--deleted"));
+  return paths.filter(file => !deleted.has(file));
 }
 
 function migrationRoot(filePath: string) {
@@ -145,7 +147,8 @@ export async function inspectRepository(inputPath: string, ref = WORKTREE_REF) {
 }
 
 function sourcePaths(source: RepositorySource, paths: string[]) {
-  if (source.fileCount === 1) return [source.path];
+  // A source is one file, or a folder that can hold just one.
+  if (paths.includes(source.path)) return [source.path];
   const prefix = `${source.path.replace(/\/$/, "")}/`;
   const extension = source.kind === "laravel" ? ".php" : ".sql";
   return paths.filter(file => file.startsWith(prefix) && file.toLowerCase().endsWith(extension)).sort();

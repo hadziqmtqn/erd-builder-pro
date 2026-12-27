@@ -19,7 +19,7 @@ vi.mock("../routes/diagrams/service.js", () => ({ createDiagram: async () => ({ 
 vi.mock("../routes/diagrams/save-service.js", () => ({ saveDiagram: mocks.saveDiagram }));
 vi.mock("../routes/entity-changes/service.js", () => ({ readHistoryRevision: vi.fn(), restoreHistoryRevision: mocks.restore, listHistory: vi.fn() }));
 
-const { applyChanges, MCP_ACTOR_ID } = await import("./changes.js");
+const { applyChanges, prepareChanges, MCP_ACTOR_ID } = await import("./changes.js");
 const { currentTeamScope, runWithTeamScope } = await import("../lib/team-scope.js");
 
 const USER = "user-1";
@@ -85,4 +85,16 @@ describe("live-sync signals of an applied MCP proposal (BUG-116)", () => {
       applyChanges(USER, [{ op: "update_note", uid: "note-uid", html: "<p>agent</p>", expected_content: "" }]));
     expect(scopes).toEqual([{ mode: "team", teamId: "team-1" }]);
   });
+});
+
+describe("an ERD whose foreign key is a smaller integer than its key (BUG-178)", () => {
+  it("can be sent back the way the app wrote it", async () => {
+    const dbml = "Table posts {\n  id BIGINT [pk, not null]\n  user_id INT\n}\n\nTable users {\n  id BIGINT [pk, not null]\n}\n\nRef: posts.user_id > users.id";
+    const { prepared: [, erd] } = await prepareChanges(USER, [
+      { op: "create_project", name: "Blog" },
+      { op: "create_erd", name: "Blog", dbml, project_name: "Blog" },
+    ]);
+    expect(erd.entities.map((entity: any) => entity.name)).toEqual(["posts", "users"]);
+    expect(erd.relationships).toHaveLength(1);
+  }, 60_000);
 });

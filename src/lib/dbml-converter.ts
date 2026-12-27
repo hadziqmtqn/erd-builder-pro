@@ -8,6 +8,7 @@ import { autoLayoutERD } from './autoLayoutERD.js';
 import { alignErdHandles } from './erd-geometry.js';
 import { blankDBMLChecks, readDBMLChecks } from './dbml-checks.js';
 import { fitTableDetails } from './table-details.js';
+import { canRelateTypes } from './relation-types.js';
 import {
   buildDBMLTableDefinitions,
   findEnumNamingErrors,
@@ -451,16 +452,17 @@ function readDBMLEnumColumns(text: string, enums: Map<string, string>): Map<stri
 function findRefTypeErrors(text: string): string[] {
   const errors: string[] = [];
   const lines = text.split('\n');
+  const enumNames = readDBMLEnumNames(lines);
   const { tableDefs, lineTables } = buildDBMLTableDefinitions(lines);
 
   // Check Ref lines for type mismatches
   for (let i = 0; i < lines.length; i += 1) {
     const ref = parseDBMLRef(lines[i], lineTables[i]);
     if (ref) {
-      const fkType = tableDefs.get(ref.fkTable)?.get(ref.fkCol)?.toUpperCase().replace(/\s+/g, '');
-      const pkType = tableDefs.get(ref.pkTable)?.get(ref.pkCol)?.toUpperCase().replace(/\s+/g, '');
-      if (fkType && pkType && fkType !== pkType) {
-        errors.push(`Type mismatch: "${ref.fkTable}.${ref.fkCol}" is ${tableDefs.get(ref.fkTable)?.get(ref.fkCol)} but "${ref.pkTable}.${ref.pkCol}" is ${tableDefs.get(ref.pkTable)?.get(ref.pkCol)}`);
+      const fkType = tableDefs.get(ref.fkTable)?.get(ref.fkCol);
+      const pkType = tableDefs.get(ref.pkTable)?.get(ref.pkCol);
+      if (fkType && pkType && !canRelateTypes(fkType, pkType, enumNames)) {
+        errors.push(`Type mismatch: "${ref.fkTable}.${ref.fkCol}" is ${fkType} but "${ref.pkTable}.${ref.pkCol}" is ${pkType}`);
       }
     }
   }

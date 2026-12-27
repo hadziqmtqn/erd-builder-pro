@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -25,4 +25,18 @@ describe('repository schema check', () => {
     await expect(checkRepositorySchema({ repositoryPath: root })).rejects.toThrow('Multiple schema sources found');
     await expect(checkRepositorySchema({ repositoryPath: root, sourceId: 'dbml:other.dbml' })).resolves.toMatchObject({ tables: 1 });
   }, 30_000); // git subprocesses and DBML parsing exceed 5 s under parallel CI load
+
+  it('checks a Laravel project with one migration (BUG-177)', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'erdbpro-schema-check-'));
+    execFileSync('git', ['init', '-q', root]);
+    mkdirSync(path.join(root, 'database/migrations'), { recursive: true });
+    writeFileSync(path.join(root, 'database/migrations/001_create_posts.php'), `<?php return new class extends Migration { public function up(): void {
+      Schema::create('users', static function (Blueprint $table) { $table->id(); });
+      Schema::create('posts', static function (Blueprint $table) { $table->id(); $table->foreignId('user_id')->constrained(); });
+    } };`);
+    execFileSync('git', ['-C', root, 'add', '.']);
+    execFileSync('git', ['-C', root, '-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-qm', 'schema']);
+
+    await expect(checkRepositorySchema({ repositoryPath: root })).resolves.toMatchObject({ tables: 2, relations: 1, warnings: [] });
+  }, 30_000);
 });

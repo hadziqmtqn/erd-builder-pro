@@ -38,6 +38,11 @@ export function recommendedDBMLEnumName(tableName: string, columnName: string): 
     || 'generated_enum';
 }
 
+/** Whether an enum has the name of its column. When two columns ask for the same name, the second gets a number behind it. */
+function isEnumNameFor(expected: string, actual: string): boolean {
+  return [actual, actual.replace(/_\d+$/, '')].some(name => name.toLowerCase() === expected.toLowerCase());
+}
+
 export function parseDBMLTableName(line: string): string {
   const match = line.match(TABLE_HEADER_RE);
   return (match?.[1] || match?.[2] || '').trim();
@@ -96,7 +101,7 @@ export function findEnumNamingErrors(text: string): { line: number; table: strin
     const actual = cleanDBMLIdentifier(column.type);
     if (!enumNames.has(actual.toLowerCase())) continue;
     const expected = recommendedDBMLEnumName(currentTable, column.name);
-    if (actual.toLowerCase() !== expected.toLowerCase()) {
+    if (!isEnumNameFor(expected, actual)) {
       errors.push({ line: i + 1, table: currentTable, column: column.name, actual, expected });
     }
   }
