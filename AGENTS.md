@@ -305,6 +305,13 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - The MCP tool `db_query_read_only` reads through `readRows` too and writes its rows with `jsonRow` (BUG-195). `runReadOnlyQuery` returns JSON text: never parse and stringify it again, or the numbers inside a JSON column are rounded.
 - `npm run test:db-client:integration` writes every column type out and in again on MySQL and PostgreSQL.
 
+## DB Client Import SQL (BUG-197, BUG-198)
+
+- `readSql` (`server/routes/connections/sql-reader.ts`) splits a file by the rules of the database that runs it. Look for words in its `code`, where values, names and comments are hidden, and never split or search the raw text.
+- A MySQL file may change only the session settings that `mysql-settings.ts` lists. It runs `sql_mode`, `time_zone`, `foreign_key_checks` and user variables, because the rows depend on them. The others are accepted and left out: the text always reaches MySQL as UTF-8, and every statement is committed on its own. `/*!40101 SET … */` counts as a statement, and the reading follows the `sql_mode` that the file sets.
+- The session of a MySQL import is destroyed afterwards, also after an error, so its settings never reach the connection pool.
+- MySQL refuses a plain default on a JSON, TEXT, BLOB or spatial column (`text DEFAULT 'abc'`), so `normalizeMySqlCreateTableDefaults` leaves it out. A default in parentheses is an expression that MySQL accepts: it always stays. `hideNested` hides what is inside the parentheses of a column, so a comma, a parenthesis or the word DEFAULT in there is never taken for that of the column.
+
 ## Account Update — Mode-Aware
 
 | Mode | Behavior |

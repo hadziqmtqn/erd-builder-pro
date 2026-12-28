@@ -10,7 +10,7 @@ vi.mock("./middleware.js", () => ({ buildCatalogConnectionInfo: () => ({ type: t
 vi.mock("../../lib/db-connectors/registry.js", async importActual => {
   const actual = await importActual<typeof import("../../lib/db-connectors/registry.js")>();
   const send = async (sql: unknown) => { target.sent.push(sql); return [[{ sql_mode: target.sqlMode }]]; };
-  const recorder = { connect: async () => ({ client: { query: send, execute: send }, release: () => {} }), fetchSchema: async () => [] };
+  const recorder = { connect: async () => ({ client: { query: send, execute: send, destroy: () => { target.sent.push("destroy"); } }, release: () => {} }), fetchSchema: async () => [] };
   return { ...actual, getConnector: (type: string) => type === "sqlite" ? actual.getConnector(type) : recorder };
 });
 
@@ -104,7 +104,7 @@ describe("statements that Import SQL does not support", () => {
   });
 
   it("checks the whole text when the file changes how MySQL reads it", () => {
-    for (const setting of ["SET NAMES gbk", "SET sql_mode='NO_BACKSLASH_ESCAPES'"]) {
+    for (const setting of ["SET sql_mode='NO_BACKSLASH_ESCAPES'", "/*!40101 SET sql_mode=DEFAULT */"]) {
       expect(() => validateImportSql("mysql", `${setting}; INSERT INTO notes VALUES ('load_file');`)).toThrow("Unsupported SQL statement");
     }
   });
@@ -129,6 +129,59 @@ describe("a file of another database", () => {
     expect(() => validateImportSql("sqlite", postgresDump)).toThrow("SQL file looks incompatible with SQLite");
     expect(() => validateImportSql("mysql", "PRAGMA foreign_keys = ON; CREATE TABLE notes (id int);")).toThrow("not MySQL");
     expect(() => validateImportSql("sqlite", "SET FOREIGN_KEY_CHECKS=0;\nINSERT INTO `notes` VALUES (1);")).toThrow("SQL file looks incompatible with SQLite");
+  });
+});
+
+describe("BUG-197 the default of a MySQL column that holds a large value", () => {
+  const table = (column: string) => `CREATE TABLE nt (id int, ${column}, b int DEFAULT 5)`;
+  const imported = (column: string, sqlMode?: string) => validateImportSql("mysql", `${table(column)};`, sqlMode);
+
+  it.each([
+    "meta json DEFAULT (json_array())",
+    "meta json DEFAULT ('{}')",
+    "meta json DEFAULT (json_object('a', 1))",
+    "meta text DEFAULT ('abc')",
+    "meta text DEFAULT (uuid())",
+    "meta point DEFAULT (POINT(0, 0))",
+    "meta varchar(40) DEFAULT (uuid())",
+    "meta json NOT NULL DEFAULT (json_object('a', json_array(1, (2 + 3)), 'b', concat('x', 'y'))) COMMENT 'default (a, b)'",
+    "meta text DEFAULT (concat('a) , b text DEFAULT (', \"it's\", 'c\\'d'))",
+    "meta text DEFAULT(uuid())",
+    "meta text DEFAULT /* one, (two */ (concat('a' /* ) , */, 'b')) /* DEFAULT 'x' */",
+    "meta text -- DEFAULT 'x'\n DEFAULT -- it's )\n (uuid())",
+    "meta blob DEFAULT (cast('a' as json))",
+    "`meta` point /*!80003 SRID 0 */ DEFAULT (st_geomfromtext(_utf8mb4'POINT(0 0)'))",
+    "meta text CHECK (meta <> 'DEFAULT 1')",
+    "meta text CHECK (default(b) = 5)",
+    "meta json GENERATED ALWAYS AS (json_object('a', id)) VIRTUAL",
+  ])("keeps an expression: %s", column => {
+    expect(imported(column)).toEqual([table(column)]);
+  });
+
+  it.each([
+    ["meta text DEFAULT 'abc'", "meta text"],
+    ["meta json DEFAULT '{\"a\": [1, 2]}' COMMENT 'x'", "meta json COMMENT 'x'"],
+    ["meta text(100) DEFAULT 'abc'", "meta text(100)"],
+    ["meta text CHECK (length(meta) > 1) DEFAULT 'abc' NOT NULL", "meta text CHECK (length(meta) > 1) NOT NULL"],
+    ["meta text DEFAULT _utf8mb4 'a' 'b)'", "meta text"],
+    ["meta text DEFAULT CURRENT_TIMESTAMP(6)", "meta text"],
+    ["meta text DEFAULT concat('a', upper('b'))", "meta text"],
+    ["meta text -- it's\n DEFAULT 'abc'", "meta text -- it's\n"],
+    ["meta text /*!80000 DEFAULT 'abc' */", "meta text /*!80000 */"],
+    ["meta text DEFAULT 'abc', more json DEFAULT (json_array(1, 2)), last blob DEFAULT 'x'", "meta text, more json DEFAULT (json_array(1, 2)), last blob"],
+  ])("leaves out a default that MySQL refuses: %s", (column, expected) => {
+    expect(imported(column)).toEqual([table(expected)]);
+  });
+
+  it("follows the SQL mode of the connection", () => {
+    expect(imported(`"a, b" text DEFAULT 'x', "c" text DEFAULT (concat('a', 'b'))`, "ANSI_QUOTES")).toEqual([table(`"a, b" text, "c" text DEFAULT (concat('a', 'b'))`)]);
+    const path = String.raw`meta text DEFAULT (concat('C:\', ') , b'))`;
+    expect(imported(`${path}, c text DEFAULT 'C:\\'`, "NO_BACKSLASH_ESCAPES")).toEqual([table(`${path}, c text`)]);
+  });
+
+  it("leaves the columns of a table alone that has the name of a type", () => {
+    const sql = "CREATE TABLE point (x int DEFAULT 0, y int DEFAULT 0)";
+    expect(validateImportSql("mysql", sql)).toEqual([sql]);
   });
 });
 
@@ -282,5 +335,6 @@ describe("importing the file", () => {
     expect(await send(String.raw`INSERT INTO notes VALUES ('C:\'); INSERT INTO notes VALUES ('Serial; C:\');`)).toEqual({ success: true, statements: 2 });
     expect(target.sent).toContain(String.raw`INSERT INTO notes VALUES ('Serial; C:\')`);
     expect(target.sent).toContain("SET character_set_client = utf8mb4");
+    expect(target.sent.at(-1)).toBe("destroy");
   });
 });
