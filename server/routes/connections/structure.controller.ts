@@ -11,6 +11,7 @@ import { buildConstraintStatements, buildCreateTableSql, buildStructureStatement
 import { buildIndexStatements } from "./structure-index.js";
 import { isPlainUtf8, sendCharsets, unreadableFile, type MySqlCharset } from "./mysql-import-charset.js";
 import { settingsToRun } from "./mysql-settings.js";
+import { assertPostgresCharset, postgresRefusal, postgresSql, refuseCopyRows, runPostgresImport } from "./postgresql-dump.js";
 import { readSql, type SqlStatement } from "./sql-reader.js";
 import type { ConnectionInfo, DbType } from "../../lib/db-connectors/types.js";
 import { logger } from "../../lib/logger.js";
@@ -38,7 +39,6 @@ const OTHER_DATABASE: Record<DbType, { signs: RegExp; message: string }> = {
 };
 const SUPPORTED_STATEMENT = /^(create\s+(table|(?:(?:unique|fulltext|spatial)\s+)?index)|alter\s+table|drop\s+table|drop\s+index|truncate\s+table|insert\s+into|set\s+foreign_key_checks|pragma\s+foreign_keys|begin|commit|rollback)\b/i;
 const MYSQL_STATEMENT = /^(?:(?:un)?lock\s+tables|start\s+transaction)\b/i;
-const POSTGRES_STATEMENT = /^(?:comment\s+on\s+table|start\s+transaction)\b/i;
 const NOT_RUN = /^(?:begin|commit|rollback|start\s+transaction|(?:un)?lock\s+tables)\b/i;
 // In /*!50000grant … */, the word follows the version of the comment.
 const FORBIDDEN_WORDS = /(?:\b|!\d+)(create\s+function|create\s+procedure|grant|revoke|copy\s+|attach\s+database|load_file|into\s+outfile)\b/i;
@@ -49,16 +49,19 @@ const QUOTED_LOAD_FILE = /([`"])load_file\1/gi;
 
 const isSupported = (type: DbType, statement: string) => SUPPORTED_STATEMENT.test(statement)
   || (type === "mysql" && MYSQL_STATEMENT.test(statement))
-  || (type === "postgresql" && POSTGRES_STATEMENT.test(statement));
+  || (type === "postgresql" && postgresSql(statement) !== undefined);
 
 /** The statements of an imported file. Throws when one of them may not be run. */
 function checkedStatements(type: DbType, sql: string, sqlMode: string) {
   if (!sql.trim()) throw new Error("SQL file is empty");
   const { code, statements, uncertain } = readSql(type, sql, sqlMode);
   if (statements.length === 0) throw new Error("No SQL statements found");
+  if (type === "postgresql") refuseCopyRows(statements);
   // Where the database may read the file differently, a word counts wherever it is.
   if (OTHER_DATABASE[type].signs.test(uncertain ? sql : code)) throw new Error(OTHER_DATABASE[type].message);
-  if (!statements.every(({ text, settings }) => settings || isSupported(type, text))) throw new Error("Only table import SQL is supported");
+  const refused = statements.find(({ text, settings }) => !settings && !isSupported(type, text));
+  if (refused) throw new Error(type === "postgresql" ? postgresRefusal(refused) : "Only table import SQL is supported");
+  if (type === "postgresql") assertPostgresCharset(statements);
   const forbidden = FORBIDDEN_CODE.test(code)
     || (uncertain && FORBIDDEN_WORDS.test(sql))
     // In a value or comment, the quotes are hidden in the code.
@@ -71,6 +74,7 @@ function checkedStatements(type: DbType, sql: string, sqlMode: string) {
 function sqlToRun(type: DbType, { text, settings, sqlMode }: SqlStatement) {
   if (NOT_RUN.test(text)) return "";
   if (settings) return settingsToRun(settings);
+  if (type === "postgresql") return postgresSql(text) ?? text;
   return type === "mysql" ? normalizeMySqlCreateTableDefaults(text, sqlMode) : text;
 }
 
@@ -332,17 +336,7 @@ export async function importStructureSql(req: ExpressRequest, res: ExpressRespon
       const sqlMode = await mysqlSqlMode(info.type, client);
       const statements = readImportFile(info.type, Buffer.from(String(req.body.file || ""), "base64"), sqlMode);
       if (info.type === "postgresql") {
-        await (client as any).query("BEGIN");
-        try {
-          // The way the file was read and checked.
-          await (client as any).query("SET LOCAL standard_conforming_strings = on");
-          // PostgreSQL refuses a second statement in an extended query.
-          for (const { sql: text } of statements) await (client as any).query({ text, queryMode: "extended" });
-          await (client as any).query("COMMIT");
-        } catch (err) {
-          await (client as any).query("ROLLBACK");
-          throw err;
-        }
+        await runPostgresImport(client, statements.map(({ sql }) => sql));
       } else if (info.type === "mysql") {
         const existingTables = new Set(
           (await getConnector(info.type).fetchSchema(client, info)).map((table: any) => String(table.table_name).toLowerCase()),
