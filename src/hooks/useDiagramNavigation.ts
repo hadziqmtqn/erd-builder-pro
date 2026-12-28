@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Diagram } from '../types';
 import { getSharePathInfo } from '../lib/urlUtils';
+import { savedBeforeLeaving } from '../lib/failed-saves';
 
 // ──────────────────────────────────────────
 // Props
@@ -107,7 +108,7 @@ export function useDiagramNavigation(props: UseDiagramNavigationProps): UseDiagr
       }
 
       // Flush pending saves before switching
-      await flushPendingSaves();
+      if (!await savedBeforeLeaving(flushPendingSaves)) return;
       if (isRouteSelection && pathnameRef.current !== targetPath) return;
 
       // Set ref + navigate BEFORE state updates so the DiagramsPage URL effect

@@ -309,6 +309,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
         setDiagramsTotal(prev => Math.max(0, prev - 1));
         if (String(activeDiagramId) === String(id)) setActiveDiagramId(null);
         toast.success('Diagram moved to trash');
+        return true;
       } else {
         toast.error('Failed to delete diagram');
       }

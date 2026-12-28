@@ -1,6 +1,7 @@
 import type { WorkspaceContextValue } from '@/providers/WorkspaceContext';
+import { UnsavedChangesError } from './failed-saves';
 import { assertNoCommentDraft, assertNoPendingReview, NOTE_PANE_SNAPSHOT } from './file-panes';
-import { flushWorkspaceChanges } from './workspace-save';
+import { flushFileChanges } from './workspace-save';
 
 export async function flushPaneFile(workspace: WorkspaceContextValue, container: ParentNode = document) {
   assertNoCommentDraft(container);
@@ -14,10 +15,12 @@ export async function flushPaneFile(workspace: WorkspaceContextValue, container:
     if (snapshot.content !== null) {
       capturedNote = true;
       workspace.cancelPendingNoteSaves();
-      if (snapshot.content !== activeNote.content && !await workspace.saveNote({ ...activeNote, content: snapshot.content })) throw new Error('Could not save the note. Keep this panel open and try again.');
+      // While a save fails, the text on screen can be the one that is not stored.
+      const isUnsaved = snapshot.content !== activeNote.content || workspace.isLocalSaving;
+      if (isUnsaved && !await workspace.saveNote({ ...activeNote, content: snapshot.content })) throw new UnsavedChangesError();
       workspace.setIsLocalSaving(false);
     }
   }
   // The shell snapshot may predate Tiptap's pending keystroke.
-  await flushWorkspaceChanges(capturedNote ? async () => {} : workspace.flushPendingSaves, workspace.syncDrafts, { type: view, id: file?.id, uid: file?.uid });
+  await flushFileChanges(capturedNote ? async () => {} : workspace.flushPendingSaves, workspace.syncDrafts, { type: view, id: file?.id, uid: file?.uid });
 }

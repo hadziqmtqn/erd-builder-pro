@@ -1,0 +1,100 @@
+import type { Draft } from './localPersistence';
+import { draftChain } from './draft-lineage';
+
+type DraftKey = Pick<Draft, 'type' | 'id' | 'owner_user_id'>;
+const keyOf = (draft: DraftKey) => `${draft.owner_user_id ?? ''}:${draft.type}:${draft.id}`;
+
+/** Uploads that the server did not take, by file; `updatedAt` tells whether the draft was edited since. Shared by the split-view panes. */
+const failures = new Map<string, { updatedAt: number; isRefused: boolean; at: number }>();
+
+/** With `isRefused` the server answered that this user cannot save the file, so sending the same draft again changes nothing. */
+export const noteFailedUpload = (draft: Draft, isRefused: boolean): void => {
+  failures.set(keyOf(draft), { updatedAt: draft.updated_at, isRefused, at: Date.now() });
+};
+/** Someone else saved first: the draft waits for the user's choice, not for the server. */
+export const noteConflictedUpload = (draft: Draft): void => { failures.delete(keyOf(draft)); };
+/** Whether the round of retries that began at `since` leaves this draft out: it was refused, or another editor just tried it. */
+export const isLeftOutOfRetry = (draft: Draft, since: number): boolean => {
+  const failure = failures.get(keyOf(draft));
+  return failure?.updatedAt === draft.updated_at && (failure.isRefused || failure.at >= since);
+};
+/** Whether the newest try to send this file failed. Its draft is safe in this browser and is sent later. */
+export const isUploadFailing = (draft: DraftKey): boolean => failures.has(keyOf(draft));
+
+/** How often drafts that the server did not take are sent again (BUG-200). */
+const RETRY_MS = 30_000;
+type RetryDrafts = (since: number) => Promise<void>;
+/** The page and every split-view pane. They share one timer, so a draft is sent once per round, also after its pane was closed. */
+const editors = new Set<RetryDrafts>();
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+const stopRetryTimer = () => {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+};
+
+export function addRetryingEditor(retry: RetryDrafts): () => void {
+  editors.add(retry);
+  return () => {
+    editors.delete(retry);
+    if (editors.size === 0) stopRetryTimer();
+  };
+}
+
+/** Starts the retries that wait for their time now, if there are any. */
+export async function retryUploadsNow(): Promise<void> {
+  if (!retryTimer) return;
+  stopRetryTimer();
+  const since = Date.now();
+  for (const retry of [...editors]) await retry(since);
+}
+
+export function retryUploadsLater(): void {
+  stopRetryTimer();
+  if (editors.size > 0) retryTimer = setTimeout(() => { void retryUploadsNow(); }, RETRY_MS);
+}
+
+const STORAGE_KEY = 'erd-builder-uploaded-drafts';
+interface UploadedDraft { chain: number; updatedAt: number; version: number | null }
+/** Null until this tab has read what an earlier page or another tab left. */
+let uploaded: Map<string, UploadedDraft> | null = null;
+
+function readUploaded(): Map<string, UploadedDraft> {
+  if (uploaded) return uploaded;
+  try {
+    uploaded = new Map(Object.entries(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')));
+  } catch {
+    uploaded = new Map();
+  }
+  return uploaded;
+}
+
+function writeUploaded(): void {
+  try {
+    if (readUploaded().size) localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(readUploaded())));
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch { /* the copy in this tab still works */ }
+}
+
+/**
+ * The server took this draft, but the browser could not write that down, for example because its storage is full. Without
+ * this note the draft would be sent again as based on the version before it, and the server would call the user's own
+ * upload someone else's change (BUG-200).
+ */
+export function noteUnmarkedUpload(draft: Draft, version: number | null): void {
+  readUploaded().set(keyOf(draft), { chain: draftChain(draft), updatedAt: draft.updated_at, version });
+  writeUploaded();
+}
+
+/** The upload that this draft is, or was edited on top of; null when the draft itself says everything. */
+export function unmarkedUpload(draft: Draft): { version: number | null; isUnchanged: boolean } | null {
+  const upload = readUploaded().get(keyOf(draft));
+  if (!upload || upload.chain !== draftChain(draft)) return null;
+  return { version: upload.version, isUnchanged: upload.updatedAt === draft.updated_at };
+}
+
+/** The draft is on the server and the browser knows it. */
+export function noteFinishedUpload(draft: Draft): void {
+  failures.delete(keyOf(draft));
+  if (readUploaded().delete(keyOf(draft))) writeUploaded();
+}

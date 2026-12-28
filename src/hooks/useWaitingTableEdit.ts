@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import type { Entity } from '@/types';
+import type { FlushOptions } from './useSaveBeforeLeaving';
 
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => Promise<void | boolean>;
 /**
@@ -12,7 +13,7 @@ interface WaitingTableEditParams {
   activeDiagramId: number | string | null;
   view: string;
   handleEntityUpdate: UpdateEntity;
-  flushAutoSave: () => Promise<void>;
+  flushAutoSave: (options?: FlushOptions) => Promise<void>;
   syncDrafts: () => Promise<void>;
 }
 
@@ -45,14 +46,14 @@ export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate,
 
   const flushAutoSaveRef = useRef(flushAutoSave);
   flushAutoSaveRef.current = flushAutoSave;
-  async function flushPendingSaves() {
+  async function flushPendingSaves(options: FlushOptions = {}) {
     do {
       if (waitingTableEditRef.current) {
         if (await waitingTableEditRef.current() === false) throw new Error('Could not save the diagram.');
-        await syncDrafts();
+        if (options.upload !== false) await syncDrafts();
       }
       // The version of now: an older one would save the canvas without the edit that was just sent.
-      await flushAutoSaveRef.current();
+      await flushAutoSaveRef.current(options);
       // Before the page has rendered an edit, only its own save knows about it.
       if ((await Promise.all(savesRef.current)).includes(false)) throw new Error('Could not save the diagram.');
       // The table can still be edited during the save and the upload.

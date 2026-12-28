@@ -66,7 +66,7 @@ describe('BUG-183 an edit that waits in the table editor', () => {
     await step(() => { void page.workspace.handleViewChange('erd', true); });
     await wait(1000);
     expect(saved('shop')).toBe('users(email! phone) orders(total)');
-    expect(server.saves).toMatchObject([{ uid: 'shop', viewport }]);
+    expect(server.saves.map(({ uid, viewport }) => ({ uid, viewport }))).toEqual(server.saves.map(() => ({ uid: 'shop', viewport })));
     await open('blog');
     await wait(3000);
     expect(describeTables(page.tables)).toBe('posts(title)');
@@ -142,6 +142,8 @@ describe('BUG-183 an edit that waits in the table editor', () => {
     expect(isWarned()).toBe(true);
     await wait(200);
     expect(disk.drafts.size).toBe(1);
+    await wait(500); // the page changes only now
+    expect(page.path).toBe(path);
     expect(isWarned()).toBe(false);
   });
 

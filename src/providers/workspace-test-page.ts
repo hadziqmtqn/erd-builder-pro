@@ -4,8 +4,8 @@ import { afterEach, beforeAll, beforeEach, vi } from 'vitest';
 // For the tests of the open ERD and its table editor.
 // Mounts the real workspace with the real React, but without a DOM: nothing below draws an element, so React only
 // needs an object to attach to. The browser's storage and the server are kept in memory, with some delay.
-const disk = vi.hoisted(() => ({ drafts: new Map<string, any>(), files: {} as Record<string, any>, isFull: false, delay: 1 }));
-const server = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as { uid: string; entities: any[]; relationships: any[]; viewport: any }[], delay: 0, answer: null as null | (() => Response), auth: {} as any }));
+const disk = vi.hoisted(() => ({ drafts: new Map<string, any>(), files: {} as Record<string, any>, isFull: false, refusals: 0, failsToMark: false, delay: 1 }));
+const server = vi.hoisted(() => ({ files: {} as Record<string, any>, saves: [] as { uid: string; entities: any[]; relationships: any[]; viewport: any }[], delay: 0, answer: null as null | (() => Response), refuse: null as null | (() => Response), auth: {} as any }));
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
 
 vi.mock('@/lib/localPersistence', async () => {
@@ -14,19 +14,20 @@ vi.mock('@/lib/localPersistence', async () => {
   const store: Record<string, (...args: any[]) => unknown> = {
     getDraft: (type: string, id: string) => disk.drafts.get(draftKey(type, id)),
     saveDraft: (type: string, id: string, data: string, isPending: boolean, base: any, updatedAt: number) => {
-      if (disk.isFull) throw new Error('No space left');
+      if (disk.isFull) { disk.refusals++; throw new Error('No space left'); }
       const key = draftKey(type, id);
       disk.drafts.set(key, { type, id, data, sync_pending: isPending, updated_at: updatedAt, ...draftLineage(disk.drafts.get(key), base, updatedAt) });
     },
     getAllPendingSyncs: () => [...disk.drafts.values()].filter(draft => draft.sync_pending),
     markSynced: (sent: any, version: number) => {
+      if (disk.failsToMark) throw new Error('No space left');
       const draft = disk.drafts.get(draftKey(sent.type, sent.id));
       Object.assign(draft, { base_version: version, sync_pending: draft.updated_at !== sent.updated_at });
     },
     getResource: (id: string) => disk.files[id],
     getAllResources: (type: string) => Object.values(disk.files).filter(file => file.type === type),
     saveResource: (file: any) => {
-      if (disk.isFull) throw new Error('No space left');
+      if (disk.isFull) { disk.refusals++; throw new Error('No space left'); }
       disk.files[file.id] = file;
     },
   };
@@ -45,9 +46,16 @@ vi.mock('@/lib/api', async original => ({
   ...await original<typeof import('@/lib/api')>(),
   apiFetch: async (path: string, init?: RequestInit) => {
     await sleep(server.delay);
-    const [, uid] = path.match(/^\/api\/(?:diagrams|notes)(?:\/save)?\/([^/?]+)$/) ?? [];
+    const [, uid] = path.match(/^\/api\/(?:diagrams|notes|flowcharts|drawings)(?:\/save)?\/([^/?]+)$/) ?? [];
     if (!uid) return Response.json(path.includes('/events') ? null : { data: [], total: 0 }, { status: path.includes('/events') ? 404 : 200 });
+    if (init?.method && server.refuse) return server.refuse();
     if (init?.method !== 'POST' && server.answer) return server.answer();
+    if (init?.method === 'PUT') {
+      const { title: _title, expectedVersion, ...content } = JSON.parse(String(init.body));
+      const file = server.files[uid];
+      if (expectedVersion !== file.version) return Response.json({ currentVersion: file.version }, { status: 409 });
+      server.files[uid] = { ...file, ...content, version: file.version + 1 };
+    }
     if (init?.method === 'POST') {
       const { entities, relationships, viewport, expectedVersion } = JSON.parse(String(init.body));
       const { version } = server.files[uid];
@@ -63,7 +71,8 @@ vi.mock('@/components/pages/NotesPage', () => ({ NotesPage: () => null }));
 vi.mock('@/components/pages/DashboardPage', () => ({ DashboardPage: () => null }));
 vi.mock('@/components/pages/FlowchartPage', () => ({ FlowchartPage: () => null }));
 const told = vi.hoisted(() => vi.fn());
-vi.mock('sonner', () => ({ toast: Object.assign(() => {}, { success() {}, error: told, info() {}, warning() {}, message() {}, dismiss() {} }) }));
+const dismissed = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: Object.assign(() => {}, { success() {}, error: told, info() {}, warning() {}, message() {}, dismiss: dismissed }) }));
 
 import { ReactFlowProvider, useStoreApi } from '@xyflow/react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -119,15 +128,20 @@ async function wait(ms: number) {
 const step = async (run: () => unknown) => { await act(async () => { await run(); }); };
 
 let root: Root;
-/** Opens the ERD `shop`, with the editor of its table `users`. A second ERD, `blog`, and a Note exist too. */
+/** Opens the ERD `shop`, with the editor of its table `users`. A second ERD, `blog`, a Note, a Flowchart and a Drawing exist too. */
 async function openShop({ isGuest = false } = {}, relationships: object[] = []) {
   const file = (uid: string, ...entities: Entity[]) => ({ type: 'erd', id: uid, uid, name: uid, version: 1, source_type: 'blank', can_edit: true, entities, relationships: uid === 'shop' ? relationships : [] });
+  const others = () => ({
+    plan: { type: 'notes', id: 'plan', uid: 'plan', title: 'Plan', content: '', version: 1 },
+    flow: { type: 'flowchart', id: 'flow', uid: 'flow', title: 'Flow', data: '{"nodes":[],"edges":[]}', version: 1 },
+    sketch: { type: 'drawings', id: 'sketch', uid: 'sketch', title: 'Sketch', data: '{"elements":[]}', version: 1 },
+  });
   const files = () => ({ shop: file('shop', table('users', 'email', 'phone'), table('orders', 'total')), blog: file('blog', table('posts', 'title')) });
   Object.assign(server, {
-    files: { ...files(), plan: { id: 'plan', uid: 'plan', title: 'Plan', content: '', version: 1 } }, saves: [], delay: 100, answer: null,
+    files: { ...files(), ...others() }, saves: [], delay: 100, answer: null, refuse: null,
     auth: { isAuthenticated: true, isGuest, user: { id: 'u1', email: 'user@example.com' } },
   });
-  Object.assign(disk, { drafts: new Map(), files: isGuest ? files() : {}, isFull: false, delay: 1 });
+  Object.assign(disk, { drafts: new Map(), files: isGuest ? { ...files(), ...others() } : {}, isFull: false, refusals: 0, failsToMark: false, delay: 1 });
   const noElement = { nodeType: 1, tagName: 'DIV', addEventListener() {}, removeEventListener() {}, ownerDocument: document };
   root = createRoot(noElement as unknown as HTMLElement);
   await step(() => root.render(h(MemoryRouter, { initialEntries: ['/diagrams/shop'], children: h(ReactFlowProvider, null,
@@ -178,6 +192,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   told.mockClear();
+  dismissed.mockClear();
 });
 
-export { disk, server, told, table, describeTables, page, wait, step, root, openShop, clickRequired, rename, open, saved, isWarned, uploads };
+export { disk, server, told, dismissed, table, describeTables, page, wait, step, root, openShop, clickRequired, rename, open, saved, isWarned, uploads };

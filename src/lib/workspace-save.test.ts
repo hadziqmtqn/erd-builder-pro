@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { localPersistence } from './localPersistence';
-import { flushWorkspaceChanges } from './workspace-save';
+import { noteConflictedUpload, noteFailedUpload } from './draft-uploads';
+import { flushFileChanges, flushWorkspaceChanges } from './workspace-save';
 
 vi.mock('./localPersistence', () => ({ localPersistence: { getAllPendingSyncs: vi.fn() } }));
 
@@ -30,5 +31,15 @@ describe('SH-002 workspace save gate', () => {
     vi.mocked(localPersistence.getAllPendingSyncs).mockResolvedValue(retained);
     await expect(flushWorkspaceChanges(async () => {}, async () => {}, currentFile)).resolves.toBeUndefined();
     expect(retained).toHaveLength(2);
+  });
+
+  it('lets another file open while the server does not take the draft, but not while the user has to choose a version (BUG-200)', async () => {
+    const draft = { type: 'notes', id: 7, updated_at: 1 } as any;
+    vi.mocked(localPersistence.getAllPendingSyncs).mockResolvedValue([draft]);
+    noteFailedUpload(draft, false);
+    await expect(flushFileChanges(async () => {}, async () => {}, currentFile)).resolves.toBeUndefined();
+    await expect(flushWorkspaceChanges(async () => {}, async () => {}, currentFile)).rejects.toThrow('pending changes');
+    noteConflictedUpload(draft);
+    await expect(flushFileChanges(async () => {}, async () => {}, currentFile)).rejects.toThrow('pending changes');
   });
 });

@@ -4,6 +4,7 @@ import { Entity, DraftType } from '@/types';
 import { getDraftOwner } from '@/lib/localPersistence';
 import type { OpenFileEdits } from '@/lib/open-file-edits';
 import { BroadcastMessageType } from './useBroadcastChannel';
+import type { FlushOptions } from './useSaveBeforeLeaving';
 
 export interface UseAutoSaveParams {
   saveCounter: number;
@@ -76,15 +77,17 @@ export function useAutoSave(params: UseAutoSaveParams) {
       if (document.visibilityState === 'hidden' && isLocalSavingRef.current) {
         if (view === 'erd' && activeDiagramId) {
           const timer = saveTimeoutRef.current;
-          saveCanvas(nodes, edges).then(() => {
+          saveCanvas(nodes, edges).then(isSaved => {
             if (saveTimeoutRef.current === timer) setIsLocalSaving(false);
+            if (!isSaved) return;
             triggerDebouncedSync();
           });
         } else if (view === 'notes' && activeNoteUid) {
           const n = notes.find(n => String(n.uid) === String(activeNoteUid));
           if (n) {
-            saveNote(n).then(() => {
+            saveNote(n).then(isSaved => {
               setIsLocalSaving(false);
+              if (isSaved === false) return;
               triggerDebouncedSync();
             });
           }
@@ -96,8 +99,9 @@ export function useAutoSave(params: UseAutoSaveParams) {
         } else if (view === 'flowchart' && activeFlowchartId) {
           const f = flowcharts.find(f => String(f.id) === String(activeFlowchartId) || (f.uid && String(f.uid) === String(activeFlowchartId)));
           if (f) {
-            saveFlowchart(f).then(() => {
+            saveFlowchart(f).then(isSaved => {
               setIsLocalSaving(false);
+              if (isSaved === false) return;
               triggerDebouncedSync();
             });
           }
@@ -158,9 +162,11 @@ export function useAutoSave(params: UseAutoSaveParams) {
         return;
       }
 
-      await saveCanvas(nodesRef.current, edgesRef.current);
+      const isSaved = await saveCanvas(nodesRef.current, edgesRef.current);
       lastSaveCallRef.current = Date.now();
       if (saveTimeoutRef.current === timer) setIsLocalSaving(false);
+      // `FailedSaves` has the canvas now, and tries it again (BUG-200).
+      if (!isSaved) return;
       triggerDebouncedSync();
       broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.ERD, activeDiagramId);
     }, 800);
@@ -196,7 +202,8 @@ export function useAutoSave(params: UseAutoSaveParams) {
       if (getDraftOwner() !== owner) return;
       lastProcessedCounterRef.current = saveCounter;
       const canvas = sent ?? { nodes, edges };
-      void saveCanvas(canvas.nodes, canvas.edges).then(() => {
+      void saveCanvas(canvas.nodes, canvas.edges).then(isSaved => {
+        if (!isSaved) return;
         lastSaveCallRef.current = Date.now();
         triggerDebouncedSync();
         broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.ERD, activeDiagramId);
@@ -212,24 +219,34 @@ export function useAutoSave(params: UseAutoSaveParams) {
     const timer = flowchartsSaveTimeoutRef.current;
     if (timer) clearTimeout(timer);
     const f = flowcharts.find(f => String(f.id) === String(id) || (f.uid && String(f.uid) === String(id)));
-    if (f ? !await saveFlowchart(f) : view === 'flowchart') throw new Error('Could not save the flowchart.');
+    if (f && !await saveFlowchart(f)) {
+      // Its edit waits for `FailedSaves` now, not for a timer (BUG-200).
+      if (flowchartsSaveTimeoutRef.current === timer) flowchartsSaveTimeoutRef.current = null;
+      throw new Error('Could not save the flowchart.');
+    }
+    if (!f && view === 'flowchart') throw new Error('Could not save the flowchart.');
     if (flowchartsSaveTimeoutRef.current === timer) flowchartEdits.waiting = null;
   }
 
-  async function flushPendingSaves() {
+  async function flushPendingSaves(options: FlushOptions = {}) {
     if (!isLocalSavingRef.current) return;
 
     const timer = saveTimeoutRef.current;
     if (timer) clearTimeout(timer);
-    // The timer of a Note goes on: until it fires, only the timer has the new text.
+    // The text of a Note that waits for its timer was saved before this, by `saveNoteNow`.
 
     try {
       if (view === 'erd' && activeDiagramId) {
-        if (!await saveCanvas(nodes, edges)) throw new Error('Could not save the diagram.');
+        const isSaved = await saveCanvas(nodes, edges);
         if (lastProcessedCounterRef.current !== saveCounter) {
           // Its timer no longer runs. Left pending, this edit would save the file that opens next.
           lastProcessedCounterRef.current = saveCounter;
-          broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.ERD, activeDiagramId);
+          if (isSaved) broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.ERD, activeDiagramId);
+        }
+        if (!isSaved) {
+          // `FailedSaves` has the canvas now, and tries it again (BUG-200).
+          if (saveTimeoutRef.current === timer) saveTimeoutRef.current = null;
+          throw new Error('Could not save the diagram.');
         }
       } else if (view === 'notes' && activeNoteUid) {
         const n = notes.find(n => String(n.uid) === String(activeNoteUid));
@@ -248,9 +265,9 @@ export function useAutoSave(params: UseAutoSaveParams) {
 
     lastSaveCallRef.current = Date.now();
     if (view !== 'drawings' && saveTimeoutRef.current === timer) setIsLocalSaving(false);
-    await syncDrafts();
+    if (options.upload !== false) await syncDrafts();
     // The canvas can still be edited during the save and the upload: save that edit too before the file is left.
-    if (saveTimeoutRef.current !== timer) await flushPendingSavesRef.current();
+    if (saveTimeoutRef.current !== timer) await flushPendingSavesRef.current(options);
   }
 
   const flushPendingSavesRef = useRef(flushPendingSaves);

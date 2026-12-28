@@ -239,14 +239,10 @@ class LocalPersistence {
 
   async saveResource(resource: any): Promise<void> {
     const db = await this.init();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction('resources', 'readwrite');
-      const store = transaction.objectStore('resources');
-      const request = store.put(resource);
-
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
+    const transaction = db.transaction('resources', 'readwrite');
+    transaction.objectStore('resources').put(resource);
+    // Only the end of the transaction says that it is stored: a full storage can still refuse it after the request.
+    return transactionDone(transaction);
   }
 
   async deleteResource(id: string | number): Promise<void> {

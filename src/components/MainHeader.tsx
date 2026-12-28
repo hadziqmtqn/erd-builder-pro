@@ -233,8 +233,11 @@ export const MainHeader = React.memo(({
         {!!location.pathname.match(/^\/(notes|diagrams|drawings|flowcharts)\/[^/]+$/) && (
           <div className="flex items-center gap-1 sm:gap-2">
             {!isPublicView && syncError && (
-              <span role="status" title="Changes saved locally, but cloud sync failed. We'll retry automatically." className="flex shrink-0 items-center gap-1 text-destructive">
-                <CloudOff className="size-4" /><span className="hidden lg:inline text-xs">Sync Failed</span>
+              <span role="status" className="flex shrink-0">
+                <button type="button" onClick={onSave} title="Saved in this browser, but not on the server yet. We'll retry automatically."
+                  className="flex cursor-pointer items-center gap-1 rounded-sm text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                  <CloudOff aria-hidden className="size-4" /><span className="sr-only text-xs lg:not-sr-only">Sync Failed</span>
+                </button>
               </span>
             )}
 

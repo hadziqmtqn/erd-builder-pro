@@ -267,6 +267,7 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
         setDrawingsTotal(prev => Math.max(0, prev - 1));
         if (activeDrawingUid === uid) setActiveDrawingUid(null);
         toast.success('Drawing moved to trash');
+        return true;
       }
     } catch (err) {}
   };

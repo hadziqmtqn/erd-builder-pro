@@ -274,6 +274,7 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
         setNotesTotal(prev => Math.max(0, prev - 1));
         if (activeNoteUid === uid) setActiveNoteUid(null);
         toast.success('Note moved to trash');
+        return true;
       }
     } catch (err) {}
   };
