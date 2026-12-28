@@ -7,6 +7,7 @@ import * as catalogsService from "./catalogs.service.js";
 import { quoteIdentifier, tableSqlFor } from "./record-helpers.js";
 import { buildConstraintStatements, buildCreateTableSql, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
 import { buildIndexStatements } from "./structure-index.js";
+import { settingsToRun } from "./mysql-settings.js";
 import { readSql } from "./sql-reader.js";
 import type { DbType } from "../../lib/db-connectors/types.js";
 import { logger } from "../../lib/logger.js";
@@ -31,8 +32,9 @@ const OTHER_DATABASE: Record<DbType, { signs: RegExp; message: string }> = {
   },
 };
 const SUPPORTED_STATEMENT = /^(create\s+(table|(?:(?:unique|fulltext|spatial)\s+)?index)|alter\s+table|drop\s+table|drop\s+index|truncate\s+table|insert\s+into|set\s+foreign_key_checks|pragma\s+foreign_keys|begin|commit|rollback)\b/i;
-const MYSQL_DUMP_CONTROL = /^(set\s+(?:(?:@@(?:session\.)?(?:sql_log_bin|foreign_key_checks|unique_checks|sql_mode|time_zone|character_set_[a-z_]+|collation_[a-z_]+))|(?:@@global\.gtid_purged)|(?:@[_a-z][\w$]*))(?:\s|=)|set\s+(?:names|sql_mode|time_zone|foreign_key_checks|unique_checks|character_set_[a-z_]+|collation_[a-z_]+|autocommit|sql_notes)\b|lock\s+tables\b|unlock\s+tables\b)/i;
-const POSTGRES_TABLE_COMMENT = /^comment\s+on\s+table\b/i;
+const MYSQL_STATEMENT = /^(?:(?:un)?lock\s+tables|start\s+transaction)\b/i;
+const POSTGRES_STATEMENT = /^(?:comment\s+on\s+table|start\s+transaction)\b/i;
+const NOT_RUN = /^(?:begin|commit|rollback|start\s+transaction|(?:un)?lock\s+tables)\b/i;
 // In /*!50000grant … */, the word follows the version of the comment.
 const FORBIDDEN_WORDS = /(?:\b|!\d+)(create\s+function|create\s+procedure|grant|revoke|copy\s+|attach\s+database|load_file|into\s+outfile)\b/i;
 // The same words, for code without values and names: a statement is forbidden where it starts, a function or clause anywhere.
@@ -41,27 +43,30 @@ const FORBIDDEN_CODE = /(?:^|;)\s*(?:create\s+(?:function|procedure)|grant|revok
 const QUOTED_LOAD_FILE = /([`"])load_file\1/gi;
 
 const isSupported = (type: DbType, statement: string) => SUPPORTED_STATEMENT.test(statement)
-  || (type === "mysql" && MYSQL_DUMP_CONTROL.test(statement))
-  || (type === "postgresql" && POSTGRES_TABLE_COMMENT.test(statement));
+  || (type === "mysql" && MYSQL_STATEMENT.test(statement))
+  || (type === "postgresql" && POSTGRES_STATEMENT.test(statement));
 
 /** The statements of an imported file that are to be run, one by one. `sqlMode` is the `sql_mode` of a MySQL connection. */
 export function validateImportSql(type: DbType, sql: string, sqlMode = "") {
   if (!sql.trim()) throw new Error("SQL file is empty");
   if (Buffer.byteLength(sql, "utf8") > MAX_SQL_IMPORT_BYTES) throw new Error("SQL file is too large. Maximum size is 25 MB");
-  const { code, statements: read, uncertain } = readSql(type, sql, sqlMode);
-  const statements = read.map(statement => statement.text);
+  const { code, statements, uncertain } = readSql(type, sql, sqlMode);
   if (statements.length === 0) throw new Error("No SQL statements found");
   // Where the database may read the file differently, a word counts wherever it is.
   if (OTHER_DATABASE[type].signs.test(uncertain ? sql : code)) throw new Error(OTHER_DATABASE[type].message);
-  if (!statements.every(statement => isSupported(type, statement))) throw new Error("Only table import SQL is supported");
+  if (!statements.every(({ text, settings }) => settings || isSupported(type, text))) throw new Error("Only table import SQL is supported");
   const forbidden = FORBIDDEN_CODE.test(code)
     || (uncertain && FORBIDDEN_WORDS.test(sql))
     // In a value or comment, the quotes are hidden in the code.
     || [...sql.matchAll(QUOTED_LOAD_FILE)].some(({ index }) => code[index] === sql[index]);
   if (forbidden) throw new Error("Unsupported SQL statement in import file");
   return statements
-    .filter(statement => !/^(begin|commit|rollback)\b/i.test(statement))
-    .filter(statement => !(type === "mysql" && /^(?:set\s+(?:@[_a-z][\w$]*|@@(?:session\.sql_log_bin|global\.gtid_purged)\b)|lock\s+tables\b|unlock\s+tables\b)/i.test(statement)));
+    .filter(({ text }) => !NOT_RUN.test(text))
+    .map(({ text, settings, sqlMode: mode }) => {
+      if (settings) return settingsToRun(settings);
+      return type === "mysql" ? normalizeMySqlCreateTableDefaults(text, mode) : text;
+    })
+    .filter(Boolean);
 }
 
 /** Runs one statement. `run` would run every statement in the text. */
@@ -272,12 +277,11 @@ export async function importStructureSql(req: ExpressRequest, res: ExpressRespon
           (await getConnector(info.type).fetchSchema(client, info)).map((table: any) => String(table.table_name).toLowerCase()),
         );
         const createdTables = extractMySqlCreatedTables(statements);
-        const executableStatements = statements.map(statement => normalizeMySqlCreateTableDefaults(statement, sqlMode));
         try {
-          // A SET NAMES in an earlier file stays on a connection that is used again.
+          // The way the file was read and checked. The connection may have been used before.
           await (client as any).execute("SET character_set_client = utf8mb4");
           await (client as any).execute("SET FOREIGN_KEY_CHECKS=0");
-          for (const sql of executableStatements) await (client as any).execute(sql);
+          for (const sql of statements) await (client as any).execute(sql);
         } catch (err) {
           await (client as any).execute("SET FOREIGN_KEY_CHECKS=0");
           for (const table of [...createdTables].reverse()) {
@@ -287,8 +291,8 @@ export async function importStructureSql(req: ExpressRequest, res: ExpressRespon
           }
           throw err;
         } finally {
-          // A file that stops halfway leaves its own settings behind in this pooled session, and TIMESTAMP values depend on them.
-          await (client as any).execute("SET FOREIGN_KEY_CHECKS=1, time_zone=DEFAULT, sql_mode=DEFAULT");
+          // The settings of the file end with this session. In the pool, the next request would get them.
+          (client as any).destroy();
         }
       } else {
         await changeSqliteFile(info.database, db => {

@@ -98,7 +98,7 @@ describe("validateImportSql", () => {
     expect(() => validateImportSql("sqlite", "CREATE TABLE users (id int) ENGINE=InnoDB;")).toThrow("incompatible with SQLite");
   });
 
-  it("accepts common MySQL dump controls and ignores non-table dump metadata", () => {
+  it("accepts common MySQL dump controls and leaves out the ones that do not change the rows", () => {
     const statements = validateImportSql("mysql", [
       "# mysqldump",
       "SET @OLD_SQL_MODE=@@SQL_MODE;",
@@ -111,6 +111,7 @@ describe("validateImportSql", () => {
     ].join("\n"));
 
     expect(statements).toEqual([
+      "SET @OLD_SQL_MODE=@@SQL_MODE",
       "DROP TABLE IF EXISTS `users`",
       "CREATE TABLE `users` (`id` int)",
       "INSERT INTO `users` VALUES (1)",

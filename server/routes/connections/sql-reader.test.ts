@@ -133,7 +133,7 @@ describe("readSql for MySQL", () => {
 
   it("keeps the content of version comments in the code, because the server runs it", () => {
     const { code, statements, uncertain } = readSql("mysql", [
-      "/*!40101 SET SQL_MODE='ANSI_QUOTES' */;",
+      "/*!40101 SET SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;",
       "CREATE TABLE t (id int) /*!50100 PARTITION BY HASH (id) */;",
       "INSERT INTO t VALUES (/*!50000LOAD_FILE('a')*/) /*M!100100 , (REVOKE) */;",
     ].join("\n"));
@@ -141,6 +141,7 @@ describe("readSql for MySQL", () => {
     expect(code).toMatch(/\bLOAD_FILE\('~'\)/);
     expect(code).toContain("REVOKE");
     expect(statements.map(statement => statement.text)).toEqual([
+      "SET SQL_MODE='NO_AUTO_VALUE_ON_ZERO'",
       "CREATE TABLE t (id int) /*!50100 PARTITION BY HASH (id) */",
       "INSERT INTO t VALUES (/*!50000LOAD_FILE('a')*/) /*M!100100 , (REVOKE) */",
     ]);
@@ -156,6 +157,8 @@ describe("readSql for MySQL", () => {
     "SET NAMES utf8mb4", "SET NAMES 'utf8' COLLATE 'utf8_general_ci'", "SET FOREIGN_KEY_CHECKS=0", "SET AUTOCOMMIT = 0", 'SET time_zone = "+00:00"',
     'SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO"', "SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='STRICT_TRANS_TABLES,NO_ZERO_DATE'",
     "SET @@SESSION.SQL_LOG_BIN= 0", "SET @@GLOBAL.GTID_PURGED=/*!80000 '+'*/ ''", "SET character_set_client = utf8mb4",
+    // Import SQL does not run these: the text is always sent as UTF-8.
+    "SET NAMES gbk", "SET NAMES DEFAULT", "SET character_set_client = sjis",
   ])("goes on after a setting that does not change how SQL is read: %s", statement => {
     expect(readSql("mysql", `${statement}; SELECT 1`).uncertain).toBe(false);
   });
@@ -163,20 +166,22 @@ describe("readSql for MySQL", () => {
   it.each([
     "SET sql_mode='NO_BACKSLASH_ESCAPES'", "SET sql_mode = 'ansi'", "SET sql_mode=1048576", "SET sql_mode=@@GLOBAL.sql_mode",
     "SET foreign_key_checks=0, sql_mode='ANSI_QUOTES'", "SET foreign_key_checks=0, `sql_mode`='ANSI_QUOTES'",
-    "SET foreign_key_checks=0 /*!50000 , sql_mode='ANSI_QUOTES' */", "SET NAMES gbk", "SET NAMES DEFAULT", "SET character_set_client = sjis",
+    "SET foreign_key_checks=0 /*!50000 , sql_mode='ANSI_QUOTES' */", "/*!40101 SET sql_mode='ANSI_QUOTES' */",
   ])("is not certain after a setting that can change how SQL is read: %s", statement => {
     expect(readSql("mysql", `${statement}; SELECT 1`).uncertain).toBe(true);
   });
 
-  it("is not certain when the file replaces an unusual SQL mode of the connection", () => {
-    expect(readSql("mysql", "SET sql_mode=''; SELECT 1", "NO_BACKSLASH_ESCAPES").uncertain).toBe(true);
+  it("goes on in the SQL mode that the file sets", () => {
+    const { statements, uncertain } = readSql("mysql", String.raw`SELECT 'C:\'; SET sql_mode=''; SELECT 'it\'s; one'; SELECT 2`, "NO_BACKSLASH_ESCAPES");
+    expect(statements).toHaveLength(4);
+    expect(uncertain).toBe(false);
   });
 });
 
 describe("speed", () => {
   // Reading the rest of the file again at every character would take minutes here.
   it.each(DIALECTS)("reads long runs of unusual text in one pass (%s)", type => {
-    for (const part of ["'", "/*", "/*!", "$", "$a$ ", "E'a' ", "--", ":", "@a", "[", "\"a\" "]) {
+    for (const part of ["'", "/*", "/*!", "$", "$a$ ", "E'a' ", "--", ":", "@a", "[", "\"a\" ", "SET @a=1;", "SET a=(", "/*!1 SET a=1 */;", ":="]) {
       readSql(type, part.repeat(Math.floor(300_000 / part.length)));
     }
   }, 20_000);

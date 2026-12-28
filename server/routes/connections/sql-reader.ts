@@ -1,13 +1,18 @@
-import { mysqlToken, settingChangesReading } from './sql-reader-mysql.js';
+import { readSettings, type MySqlSession, type MySqlSetting } from './mysql-settings.js';
+import { mysqlToken } from './sql-reader-mysql.js';
 import { closingQuote, isLineComment, lineComment, quoted, unclosedComment, type SqlToken } from './sql-reader-tokens.js';
 
 export type SqlDialect = 'mysql' | 'postgresql' | 'sqlite';
 
 export type SqlStatement = {
-  /** What to send to the database: the statement without the comments before it. */
+  /** What to send to the database: the statement without the comments before it. A MySQL SET has no comments in it either. */
   text: string;
   /** `text` with its values, quoted names and comments blanked out; the same length as `text`. */
   code: string;
+  /** The `sql_mode` that a MySQL statement was read in. */
+  sqlMode: string;
+  /** The settings of a MySQL SET statement. Empty if MySQL may find other settings in it. */
+  settings?: MySqlSetting[];
 };
 
 export type SqlReading = {
@@ -19,10 +24,13 @@ export type SqlReading = {
 };
 
 const SEMICOLON = 59;
+const COLON = 58;
+const EQUALS = 61;
 const TILDE = 126;
 const SPACE = 32;
 
 const isWordStart = (c: number) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c === 95 || c >= 128;
+const isSet = (sql: string, at: number) => /^set\b/i.test(sql.slice(at, at + 4));
 const isWordPart = (c: number) => isWordStart(c) || (c >= 48 && c <= 57) || c === 36;
 
 /** The value starting at an E'…': its parts on the next lines have backslash escapes too. */
@@ -119,27 +127,42 @@ function sqliteToken(sql: string, at: number): SqlToken | null {
  * Splits a SQL file into statements and hides its values, quoted names and comments, by the rules of the database that
  * will run it. Those differ: 'C:\' ends at its second quote in PostgreSQL and SQLite, but not in MySQL.
  *
- * PostgreSQL is read with `standard_conforming_strings` on, its default. `sqlMode` is the `sql_mode` of a MySQL connection.
+ * PostgreSQL is read with `standard_conforming_strings` on, its default. `sqlMode` is the `sql_mode` of a MySQL connection,
+ * and the reading follows the SET statements that change it. The text itself has to reach MySQL as UTF-8.
  */
 export function readSql(type: SqlDialect, sql: string, sqlMode = ''): SqlReading {
   const masked = new Uint16Array(sql.length);
   for (let i = 0; i < sql.length; i += 1) masked[i] = sql.charCodeAt(i);
-  const tokenAt = type === 'mysql' ? mysqlToken(sqlMode) : type === 'postgresql' ? postgresToken : sqliteToken;
-  const ranges: [number, number][] = [];
+  let tokenAt = type === 'mysql' ? mysqlToken(sqlMode) : type === 'postgresql' ? postgresToken : sqliteToken;
+  const found: (Omit<SqlStatement, 'code'> & { from: number })[] = [];
+  const session: MySqlSession = { sqlMode, variables: new Map() };
   let uncertain = sql.includes('\0');
   let start = -1;
   let at = 0;
   // The end of the MySQL version comment being read, whose content stays in the code: /*!50100 PARTITION BY … */
   let versionEnd = -1;
+  // The first code of a statement that is still inside version comments. Of those, only /*!40101 SET … */ is a statement.
+  let versionStart = -1;
+  let unsure = false;
 
   const finish = (end: number) => {
-    if (start !== -1) {
-      ranges.push([start, end]);
-      if (type === 'mysql' && /^set\b/i.test(sql.slice(start, start + 4))) {
-        uncertain ||= settingChangesReading(sql.slice(start, end), decode(masked.subarray(start, end)), sqlMode);
+    const from = start === -1 && isSet(sql, versionStart) ? versionStart : start;
+    if (type === 'mysql' && isSet(sql, from)) {
+      const setCode = decode(masked.subarray(from, end));
+      // A server skips the version comments of a newer one. Without the comments, it reads what is read here.
+      const text = sql.slice(from, end).replace(/[^]/g, (character, i) => (setCode[i] === ' ' ? ' ' : character)).trimEnd();
+      unsure ||= session.sqlMode === null && text.includes('\\');
+      const settings = readSettings(text, setCode.slice(0, text.length), session);
+      found.push({ from, text, sqlMode, settings: unsure ? [] : settings });
+      if (session.sqlMode === null) unsure = true;
+      else {
+        sqlMode = session.sqlMode;
+        tokenAt = mysqlToken(sqlMode);
       }
-    }
-    start = -1;
+    } else if (from !== -1) found.push({ from, text: sql.slice(from, end).trimEnd(), sqlMode });
+    uncertain ||= unsure;
+    unsure = false;
+    start = versionStart = -1;
   };
 
   while (at < sql.length) {
@@ -152,7 +175,7 @@ export function readSql(type: SqlDialect, sql: string, sqlMode = ''): SqlReading
     const c = masked[at];
     if (c === SEMICOLON) {
       if (versionEnd === -1) finish(at);
-      else uncertain = true;
+      else unsure = true;
       at += 1;
       continue;
     }
@@ -161,10 +184,10 @@ export function readSql(type: SqlDialect, sql: string, sqlMode = ''): SqlReading
       continue;
     }
     const token = tokenAt(sql, at);
-    if (token?.uncertain) uncertain = true;
+    if (token?.uncertain) unsure = true;
     if (token && versionEnd !== -1 && (token.end > versionEnd || token.versionEnd)) {
       // A server that skips the version comment ends it at the first end mark, a server that runs it does not.
-      uncertain = true;
+      unsure = true;
       at += 1;
       continue;
     }
@@ -175,6 +198,9 @@ export function readSql(type: SqlDialect, sql: string, sqlMode = ''): SqlReading
       continue;
     }
     if (start === -1 && versionEnd === -1) start = at;
+    if (versionStart === -1) versionStart = at;
+    // An assignment inside a statement, such as SELECT @a:=1, can change any variable.
+    if (c === COLON && masked[at + 1] === EQUALS) for (const name of session.variables.keys()) session.variables.set(name, null);
     if (token?.kind === 'quoted') {
       masked.fill(TILDE, at + 1, token.end - 1);
       if (!'\'"`['.includes(sql[at])) masked[at] = masked[token.end - 1] = 39;
@@ -191,10 +217,7 @@ export function readSql(type: SqlDialect, sql: string, sqlMode = ''): SqlReading
   finish(sql.length);
 
   const code = decode(masked);
-  const statements = ranges.map(([from, end]) => {
-    const text = sql.slice(from, end).trimEnd();
-    return { text, code: code.slice(from, from + text.length) };
-  });
+  const statements = found.map(({ from, ...statement }) => ({ ...statement, code: code.slice(from, from + statement.text.length) }));
   return { code, statements, uncertain };
 }
 
