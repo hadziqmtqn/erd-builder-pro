@@ -35,7 +35,7 @@ async function exportAndImport(info: ConnectionInfo) {
   const { columns, rows } = await call(queryRecords, { table: "values_source", timeZone: EXPORT_TIME_ZONE });
   const frame = insertFrame(info.type, EXPORT_TIME_ZONE);
   const lines = rows.map((row: any) => insertStatement(info.type, quoteName(info.type, "values_copy"), insertColumns(table, columns), row));
-  await call(importStructureSql, { sql: `${frame.start}${lines.join("\n")}\n${frame.end}` });
+  await call(importStructureSql, { file: Buffer.from(`${frame.start}${lines.join("\n")}\n${frame.end}`).toString("base64") });
   return rows[0];
 }
 

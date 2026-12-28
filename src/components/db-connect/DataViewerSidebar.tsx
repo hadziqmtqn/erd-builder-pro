@@ -1,6 +1,7 @@
 import { memo, RefObject, useState } from 'react';
 import { AlertCircle, ChevronDown, Database, FileUp, Plus, Search, TableIcon, Trash2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { fileToBase64 } from '@/lib/file-base64';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
@@ -112,12 +113,12 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
     try {
       setIsImporting(true);
       setImportProgress(20);
-      const sql = await importFile.text();
+      const file = await fileToBase64(importFile);
       setImportProgress(45);
       const res = await apiFetch(`/api/catalogs/${connectionId}/structure/import-sql`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sql, confirmation: importConfirmation }),
+        body: JSON.stringify({ file, confirmation: importConfirmation }),
       });
       setImportProgress(80);
       const data = await res.json();

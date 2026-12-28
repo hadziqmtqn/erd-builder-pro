@@ -192,7 +192,7 @@ describe("importing the file", () => {
 
   const send = async (sql: string) => {
     const res: any = { status: vi.fn(() => res), json: vi.fn() };
-    await importStructureSql({ user: { id: "u1" }, params: { id: "1" }, body: { sql, confirmation: "IMPORT" } } as any, res);
+    await importStructureSql({ user: { id: "u1" }, params: { id: "1" }, body: { file: Buffer.from(sql).toString("base64"), confirmation: "IMPORT" } } as any, res);
     return res.json.mock.calls[0][0];
   };
   const sqliteFile = async (...statements: string[]) => {
@@ -334,7 +334,7 @@ describe("importing the file", () => {
       .toEqual({ error: "Only table import SQL is supported" });
     expect(await send(String.raw`INSERT INTO notes VALUES ('C:\'); INSERT INTO notes VALUES ('Serial; C:\');`)).toEqual({ success: true, statements: 2 });
     expect(target.sent).toContain(String.raw`INSERT INTO notes VALUES ('Serial; C:\')`);
-    expect(target.sent).toContain("SET character_set_client = utf8mb4");
+    expect(target.sent).toContain("SET character_set_client = utf8mb4, character_set_connection = utf8mb4");
     expect(target.sent.at(-1)).toBe("destroy");
   });
 });

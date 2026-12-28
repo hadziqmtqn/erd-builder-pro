@@ -45,6 +45,32 @@ async function fulltextParsers(conn: mysql.Connection, table: string): Promise<R
   }
 }
 
+/**
+ * A connection of its own on which each character of a statement is sent as one byte, for a file whose text is in more
+ * than one character set. The caller sets `character_set_client` for what it sends, and has to destroy the connection.
+ */
+export async function connectMysqlBytes(info: ConnectionInfo, sqlMode: string): Promise<mysql.Connection> {
+  const conn = await mysql.createConnection({
+    ...connectionConfig(info),
+    database: undefined,
+    charset: "LATIN1_SWEDISH_CI",
+    // Without this, mysql2 hears of a new character_set_client and encodes the next statements in that character set.
+    flags: ["-SESSION_TRACK"],
+  });
+  try {
+    // The name of the database can have characters that latin1 does not have.
+    await conn.query("SET character_set_client = utf8mb4");
+    await conn.query(Buffer.from(`USE ${quoteIdentifier("mysql", info.database)}`).toString("latin1"));
+    await conn.execute("SET SESSION sql_mode = ?", [sqlMode]);
+    const [rows] = await conn.execute<mysql.RowDataPacket[]>("SELECT HEX(_binary '\xe6\xff') AS sent");
+    if (rows[0].sent !== "E6FF") throw new Error("The MySQL driver changes the bytes of the file. Nothing was imported");
+    return conn;
+  } catch (error) {
+    conn.destroy();
+    throw error;
+  }
+}
+
 export const mysqlConnector: DbConnector = {
   async connect(info: ConnectionInfo): Promise<ConnectorClient> {
     const conn = await getPool(info).getConnection();
