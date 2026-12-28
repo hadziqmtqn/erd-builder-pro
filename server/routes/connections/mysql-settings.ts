@@ -64,7 +64,7 @@ export function readSettings(text: string, code: string, session: MySqlSession):
 
 // These decide which rows a file gives.
 const RUN = /^(?:sql_mode|time_zone|foreign_key_checks|@.+)$/;
-// These do not: every statement is sent as UTF-8 and committed on its own, whatever the file says.
+// These do not: the import sets the character set of each statement itself and commits it on its own, whatever the file says.
 const LEFT_OUT = 'names|character_set_[a-z_]+|collation_[a-z_]+|autocommit|unique_checks|sql_notes|note_verbosity|sql_log_bin|global\\.gtid_purged';
 const NOT_RUN = new RegExp(`^(?:${LEFT_OUT})$`);
 const SAVES_NOT_RUN = new RegExp(`^@[\\w$.]+\\s*:?=\\s*@@(?:(?:session|local)\\.)?(?:${LEFT_OUT})$`, 'i');

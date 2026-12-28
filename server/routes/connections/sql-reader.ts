@@ -128,7 +128,8 @@ function sqliteToken(sql: string, at: number): SqlToken | null {
  * will run it. Those differ: 'C:\' ends at its second quote in PostgreSQL and SQLite, but not in MySQL.
  *
  * PostgreSQL is read with `standard_conforming_strings` on, its default. `sqlMode` is the `sql_mode` of a MySQL connection,
- * and the reading follows the SET statements that change it. The text itself has to reach MySQL as UTF-8.
+ * and the reading follows the SET statements that change it. MySQL has to read the text in a character set
+ * where no quote, backslash or space is part of a longer character: UTF-8, or latin1 with one character per byte.
  */
 export function readSql(type: SqlDialect, sql: string, sqlMode = ''): SqlReading {
   const masked = new Uint16Array(sql.length);

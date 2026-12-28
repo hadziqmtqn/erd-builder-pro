@@ -19,9 +19,10 @@ const values = [
   "a `quoted` word", "load_file(1)", "C:\\temp\\", "one; two", "it's -- not a comment", "# not a comment either", "two\nlines", "$$é€",
 ];
 
-async function send(sql: string) {
+/** Imports a file. A string is sent as UTF-8. */
+async function send(sql: string | Buffer) {
   const res: any = { status: vi.fn(() => res), json: vi.fn() };
-  await importStructureSql({ user: { id: "u1" }, params: { id: "1" }, body: { sql } } as any, res);
+  await importStructureSql({ user: { id: "u1" }, params: { id: "1" }, body: { file: Buffer.from(sql).toString("base64") } } as any, res);
   return res.json.mock.calls[0][0];
 }
 
@@ -41,6 +42,12 @@ suite("Import SQL into PostgreSQL", () => {
     expect(await query('SELECT "grant" FROM integration_import ORDER BY id')).toEqual(values);
   });
 
+  it("BUG-206 keeps bytea values, and refuses a file that is not UTF-8 before it changes anything", async () => {
+    expect(await send(String.raw`CREATE TABLE integration_import (body bytea, note text); INSERT INTO integration_import VALUES ('\xe6ff41', 'é漢');`)).toEqual({ success: true, statements: 2 });
+    expect(await send(Buffer.from("DROP TABLE integration_import; CREATE TABLE integration_import AS SELECT 'caf\xe9' AS note;", "latin1"))).toEqual({ error: expect.stringContaining("not UTF-8") });
+    expect(await query("SELECT encode(body, 'hex') || note FROM integration_import")).toEqual(["e6ff41é漢"]);
+  });
+
   it("accepts START TRANSACTION", async () => {
     expect(await send("START TRANSACTION; CREATE TABLE integration_import (id int); INSERT INTO integration_import VALUES (1); COMMIT;")).toEqual({ success: true, statements: 2 });
     expect(await query("SELECT id FROM integration_import")).toEqual([1]);
@@ -57,6 +64,64 @@ suite("Import SQL into PostgreSQL", () => {
     expect(await send(sql)).toEqual({ error: expect.any(String) });
     expect(await query("SELECT count(*)::int FROM integration_import")).toEqual([0]);
     expect(await query("SELECT admin FROM integration_other")).toEqual([0]);
+  });
+});
+
+suite("BUG-206 the bytes of a MySQL file", () => {
+  const query = async (sql: string) => {
+    const { client, release } = await mysqlConnector.connect(mysqlInfo);
+    try { return ((await client.query({ sql, rowsAsArray: true }))[0] as any[]).flat?.() ?? []; } finally { release(); }
+  };
+  const drop = () => query("DROP TABLE IF EXISTS integration_import, `integration_é漢`");
+  beforeEach(async () => { target.info = mysqlInfo; await drop(); });
+  afterAll(drop);
+
+  const all = String.fromCharCode(...Array.from({ length: 256 }, (_, i) => i));
+  // Bytes that look like the start of a longer character stand in front of quotes and backslashes.
+  const tricky = "\xe6'\xf0\\\xc3\"\xa0;--\xa0\xe9`,(";
+  const escape = (value: string) => value.replace(/['"\\]/g, "\\$&").replace(/\0/g, "\\0").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\x1a/g, "\\Z");
+  const hex = (value: string) => Buffer.from(value, "latin1").toString("hex").toUpperCase();
+  const point = `\0\0\0\0\x01\x01\0\0\0${Buffer.from(new Float64Array([1.5, -2.25]).buffer).toString("latin1")}`;
+  const utf8 = (text: string) => Buffer.from(text).toString("latin1");
+  const table = `CREATE TABLE \`integration_import\` (\`id\` int, \`${utf8("naïve")}\` varchar(20), \`body\` blob, \`fixed\` binary(4), \`var\` varbinary(40), \`place\` point, \`bits\` bit(12)) DEFAULT CHARSET=utf8mb4`;
+  /** `mark` is what the program writes before a binary value: mysqldump of MySQL `_binary `, that of MariaDB nothing. */
+  const dump = (charset: string, mark: string, name: string, mode = "NO_AUTO_VALUE_ON_ZERO") => Buffer.from(`/*!50503 SET NAMES ${charset} */;
+/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='${mode}' */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+${table};
+/*!40101 SET character_set_client = @saved_cs_client */;
+INSERT INTO \`integration_import\` VALUES (1,'${name}',${[all, "\x89PNG", tricky, point, "\x0b\xc3"].map(value => `${mark}'${escape(value)}'`).join(",")});
+/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
+`, "latin1");
+  const stored = "SELECT HEX(`naïve`), HEX(body), HEX(fixed), HEX(var), ST_AsText(place), HEX(bits) FROM integration_import";
+
+  it.each([
+    ["utf8mb4", "_binary ", utf8("é漢"), "é漢"],
+    ["utf8mb4", "", utf8("é漢"), "é漢"],
+    ["binary", "_binary ", "a", "a"],
+    ["latin1", "_binary ", "caf\xe9 \x80", "café €"],
+    ["latin1", "", "\xc3\xa9", "Ã©"],
+  ])("are the same in the database: %s, %s", async (charset, mark, name, text) => {
+    for (const mode of ["NO_AUTO_VALUE_ON_ZERO", "STRICT_ALL_TABLES"]) {
+      await drop();
+      expect(await send(dump(charset, mark, name, mode))).toEqual({ success: true, statements: 4 });
+      expect(await query(stored)).toEqual([Buffer.from(text).toString("hex").toUpperCase(), hex(all), hex("\x89PNG"), hex(tricky), "POINT(1.5 -2.25)", "BC3"]);
+    }
+  });
+
+  it("leaves the table alone when a value cannot be read", async () => {
+    await query("CREATE TABLE integration_import AS SELECT 7 AS id");
+    const file = Buffer.concat([Buffer.from("DROP TABLE IF EXISTS `integration_import`;\n"), dump("utf8mb4", "", "caf\xe9")]);
+    expect(await send(file)).toEqual({ error: expect.stringContaining("would change your data") });
+    expect(await query("SELECT id FROM integration_import")).toEqual([7]);
+  });
+
+  it("drops the tables of an import that fails, and gives no setting to the next request", async () => {
+    const file = `CREATE TABLE \`${utf8("integration_é漢")}\` (\`body\` blob); INSERT INTO \`${utf8("integration_é漢")}\` VALUES ('\xff'); INSERT INTO missing VALUES (1);`;
+    expect(await send(Buffer.from(file, "latin1"))).toEqual({ error: expect.stringContaining("missing") });
+    expect(await query("SHOW TABLES LIKE 'integration_é漢'")).toEqual([]);
+    expect(await query("SELECT @@character_set_client, @@foreign_key_checks, 'é漢'")).toEqual(["utf8mb4", 1, "é漢"]);
   });
 });
 
@@ -165,8 +230,12 @@ SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS;
       expect(await query(settings)).toEqual(before);
     });
 
-    it("keeps the letters of a file that names another character set", async () => {
-      expect(await send("/*!40101 SET NAMES latin1 */; SET NAMES latin1; CREATE TABLE integration_import (name varchar(50)) CHARSET=utf8mb4; INSERT INTO integration_import VALUES ('é Привет');")).toEqual({ success: true, statements: 2 });
+    // Until BUG-206 the letters were taken as UTF-8, which changes those of a latin1 dump whose text looks like UTF-8.
+    it("does not guess the letters of a UTF-8 file that names another character set", async () => {
+      const file = (charset: string) => `/*!40101 SET NAMES ${charset} */; SET NAMES ${charset}; CREATE TABLE integration_import (name varchar(50)) CHARSET=utf8mb4; INSERT INTO integration_import VALUES ('é Привет');`;
+      expect(await send(file("latin1"))).toEqual({ error: expect.stringContaining("write utf8mb4 instead of latin1") });
+      expect(await query("SHOW TABLES LIKE 'integration_import'")).toEqual([]);
+      expect(await send(file("utf8mb4"))).toEqual({ success: true, statements: 2 });
       expect(await query("SELECT name FROM integration_import")).toEqual(["é Привет"]);
     });
   });

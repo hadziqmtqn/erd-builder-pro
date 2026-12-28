@@ -1,5 +1,7 @@
+import { isUtf8 } from "node:buffer";
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { fetchSchemaForClient, getConnector, invalidateSchemaCache } from "../../lib/db-connectors/registry.js";
+import { connectMysqlBytes } from "../../lib/db-connectors/mysql.js";
 import { changeSqliteFile } from "../../lib/db-connectors/sqlite.js";
 import { buildCatalogConnectionInfo } from "./middleware.js";
 import { assertDestructiveAllowed, assertWritable } from "../../lib/db-connectors/security.js";
@@ -7,9 +9,10 @@ import * as catalogsService from "./catalogs.service.js";
 import { quoteIdentifier, tableSqlFor } from "./record-helpers.js";
 import { buildConstraintStatements, buildCreateTableSql, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
 import { buildIndexStatements } from "./structure-index.js";
+import { isPlainUtf8, sendCharsets, unreadableFile, type MySqlCharset } from "./mysql-import-charset.js";
 import { settingsToRun } from "./mysql-settings.js";
-import { readSql } from "./sql-reader.js";
-import type { DbType } from "../../lib/db-connectors/types.js";
+import { readSql, type SqlStatement } from "./sql-reader.js";
+import type { ConnectionInfo, DbType } from "../../lib/db-connectors/types.js";
 import { logger } from "../../lib/logger.js";
 
 export const MAX_SQL_IMPORT_BYTES = 25 * 1024 * 1024;
@@ -48,10 +51,9 @@ const isSupported = (type: DbType, statement: string) => SUPPORTED_STATEMENT.tes
   || (type === "mysql" && MYSQL_STATEMENT.test(statement))
   || (type === "postgresql" && POSTGRES_STATEMENT.test(statement));
 
-/** The statements of an imported file that are to be run, one by one. `sqlMode` is the `sql_mode` of a MySQL connection. */
-export function validateImportSql(type: DbType, sql: string, sqlMode = "") {
+/** The statements of an imported file. Throws when one of them may not be run. */
+function checkedStatements(type: DbType, sql: string, sqlMode: string) {
   if (!sql.trim()) throw new Error("SQL file is empty");
-  if (Buffer.byteLength(sql, "utf8") > MAX_SQL_IMPORT_BYTES) throw new Error("SQL file is too large. Maximum size is 25 MB");
   const { code, statements, uncertain } = readSql(type, sql, sqlMode);
   if (statements.length === 0) throw new Error("No SQL statements found");
   // Where the database may read the file differently, a word counts wherever it is.
@@ -62,13 +64,65 @@ export function validateImportSql(type: DbType, sql: string, sqlMode = "") {
     // In a value or comment, the quotes are hidden in the code.
     || [...sql.matchAll(QUOTED_LOAD_FILE)].some(({ index }) => code[index] === sql[index]);
   if (forbidden) throw new Error("Unsupported SQL statement in import file");
-  return statements
-    .filter(({ text }) => !NOT_RUN.test(text))
-    .map(({ text, settings, sqlMode: mode }) => {
-      if (settings) return settingsToRun(settings);
-      return type === "mysql" ? normalizeMySqlCreateTableDefaults(text, mode) : text;
-    })
-    .filter(Boolean);
+  return statements;
+}
+
+/** What to run for a statement of the file, or '' for nothing. */
+function sqlToRun(type: DbType, { text, settings, sqlMode }: SqlStatement) {
+  if (NOT_RUN.test(text)) return "";
+  if (settings) return settingsToRun(settings);
+  return type === "mysql" ? normalizeMySqlCreateTableDefaults(text, sqlMode) : text;
+}
+
+/** The statements of an imported file that are to be run, one by one. `sqlMode` is the `sql_mode` of a MySQL connection. */
+export function validateImportSql(type: DbType, sql: string, sqlMode = "") {
+  if (Buffer.byteLength(sql, "utf8") > MAX_SQL_IMPORT_BYTES) throw new Error("SQL file is too large. Maximum size is 25 MB");
+  return checkedStatements(type, sql, sqlMode).map(statement => sqlToRun(type, statement)).filter(Boolean);
+}
+
+/** A statement to run. With a `charset`, each character of `sql` is one byte of the file, in that character set. */
+export type ImportStatement = { sql: string; charset?: MySqlCharset };
+
+/**
+ * Reads an imported file without changing a byte of it (BUG-206), or throws before anything is run. mysqldump writes
+ * binary values as they are and can write text in latin1, so a MySQL file does not have to be UTF-8.
+ */
+export function readImportFile(type: DbType, file: Buffer, sqlMode = ""): ImportStatement[] {
+  if (file.length > MAX_SQL_IMPORT_BYTES) throw new Error("SQL file is too large. Maximum size is 25 MB");
+  if (isUtf8(file)) {
+    const statements = checkedStatements(type, new TextDecoder().decode(file), sqlMode);
+    if (type !== "mysql" || isPlainUtf8(statements)) return statements.map(statement => ({ sql: sqlToRun(type, statement) })).filter(({ sql }) => sql);
+  } else if (type !== "mysql" || /^(?:\xff\xfe|\xfe\xff)/.test(file.toString("latin1", 0, 2))) {
+    throw unreadableFile("The file is not UTF-8 text");
+  }
+  const statements = checkedStatements(type, file.toString("latin1").replace(/^\xef\xbb\xbf/, ""), sqlMode);
+  const charsets = sendCharsets(statements);
+  return statements.map((statement, i) => ({ sql: sqlToRun(type, statement), charset: charsets[i] })).filter(({ sql }) => sql);
+}
+
+/** The tables that the file creates, with their names as text. */
+function createdTables(statements: ImportStatement[]) {
+  const text = ({ sql, charset }: ImportStatement) =>
+    charset ? new TextDecoder(charset === "latin1" ? "windows-1252" : "utf-8").decode(Buffer.from(sql, "latin1")) : sql;
+  return extractMySqlCreatedTables(statements.filter(({ sql }) => /^create\b/i.test(sql)).map(text));
+}
+
+/** Runs the statements. `client` stays usable for text, because a file with bytes gets a connection of its own. */
+async function runMysqlImport(client: any, info: ConnectionInfo, statements: ImportStatement[], sqlMode: string) {
+  const session: any = statements.some(({ charset }) => charset) ? await connectMysqlBytes(info, sqlMode) : client;
+  try {
+    let current = "";
+    await session.execute("SET FOREIGN_KEY_CHECKS=0");
+    for (const { sql, charset = "utf8mb4" } of statements) {
+      // The way the file was read and checked. The connection may have been used before.
+      if (charset !== current) await session.execute(`SET character_set_client = ${charset}, character_set_connection = ${charset}`);
+      current = charset;
+      await session.execute(sql);
+    }
+  } finally {
+    // The settings of the file end with this session.
+    if (session !== client) session.destroy();
+  }
 }
 
 /** Runs one statement. `run` would run every statement in the text. */
@@ -276,14 +330,14 @@ export async function importStructureSql(req: ExpressRequest, res: ExpressRespon
     const { client, release } = await connector.connect(info);
     try {
       const sqlMode = await mysqlSqlMode(info.type, client);
-      const statements = validateImportSql(info.type, String(req.body.sql || ""), sqlMode);
+      const statements = readImportFile(info.type, Buffer.from(String(req.body.file || ""), "base64"), sqlMode);
       if (info.type === "postgresql") {
         await (client as any).query("BEGIN");
         try {
           // The way the file was read and checked.
           await (client as any).query("SET LOCAL standard_conforming_strings = on");
           // PostgreSQL refuses a second statement in an extended query.
-          for (const text of statements) await (client as any).query({ text, queryMode: "extended" });
+          for (const { sql: text } of statements) await (client as any).query({ text, queryMode: "extended" });
           await (client as any).query("COMMIT");
         } catch (err) {
           await (client as any).query("ROLLBACK");
@@ -293,15 +347,13 @@ export async function importStructureSql(req: ExpressRequest, res: ExpressRespon
         const existingTables = new Set(
           (await getConnector(info.type).fetchSchema(client, info)).map((table: any) => String(table.table_name).toLowerCase()),
         );
-        const createdTables = extractMySqlCreatedTables(statements);
+        const created = createdTables(statements);
         try {
-          // The way the file was read and checked. The connection may have been used before.
+          await runMysqlImport(client, info, statements, sqlMode);
+        } catch (err) {
           await (client as any).execute("SET character_set_client = utf8mb4");
           await (client as any).execute("SET FOREIGN_KEY_CHECKS=0");
-          for (const sql of statements) await (client as any).execute(sql);
-        } catch (err) {
-          await (client as any).execute("SET FOREIGN_KEY_CHECKS=0");
-          for (const table of [...createdTables].reverse()) {
+          for (const table of created.reverse()) {
             if (!existingTables.has(table.toLowerCase())) {
               await (client as any).execute(`DROP TABLE IF EXISTS ${quoteIdentifier("mysql", table)}`);
             }
@@ -313,7 +365,7 @@ export async function importStructureSql(req: ExpressRequest, res: ExpressRespon
         }
       } else {
         await changeSqliteFile(info.database, db => {
-          for (const sql of statements) runSqliteStatement(db, sql);
+          for (const { sql } of statements) runSqliteStatement(db, sql);
         });
       }
       invalidateSchemaCache(info);
