@@ -371,6 +371,7 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
       if (isGuest) {
         const localData = await findGuestFile('flowchart', uid);
         if (!localData || localData.is_deleted) return;
+        flowchartEdits.loaded = localData.data ?? '';
         setFlowcharts(prev => {
           const exists = prev.some(existing => matchesFlowchartId(existing, uid));
           // Every guest save writes this file, so an older draft must not bring back its previous title or Project.
@@ -397,6 +398,8 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
                 project_id: draftProjectId ?? f.project_id,
               }
             : f;
+          // The same version again is not a replacement: Undo still goes back over the edits that led to it.
+          if (!keepsShown && (draftShouldWin || ahead > 0)) flowchartEdits.loaded = mergedFlowchart.data ?? null;
           setFlowcharts(prev => {
             // Check by uid first, fallback to numeric id
             const exists = prev.some(
@@ -430,6 +433,7 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
             data: draftFlowchartData ?? fallback.data ?? '',
           };
           shown.showDraft(DraftType.FLOWCHART, mergedFlowchart.uid, localDraft!);
+          flowchartEdits.loaded = mergedFlowchart.data;
           setFlowcharts(prev => {
             const exists = prev.some(existing => matchesFlowchartId(existing, uid));
             return exists
@@ -453,6 +457,7 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
   /** Puts the server's version on screen for Load latest and Restore version, whatever was edited here (BUG-191). */
   const showLatestFlowchart = useCallback((loaded: Flowchart) => {
     flowchartEdits.revision += 1; // A refresh that is still loading must not bring back an older answer.
+    flowchartEdits.loaded = loaded.data ?? null;
     shown.showServer(DraftType.FLOWCHART, loaded.uid ?? loaded.id, loaded);
     announceReplacedContent(String(loaded.uid ?? loaded.id));
     setFlowcharts(prev => prev.map(f => matchesFlowchartId(f, loaded.uid ?? loaded.id) ? { ...f, ...loaded } : f));

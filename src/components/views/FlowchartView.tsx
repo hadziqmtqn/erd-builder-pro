@@ -126,7 +126,8 @@ const FlowchartCanvas = React.memo(({
   const nodesRef = React.useRef(nodes);
   const edgesRef = React.useRef(edges);
   const emptySetRef = React.useRef(new Set<string>());
-  const { takeSnapshot, undo, redo, canUndo, canRedo } = useUndoRedo();
+  const { takeSnapshot, undo, redo, canUndo, canRedo, clearHistory } = useUndoRedo();
+  const { flowchartEdits } = useWorkspace();
   const pendingApplyModeRef = React.useRef<'append' | 'insert' | 'replace'>('append');
 
   const handleAutoLayout = useCallback(() => {
@@ -192,6 +193,8 @@ const FlowchartCanvas = React.memo(({
         const canvas = normalizeFlowchartCanvas(nodesData, edgesData);
         setNodes(canvas.nodes);
         setEdges(canvas.edges);
+        // Undo must not bring back what this content replaced. This canvas's own saved edits stay in the history (BUG-207).
+        if (activeFlowchart.data === flowchartEdits?.loaded) clearHistory();
       }
 
       // Only reset selection when switching to a different flowchart, not on data refresh (auto-save cycle)

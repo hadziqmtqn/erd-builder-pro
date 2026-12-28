@@ -79,6 +79,7 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
     if (stored && stored.data === undefined) return;
 
     edits.revision += 1;
+    edits.loaded = null;
 
     // Skip if data hasn't actually changed (prevents re-render loop)
     setFlowcharts(prev => {
