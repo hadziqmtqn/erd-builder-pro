@@ -1,4 +1,4 @@
-import { act, createElement as h, Fragment, useEffect, useState } from 'react';
+import { act, createElement as h, Fragment, useEffect, useState, type ComponentType } from 'react';
 import { afterEach, beforeAll, beforeEach, vi } from 'vitest';
 
 // For the tests of the open ERD and its table editor.
@@ -110,6 +110,8 @@ function Canvas() {
   useEffect(() => () => flow.getState().reset(), [flow]);
   return null;
 }
+/** What a test shows on the page of a Note or Flowchart, by the first part of its path. */
+const editors: Record<string, ComponentType> = {};
 /** Like the ERD page: it shows the canvas and the open table editor, and it is gone on another page. */
 function Page() {
   const [editing, setEditing] = useState<string | null>(null);
@@ -118,7 +120,8 @@ function Page() {
   Object.assign(page, { workspace: useWorkspace(), tables, path, navigate: useNavigate(), editTable: setEditing });
   const isErdPage = path.startsWith('/diagrams/');
   const entity = isErdPage ? tables.find(({ id }) => id === editing) : undefined;
-  return isErdPage ? h(Fragment, null, h(Canvas), entity && h(TableEditor, { key: entity.id, entity })) : null;
+  const editor = editors[path.split('/')[1]];
+  return isErdPage ? h(Fragment, null, h(Canvas), entity && h(TableEditor, { key: entity.id, entity })) : editor ? h(editor) : null;
 }
 
 /** Lets time pass. React renders every 10 ms, as it would between two events. */
@@ -195,4 +198,4 @@ afterEach(async () => {
   dismissed.mockClear();
 });
 
-export { disk, server, told, dismissed, table, describeTables, page, wait, step, root, openShop, clickRequired, rename, open, saved, isWarned, uploads };
+export { disk, server, editors, told, dismissed, table, describeTables, page, wait, step, root, openShop, clickRequired, rename, open, saved, isWarned, uploads };

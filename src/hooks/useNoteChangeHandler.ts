@@ -88,6 +88,7 @@ export function useNoteChangeHandler(params: UseNoteChangeHandlerParams): UseNot
     const noteId = activeNoteUid;
     // Track edit version — selectNote checks this to avoid overwriting user edits
     bumpContentVersion();
+    edits.loaded = null;
 
     // ⚡ Do NOT call setNotes here — it causes full React re-render on every keystroke.
     // Tiptap manages its own content internally via ProseMirror.

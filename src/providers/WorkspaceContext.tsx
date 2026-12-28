@@ -5,6 +5,7 @@ import { Entity, AppView, Project } from '../types';
 import type { FileAccessRole } from '@/lib/fileOwnership';
 import type { FileLoadFailure } from '@/lib/file-load';
 import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
+import type { OpenFileEdits } from '@/lib/open-file-edits';
 
 export interface FlowchartExportHandler {
   exportAll: () => void;
@@ -121,6 +122,9 @@ export interface WorkspaceContextValue {
   cancelPendingNoteSaves: (uid?: string) => void;
   handleDrawingChange: (data: string) => void;
   handleFlowchartChange: (nodes: any[], edges: any[]) => void;
+  /** What this workspace's editor of an open Note or Flowchart shares with the autosave and the loader. */
+  noteEdits: OpenFileEdits;
+  flowchartEdits: OpenFileEdits;
   handleEntityUpdate: (entity: Entity, options?: { immediate?: boolean }) => Promise<void | boolean>;
   waitingTableEditRef: WaitingEditRef;
 

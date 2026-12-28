@@ -1238,7 +1238,7 @@ export function WorkspaceProvider({
 
     handleNoteSelect, handleFlowchartSelect,
     refreshTeamScope, flushPendingSaves: flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion,
-    handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange,
+    handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange, noteEdits, flowchartEdits,
 
     isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
     isDeleteAlertOpen, setIsDeleteAlertOpen,
@@ -1324,7 +1324,7 @@ export function WorkspaceProvider({
     // Navigation/Content/Entity handlers — stable enough via hooks
     handleNoteSelect, handleFlowchartSelect,
     refreshTeamScope, flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion, isTeamScopeRefreshing,
-    handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange,
+    handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange, noteEdits, flowchartEdits,
     // Modal states — all booleans/strings
     isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
     isDeleteAlertOpen, setIsDeleteAlertOpen,

@@ -11,10 +11,15 @@ export interface OpenFileEdits {
   replacing: string | null;
   /** The draft write in progress. */
   writing: Promise<unknown>;
+  /**
+   * Content that a loader put on screen and that was not made in this editor. The editor that replaces its own content
+   * with it empties its Undo history, or Undo would bring back what was replaced (BUG-207). Null after the next edit.
+   */
+  loaded: string | null;
 }
 
 export const createOpenFileEdits = (): OpenFileEdits =>
-  ({ revision: 0, waiting: null, replacing: null, writing: Promise.resolve() });
+  ({ revision: 0, waiting: null, replacing: null, writing: Promise.resolve(), loaded: null });
 
 /** How often a held edit looks whether the replacement has ended. */
 export const HELD_EDIT_RETRY_MS = 100;

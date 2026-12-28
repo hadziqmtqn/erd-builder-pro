@@ -449,6 +449,9 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
         opening.fail(uid, failure);
         return false;
       }
+      // The same version again is not a replacement: Undo still goes back over the edits that led to it.
+      if (usesDraft) noteEdits.loaded = draftContent;
+      else if (loaded && !keepsShown && (ahead > 0 || isGuestCheck())) noteEdits.loaded = loaded.content ?? null;
       if (loaded || usesDraft) {
         setNotes(prev => {
           const current = prev.find(n => n.uid === uid);
@@ -478,6 +481,7 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
   const showLatestNote = useCallback((loaded: Note) => {
     const uid = String(loaded.uid);
     noteEdits.revision += 1; // A refresh that is still loading must not bring back an older answer.
+    noteEdits.loaded = loaded.content ?? null;
     shown.showServer(DraftType.NOTES, uid, loaded);
     setNotes(prev => prev.map(n => n.uid === uid ? { ...n, ...loaded } : n));
     try { saveContentCache(uid, loaded.title || 'Untitled', loaded.content || ''); } catch {}

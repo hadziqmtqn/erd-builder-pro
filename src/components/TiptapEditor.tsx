@@ -147,7 +147,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
   const {
     diagrams, flowcharts,
     handleSidebarDiagramCreate, handleSidebarFlowchartCreate,
-    handleDiagramSelect, handleFlowchartSelect, triggerPendingErdDiff,
+    handleDiagramSelect, handleFlowchartSelect, triggerPendingErdDiff, noteEdits,
   } = useWorkspace();
   const navigate = useNavigate();
   const [headings, setHeadings] = React.useState<HeadingInfo[]>([]);
@@ -597,32 +597,6 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     ].slice(0, 20);
   }, []);
 
-  useEffect(() => {
-    if (!editor || editor.isDestroyed) return;
-    if (typeof content !== 'string') return;
-
-    const normalizedIncoming = htmlContent(content);
-
-    // Autosave writes the same local edits back into React state after async
-    // persistence. Re-applying that content with setContent resets ProseMirror
-    // selection and can throw the caret to another paragraph while the user is
-    // still typing.
-    if (recentLocalContentRef.current.includes(normalizedIncoming)) {
-      return;
-    }
-
-    const currentHtml = editor.getHTML();
-    if (currentHtml === content) return;
-
-    // If the only difference is serializer noise, keep the live editor document
-    // untouched so selection stays exactly where the user left it.
-    if (htmlContent(currentHtml) === normalizedIncoming) {
-      return;
-    }
-
-    editor.commands.setContent(content, { emitUpdate: false });
-  }, [editor, content]);
-
   // Debounce ref for onChange — prevents cascading re-renders on every keystroke
   const onChangeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   useEffect(() => {
@@ -645,7 +619,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     rememberLocalContent(latestHtml);
     onChangeRef.current(latestHtml);
   }, [editor, rememberLocalContent]);
-  useNoteContentRequests({ editor, documentUid, onChangeTimeoutRef, recentLocalContentRef, reportChange });
+  useNoteContentRequests({ editor, content, documentUid, onChangeTimeoutRef, recentLocalContentRef, reportChange, edits: noteEdits });
   const headingUpdateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const { requestCommentAtBlock, requestCommentAtSelection } = useNoteCommentAnchor({
     editor,
