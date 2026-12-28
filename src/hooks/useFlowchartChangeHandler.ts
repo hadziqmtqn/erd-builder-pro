@@ -107,6 +107,7 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
         flowchartsSaveTimeout.current = setTimeout(save, HELD_EDIT_RETRY_MS);
         return;
       }
+      const timer = flowchartsSaveTimeout.current;
       edits.waiting = null;
       // SAFETY: a flowchart that is still being opened shows an empty canvas, which must never be saved. A refresh does
       // not count: it keeps the edit on screen.
@@ -120,10 +121,15 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
         data: dataString
       }));
       edits.writing = writing;
-      await writing;
-
+      const isSaved = await writing !== false;
       lastSaveCallRef.current = Date.now();
+      if (!isSaved && flowchartsSaveTimeout.current === timer) {
+        // The edit goes on waiting, so that no reload replaces it. `FailedSaves` tries it again (BUG-200).
+        flowchartsSaveTimeout.current = null;
+        edits.waiting = String(flowchartId);
+      }
       setIsLocalSaving(false);
+      if (!isSaved) return;
       triggerDebouncedSync();
       broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, DraftType.FLOWCHART, flowchartId);
     };

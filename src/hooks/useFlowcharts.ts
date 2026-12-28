@@ -216,7 +216,7 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
         if (matchesFlowchartId(flowchart, String(activeFlowchartId))) setActiveFlowchartId(null);
         toast.success('Flowchart moved to local trash');
       }
-      return;
+      return !!flowchart;
     }
 
     try {
@@ -228,6 +228,7 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
         setFlowchartsTotal(prev => Math.max(0, prev - 1));
         if (flowchart && matchesFlowchartId(flowchart, String(activeFlowchartId))) setActiveFlowchartId(null);
         toast.success('Flowchart moved to trash');
+        return true;
       }
     } catch (err) {}
   };

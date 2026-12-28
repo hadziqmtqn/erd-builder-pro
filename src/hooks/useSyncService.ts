@@ -6,9 +6,16 @@ import { apiFetch } from '../lib/api';
 import { draftChain } from '../lib/draft-lineage';
 import { getCachedDiagramVersion, updateCachedDiagramVersion, clearCachedDiagramVersion, documentVersionKey, followRenames } from '../lib/diagramVersioning';
 import { edgeToRelationship } from '../lib/diagram-payload';
+import { healDraftData } from '../lib/draft-healing';
+import {
+  addRetryingEditor, leftOutOfRetry, noteConflictedUpload, noteFailedUpload, noteFinishedUpload, noteUnmarkedUpload, retryUploadsLater, retryUploadsNow, unmarkedUpload,
+} from '../lib/draft-uploads';
 import { mergeServerCommentAnchors } from '../lib/noteAnchorMerge';
 import { serializePaneSync } from '../lib/pane-sync';
 import { ACCOUNT_MATCH_RESOLVED_EVENT, isAccountMismatchResponse } from '../lib/accountMatch';
+
+/** Answers below 500 mean that this user cannot save the file, except for these: they pass. */
+const PASSING_STATUS = [408, 429];
 
 export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean = false) {
   const [isSyncing, setIsSyncing] = useState(false);
@@ -18,59 +25,6 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
   // Drafts the server rejected as based on an old version. They wait for the user's choice instead of being re-sent. A
   // draft made after the newer version was loaded, here or in another pane, starts its own series and is sent (BUG-185).
   const conflictedDraftsRef = useRef(new Map<string, number>());
-
-  const healDraftData = useCallback((draftData: string, type: DraftType): string => {
-    if (!draftData) return draftData;
-
-    try {
-      if (type === DraftType.DRAWINGS) {
-        let parsed;
-        try {
-          parsed = JSON.parse(draftData);
-        } catch (e) {
-          return draftData;
-        }
-
-        const isNewFormat = parsed && typeof parsed === 'object' && 'data' in parsed;
-        if (isNewFormat && typeof parsed.data === 'string') {
-          try {
-            const drawingData = JSON.parse(parsed.data);
-            if (drawingData.files) {
-              let hasCorruption = false;
-              const sanitizedFiles = { ...drawingData.files };
-
-              Object.keys(sanitizedFiles).forEach(id => {
-                const file = sanitizedFiles[id];
-                if (file && typeof file.dataURL === 'string') {
-                  const cleanUrl = file.dataURL.replace(/\\n/g, '').replace(/\\r/g, '').trim();
-                  const isDataURL = cleanUrl.startsWith('data:');
-                  const isValidHttpUrl = cleanUrl.startsWith('http://') || cleanUrl.startsWith('https://');
-
-                  if (isValidHttpUrl && cleanUrl !== file.dataURL) {
-                    sanitizedFiles[id] = { ...file, dataURL: cleanUrl };
-                    hasCorruption = true;
-                  } else if (!isDataURL && !isValidHttpUrl) {
-                    delete sanitizedFiles[id];
-                    hasCorruption = true;
-                  }
-                }
-              });
-
-              if (hasCorruption) {
-                console.warn(`Healing corrupted files map in Drawing draft`);
-                parsed.data = JSON.stringify({ ...drawingData, files: sanitizedFiles });
-                return JSON.stringify(parsed);
-              }
-            }
-          } catch (e) {
-          }
-        }
-      }
-    } catch (err) {
-      console.error("Error during draft healing:", err);
-    }
-    return draftData;
-  }, []);
 
   const [hasPendingSyncs, setHasPendingSyncs] = useState(false);
   const isGuestRef = useRef(isGuest);
@@ -92,11 +46,12 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
   /** The server version the draft was made from. A draft saved before BUG-185 does not say; the last version read stands in. */
   const baseVersion = async (draft: Draft): Promise<number | undefined> => {
     const key = documentVersionKey(draft.type, draft.id);
-    const base = draft.base_version ?? await getCachedDiagramVersion(key);
+    const base = unmarkedUpload(draft)?.version ?? draft.base_version ?? await getCachedDiagramVersion(key);
     return base === null ? undefined : followRenames(key, base);
   };
 
-  const syncPendingDrafts = useCallback(async () => {
+  /** `retryingSince` is set for the automatic retries. They leave out what the server refused; an edit, a click or a reload sends that again. */
+  const syncPendingDrafts = useCallback(async (retryingSince?: number) => {
     if (!isAuthenticated || !navigator.onLine || isGuestCheck()) return;
     
     if (isSyncingRef.current) {
@@ -106,20 +61,35 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
     
     isSyncingRef.current = true;
     setIsSyncing(true);
-    setSyncError(false);
+    let hasFailed = false;
+    let retriesLater = false;
 
     try {
       let hasMoreToSync = true;
       const mergedAnchorKeys = new Set<string>();
       while (hasMoreToSync) {
         syncNeededRef.current = false;
+        hasFailed = false;
+        retriesLater = false;
         const pendingSyncs = await localPersistence.getAllPendingSyncs();
         
         if (pendingSyncs.length > 0) {
           
           for (const draft of pendingSyncs) {
             if (conflictedDraftsRef.current.get(`${draft.type}:${draft.id}`) === draftChain(draft)) continue;
+            const leftOut = retryingSince === undefined ? null : leftOutOfRetry(draft, retryingSince);
+            if (leftOut) {
+              hasFailed = true;
+              retriesLater ||= leftOut === 'tried';
+              continue;
+            }
             try {
+              const upload = unmarkedUpload(draft);
+              if (upload?.isUnchanged) {
+                await localPersistence.markSynced(draft, upload.version);
+                noteFinishedUpload(draft);
+                continue;
+              }
               let endpoint = '';
               let body = {};
               let parsedData: any = {};
@@ -184,6 +154,9 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                 });
 
                 if (res.status === 429) {
+                  noteFailedUpload(draft, false);
+                  hasFailed = true;
+                  retriesLater = true;
                   hasMoreToSync = false;
                   break;
                 }
@@ -203,6 +176,7 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                 if (res.status === 409) {
                   // Someone else saved first. Re-sending would overwrite their work, so keep the draft and ask (DATA-004).
                   conflictedDraftsRef.current.set(`${draft.type}:${draft.id}`, draftChain(draft));
+                  noteConflictedUpload(draft);
                   announceConflict(draft.type, draft.id);
                   continue;
                 }
@@ -210,7 +184,8 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                 if (res.status === 404) {
                   // Removed, moved to another Team, or access revoked: keep the draft pending so the work is not lost silently.
                   console.warn(`[SyncService] ${draft.type}#${draft.id} returned 404; kept as a pending draft`);
-                  setSyncError(true);
+                  noteFailedUpload(draft, true);
+                  hasFailed = true;
                   continue;
                 }
 
@@ -218,15 +193,21 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                   const responseData = await res.json();
                   const version: number | null = responseData.version ?? null;
                   if (version !== null) await updateCachedDiagramVersion(documentVersionKey(draft.type, draft.id), version);
-                  await localPersistence.markSynced(draft, version);
+                  await localPersistence.markSynced(draft, version).catch(error => { noteUnmarkedUpload(draft, version); throw error; });
+                  noteFinishedUpload(draft);
                 } else {
                   // 401/403/5xx: the draft stays pending in IndexedDB; surface it instead of failing silently.
                   console.warn(`[SyncService] ${draft.type}#${draft.id} not saved (HTTP ${res.status}); kept as a pending draft`);
-                  setSyncError(true);
+                  const isRefused = res.status < 500 && !PASSING_STATUS.includes(res.status);
+                  noteFailedUpload(draft, isRefused);
+                  hasFailed = true;
+                  retriesLater ||= !isRefused;
                 }
               }
             } catch (err) {
-              setSyncError(true);
+              noteFailedUpload(draft, false);
+              hasFailed = true;
+              retriesLater = true;
             }
           }
         }
@@ -234,16 +215,21 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
         hasMoreToSync = syncNeededRef.current;
       }
     } catch (err) {
-      setSyncError(true);
+      hasFailed = true;
+      retriesLater = true;
     } finally {
+      setSyncError(hasFailed);
+      if (retriesLater) retryUploadsLater();
       setIsSyncing(false);
       isSyncingRef.current = false;
       refreshPendingStatus(); // Update the UI status at the end
     }
-  }, [isAuthenticated, isGuest, healDraftData, refreshPendingStatus]);
+  }, [isAuthenticated, isGuest, refreshPendingStatus]);
 
   // Both frames share IndexedDB; do not upload the same pending draft concurrently.
-  const syncDrafts = useCallback(() => serializePaneSync(syncPendingDrafts), [syncPendingDrafts]);
+  const syncDrafts = useCallback(() => serializePaneSync(() => syncPendingDrafts()), [syncPendingDrafts]);
+  const retryDraftsRef = useRef((_since: number): Promise<void> => Promise.resolve());
+  retryDraftsRef.current = since => serializePaneSync(() => syncPendingDrafts(since));
 
   const triggerDebouncedSync = useCallback(() => {
     // Guest mode saves directly to IndexedDB — no cloud sync needed
@@ -257,6 +243,7 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
   }, [syncDrafts]);
 
   useEffect(() => {
+    const removeRetryingEditor = addRetryingEditor(since => retryDraftsRef.current(since));
     // Initial check on mount
     refreshPendingStatus();
     
@@ -271,12 +258,19 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
       syncDrafts();
     };
 
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') void retryUploadsNow();
+    };
+
     window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisible);
     window.addEventListener(ACCOUNT_MATCH_RESOLVED_EVENT, handleOnline);
     return () => {
       window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisible);
       window.removeEventListener(ACCOUNT_MATCH_RESOLVED_EVENT, handleOnline);
       if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+      removeRetryingEditor();
     }
   }, [syncDrafts, isAuthenticated, isGuest]);
 

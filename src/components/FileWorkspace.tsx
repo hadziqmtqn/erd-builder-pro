@@ -10,6 +10,7 @@ import type { FileSessionScope } from '@/contexts/FileSessionContext';
 import { FilePanesContext } from '@/contexts/FilePanesContext';
 import { findPaneDocument, focusesPane, loadedPaneTitle, paneAddressUrl, paneDocumentTitle, paneKey, paneRequest, paneUrl, PANE_FLUSH_CHILDREN, PANE_RELEASE, PANE_REQUEST, PANE_RESERVE, validPaneFile, type PaneFile } from '@/lib/file-panes';
 import { flushPaneFile } from '@/lib/pane-save';
+import { UnsavedChangesError } from '@/lib/failed-saves';
 import { NativeFileSession, type FileSession } from './NativeFileSession';
 import { ProjectFileTabs } from './ProjectFileTabs';
 import { ReadOnlyFileNotice } from './ReadOnlyFileNotice';
@@ -114,7 +115,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
   const perform = async (action: () => Promise<void>) => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true);
-    try { await action(); } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not switch files.'); }
+    try { await action(); } catch (error) { if (!(error instanceof UnsavedChangesError)) toast.error(error instanceof Error ? error.message : 'Could not switch files.'); }
     finally { busyRef.current = false; setBusy(false); }
   };
   const focus = (file: PaneFile) => {

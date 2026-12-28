@@ -36,6 +36,13 @@ describe('COL-006 Notes editor handoff', () => {
     expect(state.flushPendingSaves).not.toHaveBeenCalled();
     expect(state.syncDrafts).not.toHaveBeenCalled();
   });
+  it('stores the text on screen again while its last save failed (BUG-200)', async () => {
+    const state = setup();
+    state.activeNote!.content = '<p>Latest keystroke</p>';
+    state.isLocalSaving = true;
+    vi.mocked(state.saveNote).mockResolvedValue(false);
+    await expect(flushPaneFile(state)).rejects.toThrow('Keep this panel open');
+  });
   it('does not save a read-only Note through the editor snapshot path', async () => {
     const state = setup();
     state.isReadOnlyFile = () => true;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Note, Project } from '../types';
 import { getSharePathInfo } from '../lib/urlUtils';
+import { savedBeforeLeaving } from '../lib/failed-saves';
 
 // ──────────────────────────────────────────
 // Props
@@ -91,7 +92,7 @@ export function useNoteNavigation(props: UseNoteNavigationProps): UseNoteNavigat
     // and selectNote's API/IndexedDB response, the version changes and selectNote
     // skips overwriting their in-flight edits.
     const versionAtStart = getContentVersion();
-    await flushPendingSavesStable();
+    if (!await savedBeforeLeaving(flushPendingSavesStable)) { lastSelectedNoteRef.current = null; return; }
     if (isRouteSelection && pathnameRef.current !== targetPath) return;
     setView('notes');
     setSidebarView('notes');

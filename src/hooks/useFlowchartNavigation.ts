@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Flowchart, Project } from '../types';
 import { getSharePathInfo } from '../lib/urlUtils';
+import { savedBeforeLeaving } from '../lib/failed-saves';
 
 // ──────────────────────────────────────────
 // Props
@@ -91,7 +92,7 @@ export function useFlowchartNavigation(props: UseFlowchartNavigationProps): UseF
       return;
     }
 
-    await flushPendingSavesStable();
+    if (!await savedBeforeLeaving(flushPendingSavesStable)) { lastSelectedFlowchartRef.current = null; return; }
     if (isRouteSelection && pathnameRef.current !== targetPath) return;
     setView('flowchart');
     setSidebarView('flowchart');

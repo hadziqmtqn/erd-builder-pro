@@ -31,6 +31,7 @@ import { shouldOfferInstall, usePWAInstall } from '../hooks/usePWAInstall';
 import { useRealtimeSync } from '../hooks/useRealtimeSync';
 import { openFileEventsPath, useFileChanges } from '../hooks/useFileChanges';
 import { documentVersionKey, getCachedDiagramVersion } from '../lib/diagramVersioning';
+import { newestFile, savedBeforeLeaving, type FailedSaves } from '../lib/failed-saves';
 import { ShownDocuments } from '../lib/shown-documents';
 import { useERDSession } from '../hooks/useERDSession';
 import { usePublicErdCanvas } from '../hooks/usePublicErdCanvas';
@@ -45,6 +46,9 @@ import { useSidebarHandlers } from '../hooks/useSidebarHandlers';
 import { useTrashHandlers } from '../hooks/useTrashHandlers';
 import { useWorkspaceCallbacks } from '../hooks/useWorkspaceCallbacks';
 import { useAutoSave } from '../hooks/useAutoSave';
+import { useFailedSaves } from '../hooks/useFailedSaves';
+import { leaveWithoutSaving } from '../hooks/useLeaveGuard';
+import { useSaveBeforeLeaving } from '../hooks/useSaveBeforeLeaving';
 import { useReplaceActiveDocument } from '../hooks/useReplaceActiveDocument';
 import { useWaitingTableEdit } from '../hooks/useWaitingTableEdit';
 import { useDiagramNavigation } from '../hooks/useDiagramNavigation';
@@ -238,6 +242,10 @@ export function WorkspaceProvider({
 
   // What this workspace itself shows: the page, each split-view pane and each tab can hold another version of a file.
   const [shownDocuments] = useState(() => new ShownDocuments());
+  // Every save below goes through `failedSaves.run`, whoever asks for it (BUG-200).
+  const settledRef = useRef<FailedSaves['onSettled']>(() => {});
+  const { failedSaves, hasFailedSaves } = useFailedSaves((...save) => settledRef.current(...save));
+  shownDocuments.onReplaced = (type, id) => { failedSaves.forget(type, id); };
 
   // Use props instead of local hook
   const isPublicView = _isPublicView;
@@ -269,8 +277,9 @@ export function WorkspaceProvider({
     if (isReadOnlyFile(diagram)) return;
     // The canvas is empty until its file has loaded. Saving that would delete every table of the file (BUG-183).
     if (openCanvasRef.current.isLoading && args[0].length === 0) return;
-    return saveDiagramRaw(...args);
-  }, [activeDiagramId, isReadOnlyFile, saveDiagramRaw]);
+    if (!activeDiagramId || view !== 'erd') return;
+    return failedSaves.run(DraftType.ERD, activeDiagramId, () => saveDiagramRaw(...args));
+  }, [activeDiagramId, view, isReadOnlyFile, saveDiagramRaw, failedSaves]);
 
   // ERD Session
   const broadcastRef = useRef<{
@@ -357,14 +366,17 @@ export function WorkspaceProvider({
   } = useFlowcharts(isGuest, shownDocuments);
 
   const saveNote = useCallback<typeof saveNoteRaw>(async (note, options) => (
-    isReadOnlyFile(note) ? true : saveNoteRaw(note, options)
-  ), [isReadOnlyFile, saveNoteRaw]);
+    isReadOnlyFile(note) ? true : failedSaves.run(DraftType.NOTES, note.uid || note.id, () => saveNoteRaw(note, options),
+      () => saveNoteRaw(newestFile(notesRef.current, note, 'title'), options))
+  ), [isReadOnlyFile, saveNoteRaw, failedSaves]);
   const saveDrawing = useCallback<typeof saveDrawingRaw>(async (drawing) => (
-    isReadOnlyFile(drawing) ? true : saveDrawingRaw(drawing)
-  ), [isReadOnlyFile, saveDrawingRaw]);
+    isReadOnlyFile(drawing) ? true : failedSaves.run(DraftType.DRAWINGS, drawing.uid || drawing.id, () => saveDrawingRaw(drawing),
+      () => saveDrawingRaw(newestFile(drawingsRef.current, drawing, 'title', 'data')))
+  ), [isReadOnlyFile, saveDrawingRaw, drawingsRef, failedSaves]);
   const saveFlowchart = useCallback<typeof saveFlowchartRaw>(async (flowchart) => (
-    isReadOnlyFile(flowchart) ? true : saveFlowchartRaw(flowchart)
-  ), [isReadOnlyFile, saveFlowchartRaw]);
+    isReadOnlyFile(flowchart) ? true : failedSaves.run(DraftType.FLOWCHART, flowchart.uid || flowchart.id, () => saveFlowchartRaw(flowchart),
+      () => saveFlowchartRaw(newestFile(flowchartsRef.current, flowchart, 'title', 'data')))
+  ), [isReadOnlyFile, saveFlowchartRaw, failedSaves]);
 
   const { trashData, fetchTrash, restoreDbClient, deleteDbClientPermanent, isLoading: isTrashLoading } = useTrash(isGuest);
 
@@ -372,6 +384,7 @@ export function WorkspaceProvider({
   const { broadcastMessage } = useBroadcastChannel(useCallback(async (message) => {
     if (message.type !== BroadcastMessageType.DRAFT_UPDATED) return;
     const { type: dataType, id } = message.payload;
+    if (failedSaves.has(dataType as DraftType, id)) return; // Only this screen still has the edit.
     if (view === 'erd' && dataType === DraftType.ERD && String(id) === String(activeDiagramId)) {
       isIncomingSyncRef.current = true;
       (window as any).currentSyncIsSilent = true;
@@ -461,7 +474,7 @@ export function WorkspaceProvider({
     }
   }, [activeDiagramId, nodes, edges, updateEntity, saveDiagram, viewportRef, syncDrafts, broadcastNodeUpdate]);
 
-  const { handleNoteChange, notesSaveTimeout, cancelPendingNoteSaves } = useNoteChangeHandler({
+  const { handleNoteChange, notesSaveTimeout, saveNoteNow, cancelPendingNoteSaves } = useNoteChangeHandler({
     activeNoteUid, isIncomingSyncRef, notesRef, lastLoadedNoteIdRef,
     lastSaveCallRef, bumpContentVersion, saveNote, setNotes,
     broadcastMessage, syncDrafts, isNoteItemLoading, edits: noteEdits,
@@ -491,7 +504,23 @@ export function WorkspaceProvider({
     flowchartsSaveTimeoutRef, flowchartEdits,
     syncDrafts,
   });
-  const { waitingTableEditRef, updateTable, flushPendingSaves } = useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts });
+  const { waitingTableEditRef, updateTable, flushPendingSaves: flushEdits } = useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts });
+  const flushPendingSaves = useSaveBeforeLeaving({
+    failedSaves, flush: flushEdits, saveNoteNow, activeNoteUid: view === 'notes' ? activeNoteUid : null, edits: [noteEdits, flowchartEdits],
+    isLocalSavingRef, waitingTableEditRef, triggerDebouncedSync, pathnameRef, guardsAddress: !fileSession && !isPublicView,
+  });
+  settledRef.current = (type, id, outcome) => {
+    // An edit without a timer waited only for this.
+    const timer = type === DraftType.NOTES ? notesSaveTimeout : type === DraftType.FLOWCHART ? flowchartsSaveTimeoutRef : saveTimeoutRef;
+    const edits = type === DraftType.NOTES ? noteEdits : flowchartEdits;
+    if (!timer.current) {
+      if (type !== DraftType.DRAWINGS) setIsLocalSaving(false);
+      if (type !== DraftType.ERD && edits.waiting === String(id)) edits.waiting = null;
+    }
+    if (outcome === 'dropped') return;
+    triggerDebouncedSync();
+    broadcastMessage(BroadcastMessageType.DRAFT_UPDATED, type, id);
+  };
 
   // ── Navigation hooks ──
   const { handleDiagramSelect } = useDiagramNavigation({
@@ -519,7 +548,7 @@ export function WorkspaceProvider({
     const targetPath = '/drawings/' + uid;
     const isRouteSelection = pathnameRef.current === targetPath;
     if (activeDrawingId === uid && view === 'drawings') return;
-    await flushPendingSaves();
+    if (!await savedBeforeLeaving(flushPendingSaves)) return;
     if (isRouteSelection && pathnameRef.current !== targetPath) return;
     setSidebarViewState('drawings');
     setDrawings(prev => prev.map(d => String(d.uid ?? d.id) === uid ? { ...d, data: undefined } : d));
@@ -530,11 +559,17 @@ export function WorkspaceProvider({
 
   const openFilesRef = useRef<Record<string, unknown>>({});
   openFilesRef.current = { erd: activeDiagramId, notes: activeNoteUid, drawings: activeDrawingId, flowchart: activeFlowchartId };
+  useEffect(() => { if (activeDiagramId) failedSaves.noteOpened(DraftType.ERD, activeDiagramId); }, [failedSaves, activeDiagramId]);
+  useEffect(() => { if (activeNoteUid) failedSaves.noteOpened(DraftType.NOTES, activeNoteUid); }, [failedSaves, activeNoteUid]);
+  useEffect(() => { if (activeDrawingId) failedSaves.noteOpened(DraftType.DRAWINGS, activeDrawingId); }, [failedSaves, activeDrawingId]);
+  useEffect(() => { if (activeFlowchartId) failedSaves.noteOpened(DraftType.FLOWCHART, activeFlowchartId); }, [failedSaves, activeFlowchartId]);
 
   /** Loads the open file's latest version in place. The answer is dropped when another file was opened, or `unwanted` says so. */
   const refreshActiveDocument = useCallback(async (unwanted?: () => boolean) => {
     const file = openFilesRef.current[view];
     const isStale = () => openFilesRef.current[view] !== file || !!unwanted?.();
+    // The server does not have an edit that the browser did not store. Only Load latest and Restore version drop it.
+    if (failedSaves.isUnsaved && !failedSaves.isHeld && !await failedSaves.retry()) return;
     setIsRefreshing(true);
     try {
       if (view === 'erd' && activeDiagramId) {
@@ -562,7 +597,7 @@ export function WorkspaceProvider({
   }, [view, activeDiagramId, activeNoteUid, activeDrawingId, activeFlowchartId, selectDiagram, selectNote, selectDrawing, selectFlowchart, setActiveDiagramId, setDiagrams, getContentVersion]);
 
   // A guest has no other editors and no version history.
-  const replaceActiveDocument = useReplaceActiveDocument(
+  const replaceDocument = useReplaceActiveDocument(
     !isGuest && view === 'notes' && activeNoteUid
       ? { type: DraftType.NOTES, route: 'notes', uid: activeNoteUid, edits: noteEdits, cancelEdit: cancelPendingNoteSaves, show: showLatestNote }
       : !isGuest && view === 'flowchart' && activeFlowchartId
@@ -570,9 +605,10 @@ export function WorkspaceProvider({
         : null,
     refreshActiveDocument, setIsRefreshing,
   );
+  const replaceActiveDocument = () => failedSaves.holdDuring(replaceDocument);
 
   useEffect(() => {
-    const reload = () => { void refreshActiveDocument(); };
+    const reload = () => { void failedSaves.holdDuring(() => refreshActiveDocument()); };
     window.addEventListener('document-conflict-resolved', reload);
     return () => window.removeEventListener('document-conflict-resolved', reload);
   }, [refreshActiveDocument]);
@@ -876,7 +912,7 @@ export function WorkspaceProvider({
 
   // Focus sync
   useFocusSync({
-    isOnline, isAuthenticated, isPublicView, isRefreshing, isSyncing, isLocalSaving, view,
+    isOnline, isAuthenticated, isPublicView, isRefreshing, isSyncing, isLocalSaving: isLocalSaving || hasFailedSaves, view,
     activeDiagramId, activeNoteUid, activeDrawingId, activeFlowchartId,
     selectNote, selectDrawing, selectFlowchart, notes, drawings, flowcharts,
     setIsRefreshing, getContentVersion, lastSaveCallRef, refreshActiveDocument, shownDocuments,
@@ -920,9 +956,10 @@ export function WorkspaceProvider({
       toast.error('Offline Mode: Navigation is disabled.', { duration: 5000 });
       return;
     }
-    if (newView !== view) {
-      await flushPendingSaves();
-    }
+    if (showTable) {
+      // The file list closes the file too; it does not wait for the server.
+      if (!await savedBeforeLeaving(() => flushPendingSaves({ upload: false }))) return;
+    } else if (newView !== view && !await savedBeforeLeaving(flushPendingSaves)) return;
     if (newView !== 'trash' && newView !== 'changelog' && newView !== 'backups' && newView !== 'ai-settings') {
       setSidebarViewState(newView);
     }
@@ -1100,7 +1137,7 @@ export function WorkspaceProvider({
     setTableSearchParams(new URLSearchParams(), { replace: true });
     setTableLoadingState('loading');
     setTeamScopeVersion(version => version + 1);
-    navigate('/', { replace: true });
+    leaveWithoutSaving(() => navigate('/', { replace: true }));
 
     try {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
@@ -1127,6 +1164,12 @@ export function WorkspaceProvider({
   // ── Flowchart SVG export handler (set by FlowchartView) ──
   const [flowchartExportHandler, setFlowchartExportHandler] = React.useState<FlowchartExportHandler | null>(null);
 
+  /** A file in the Trash must not keep the user on its page because its last edit is not stored. */
+  const forgetDeleted = (type: DraftType, files: any[], remove: (id: any) => Promise<boolean | void>) => async (id: string | number) => {
+    const uid = files.find(file => [file.id, file.uid].some(own => String(own) === String(id)))?.uid ?? id;
+    await failedSaves.deleteFile(type, uid, () => remove(id));
+  };
+
   // These close over canvas state or are recreated on every render; fixed identities keep the context value
   // stable while dragging.
   const stableHandlers = useStableHandlers({
@@ -1136,7 +1179,9 @@ export function WorkspaceProvider({
     addEntity, duplicateEntity, deleteEntity, deleteEdge, handleEdgeUpdate, handleEdgeFlip,
     handleWorkspaceExportSQL, handleTrashRestoreProject, handleTrashRestoreDiagram, handleTrashRestoreNote, handleTrashRestoreDrawing, handleTrashRestoreFlowchart,
     handleTrashRestoreDbClient, confirmPermanentDelete, updateDiagram, updateNote, updateDrawing, updateFlowchart,
-    deleteDiagram, deleteNote, deleteDrawing, deleteFlowchart, moveDiagramToProject, moveNoteToProject,
+    deleteDiagram: forgetDeleted(DraftType.ERD, diagrams, deleteDiagram), deleteNote: forgetDeleted(DraftType.NOTES, notes, deleteNote),
+    deleteDrawing: forgetDeleted(DraftType.DRAWINGS, drawings, deleteDrawing), deleteFlowchart: forgetDeleted(DraftType.FLOWCHART, flowcharts, deleteFlowchart),
+    moveDiagramToProject, moveNoteToProject,
     moveDrawingToProject, moveFlowchartToProject,
   });
 
@@ -1174,7 +1219,7 @@ export function WorkspaceProvider({
     isERDItemLoading,
     isLoading: isProjectsLoading,
     isProjectsLoading,
-    isLocalSaving,
+    isLocalSaving: isLocalSaving || hasFailedSaves,
     isRefreshing,
     isTeamScopeRefreshing,
     isSyncing,
@@ -1269,7 +1314,7 @@ export function WorkspaceProvider({
     isDiagramsLoading, isNotesLoading, isDrawingsLoading, isFlowchartsLoading, isProjectsLoading,
     isNoteItemLoading, isDrawingItemLoading, isFlowchartItemLoading, isERDItemLoading,
     noteLoadFailure, drawingLoadFailure, flowchartLoadFailure, diagramLoadFailure,
-    isLocalSaving, isRefreshing, isSyncing, isOnline,
+    isLocalSaving, hasFailedSaves, isRefreshing, isSyncing, isOnline,
     searchQuery, setSearchQuery,
     fileSearchQuery, setFileSearchQuery, fileSearchRef,
     tableSearchParams, handleWorkspaceFilter,

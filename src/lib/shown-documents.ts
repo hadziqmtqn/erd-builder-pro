@@ -19,14 +19,18 @@ export function documentVersion(document: { version?: unknown; _version?: unknow
  */
 export class ShownDocuments {
   private readonly shown = new Map<string, DraftBase>();
+  /** Called when loaded content takes the place of what the editor showed. */
+  onReplaced: (type: DraftType, id: string | number) => void = () => {};
   private readonly key = (type: DraftType, id: string | number) => `${type}:${id}`;
 
   showServer(type: DraftType, id: string | number, document: Parameters<typeof documentVersion>[0]): void {
     this.shown.set(this.key(type, id), { version: documentVersion(document), draftAt: null });
+    this.onReplaced(type, id);
   }
 
   showDraft(type: DraftType, id: string | number, draft: Pick<Draft, 'base_version' | 'updated_at'>): void {
     this.shown.set(this.key(type, id), { version: draft.base_version ?? null, draftAt: draft.updated_at });
+    this.onReplaced(type, id);
   }
 
   /** Saves this editor's content as the file's draft, based on what the editor shows. */
