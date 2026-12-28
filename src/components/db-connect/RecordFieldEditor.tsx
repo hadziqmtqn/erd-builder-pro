@@ -18,6 +18,7 @@ import {
   timePart,
 } from './data-viewer-utils';
 import { cellText } from '@/lib/db-cell';
+import { datePickerEndMonth, datePickerStartMonth } from '@/lib/date-picker-range';
 
 type RecordFieldEditorProps = {
   column: string;
@@ -180,6 +181,8 @@ export function RecordFieldEditor({
                 mode="single"
                 selected={selectedDate}
                 captionLayout="dropdown"
+                startMonth={datePickerStartMonth}
+                endMonth={datePickerEndMonth}
                 defaultMonth={selectedDate}
                 onSelect={date => {
                   if (!date) return;
