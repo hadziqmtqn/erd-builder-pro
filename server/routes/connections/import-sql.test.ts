@@ -10,7 +10,7 @@ vi.mock("./middleware.js", () => ({ buildCatalogConnectionInfo: () => ({ type: t
 vi.mock("../../lib/db-connectors/registry.js", async importActual => {
   const actual = await importActual<typeof import("../../lib/db-connectors/registry.js")>();
   const send = async (sql: unknown) => { target.sent.push(sql); return [[{ sql_mode: target.sqlMode }]]; };
-  const recorder = { connect: async () => ({ client: { query: send, execute: send, destroy: () => { target.sent.push("destroy"); } }, release: () => {} }), fetchSchema: async () => [] };
+  const recorder = { connect: async () => ({ client: { query: send, execute: send, destroy: () => { target.sent.push("destroy"); }, end: async () => { target.sent.push("end"); } }, release: () => {} }), fetchSchema: async () => [] };
   return { ...actual, getConnector: (type: string) => type === "sqlite" ? actual.getConnector(type) : recorder };
 });
 
@@ -324,6 +324,7 @@ describe("importing the file", () => {
       { text: "CREATE TABLE notes (id int)", queryMode: "extended" },
       { text: "INSERT INTO notes VALUES (1)", queryMode: "extended" },
       "COMMIT",
+      "end",
     ]);
   });
 

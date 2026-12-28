@@ -52,6 +52,14 @@ function postgresEscapeValue(sql: string, start: number): SqlToken {
   return { kind: 'quoted', end: sql.length, uncertain: true };
 }
 
+// pg_dump writes these lines for psql. Any other line for psql stays a statement, and PostgreSQL refuses it.
+const PSQL_LINE = /(?<![^\n])\\(?:un)?restrict [A-Za-z0-9]+(?=\r?\n|$)/y;
+
+function psqlLine(sql: string, at: number): SqlToken | null {
+  PSQL_LINE.lastIndex = at;
+  return PSQL_LINE.test(sql) ? { kind: 'comment', end: PSQL_LINE.lastIndex } : null;
+}
+
 function postgresComment(sql: string, start: number): SqlToken {
   const marks = /\/\*|\*\//g;
   marks.lastIndex = start + 2;
@@ -75,6 +83,8 @@ function postgresToken(sql: string, at: number): SqlToken | null {
       return isLineComment(sql, at) ? lineComment(sql, at, /[\n\r]/g) : null;
     case '/':
       return sql[at + 1] === '*' ? postgresComment(sql, at) : null;
+    case '\\':
+      return psqlLine(sql, at);
     case '$': {
       const tag = /\$(?:[a-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/iy;
       tag.lastIndex = at;
