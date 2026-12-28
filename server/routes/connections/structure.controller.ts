@@ -13,8 +13,10 @@ import type { DbType } from "../../lib/db-connectors/types.js";
 import { logger } from "../../lib/logger.js";
 
 export const MAX_SQL_IMPORT_BYTES = 25 * 1024 * 1024;
-const MYSQL_LARGE_VALUE_COLUMN = /((?:`(?:``|[^`])+`|[a-z0-9_$]+)\s+)((?:tiny|medium|long)?(?:text|blob)|json|geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection)\b([^,)]*)/gim;
-const MYSQL_DEFAULT_VALUE = /\s+default\s+(?:null|\([^)]*\)|'(?:\\.|''|[^'])*'|"(?:\\.|""|[^"])*"|[^\s,]+)/i;
+// These read code from readSql in which `hideNested` has hidden what is inside the parentheses of a column.
+const MYSQL_LARGE_VALUE_COLUMN = /[(,]\s*(?:`~*`|"~*"|[^\s`"'(),~]+\s)\s*(?:(?:tiny|medium|long)?(?:text|blob)|json|geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection)\b((?:[^(),]+|\(~*\))*)/gi;
+// A default that is not in parentheses. MySQL accepts DEFAULT (…) on these columns.
+const MYSQL_PLAIN_DEFAULT = /\bdefault\b(?!\s*\()\s*(?:(?:_\w+|[nxb])?(?:\s*(?:'~*'|"~*"))+|[^\s(),]+(?:\s*\(~*\))?)/i;
 
 // Words that only a file of another database has. The message is a help: that file would fail in any case.
 const OTHER_DATABASE: Record<DbType, { signs: RegExp; message: string }> = {
@@ -97,18 +99,33 @@ export function extractMySqlCreatedTables(statements: string[]) {
   return tables;
 }
 
+/** Hides what is inside the parentheses of a column, such as an expression or a length. The result has the same length. */
+function hideNested(code: string) {
+  let depth = 0;
+  return code.replace(/[()]|[^()]+/g, part => {
+    if (part === ")") depth -= 1;
+    const shown = depth < 2 ? part : "~".repeat(part.length);
+    if (part === "(") depth += 1;
+    return shown;
+  });
+}
+
+/** Leaves out the plain defaults that MySQL refuses on a column with a large value, such as `text DEFAULT 'abc'`. */
 export function normalizeMySqlCreateTableDefaults(statement: string, sqlMode = "") {
   if (!/^create\s+(?:temporary\s+)?table\b/i.test(statement)) return statement;
 
   // Looked up in the code: a column or a default inside a value is only text, and half a value must never be cut.
-  const { code } = readSql("mysql", statement, sqlMode);
+  const code = hideNested(readSql("mysql", statement, sqlMode).code);
   let normalized = "", kept = 0;
-  for (const { 0: match, 3: attributes, index } of code.matchAll(MYSQL_LARGE_VALUE_COLUMN)) {
-    const value = MYSQL_DEFAULT_VALUE.exec(attributes);
+  for (const { 0: match, 1: attributes, index } of code.matchAll(MYSQL_LARGE_VALUE_COLUMN)) {
+    const value = MYSQL_PLAIN_DEFAULT.exec(attributes);
     if (!value) continue;
-    const from = index + match.length - attributes.length + value.index;
+    const start = index + match.length - attributes.length + value.index;
+    // Only spaces go too. A comment before the default stays whole, with the line end that closes it.
+    let from = start;
+    while (/[ \t]/.test(statement[from - 1])) from -= 1;
     normalized += statement.slice(kept, from);
-    kept = from + value[0].length;
+    kept = start + value[0].length;
   }
   return normalized + statement.slice(kept);
 }

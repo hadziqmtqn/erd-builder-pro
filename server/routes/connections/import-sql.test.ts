@@ -132,6 +132,59 @@ describe("a file of another database", () => {
   });
 });
 
+describe("BUG-197 the default of a MySQL column that holds a large value", () => {
+  const table = (column: string) => `CREATE TABLE nt (id int, ${column}, b int DEFAULT 5)`;
+  const imported = (column: string, sqlMode?: string) => validateImportSql("mysql", `${table(column)};`, sqlMode);
+
+  it.each([
+    "meta json DEFAULT (json_array())",
+    "meta json DEFAULT ('{}')",
+    "meta json DEFAULT (json_object('a', 1))",
+    "meta text DEFAULT ('abc')",
+    "meta text DEFAULT (uuid())",
+    "meta point DEFAULT (POINT(0, 0))",
+    "meta varchar(40) DEFAULT (uuid())",
+    "meta json NOT NULL DEFAULT (json_object('a', json_array(1, (2 + 3)), 'b', concat('x', 'y'))) COMMENT 'default (a, b)'",
+    "meta text DEFAULT (concat('a) , b text DEFAULT (', \"it's\", 'c\\'d'))",
+    "meta text DEFAULT(uuid())",
+    "meta text DEFAULT /* one, (two */ (concat('a' /* ) , */, 'b')) /* DEFAULT 'x' */",
+    "meta text -- DEFAULT 'x'\n DEFAULT -- it's )\n (uuid())",
+    "meta blob DEFAULT (cast('a' as json))",
+    "`meta` point /*!80003 SRID 0 */ DEFAULT (st_geomfromtext(_utf8mb4'POINT(0 0)'))",
+    "meta text CHECK (meta <> 'DEFAULT 1')",
+    "meta text CHECK (default(b) = 5)",
+    "meta json GENERATED ALWAYS AS (json_object('a', id)) VIRTUAL",
+  ])("keeps an expression: %s", column => {
+    expect(imported(column)).toEqual([table(column)]);
+  });
+
+  it.each([
+    ["meta text DEFAULT 'abc'", "meta text"],
+    ["meta json DEFAULT '{\"a\": [1, 2]}' COMMENT 'x'", "meta json COMMENT 'x'"],
+    ["meta text(100) DEFAULT 'abc'", "meta text(100)"],
+    ["meta text CHECK (length(meta) > 1) DEFAULT 'abc' NOT NULL", "meta text CHECK (length(meta) > 1) NOT NULL"],
+    ["meta text DEFAULT _utf8mb4 'a' 'b)'", "meta text"],
+    ["meta text DEFAULT CURRENT_TIMESTAMP(6)", "meta text"],
+    ["meta text DEFAULT concat('a', upper('b'))", "meta text"],
+    ["meta text -- it's\n DEFAULT 'abc'", "meta text -- it's\n"],
+    ["meta text /*!80000 DEFAULT 'abc' */", "meta text /*!80000 */"],
+    ["meta text DEFAULT 'abc', more json DEFAULT (json_array(1, 2)), last blob DEFAULT 'x'", "meta text, more json DEFAULT (json_array(1, 2)), last blob"],
+  ])("leaves out a default that MySQL refuses: %s", (column, expected) => {
+    expect(imported(column)).toEqual([table(expected)]);
+  });
+
+  it("follows the SQL mode of the connection", () => {
+    expect(imported(`"a, b" text DEFAULT 'x', "c" text DEFAULT (concat('a', 'b'))`, "ANSI_QUOTES")).toEqual([table(`"a, b" text, "c" text DEFAULT (concat('a', 'b'))`)]);
+    const path = String.raw`meta text DEFAULT (concat('C:\', ') , b'))`;
+    expect(imported(`${path}, c text DEFAULT 'C:\\'`, "NO_BACKSLASH_ESCAPES")).toEqual([table(`${path}, c text`)]);
+  });
+
+  it("leaves the columns of a table alone that has the name of a type", () => {
+    const sql = "CREATE TABLE point (x int DEFAULT 0, y int DEFAULT 0)";
+    expect(validateImportSql("mysql", sql)).toEqual([sql]);
+  });
+});
+
 describe("importing the file", () => {
   const dir = fs.mkdtempSync(join(tmpdir(), "erd-import-"));
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
