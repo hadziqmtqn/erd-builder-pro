@@ -128,22 +128,36 @@ function* insertedLiterals({ text, code }: SqlStatement, tables: Map<string, Col
   }
 }
 
-/** Whether MySQL gets what the file means when it reads the statement as UTF-8, or as bytes where the file says so. */
-function isExactInUtf8(statement: SqlStatement, isBinary: boolean, tables: Map<string, Columns>) {
-  const bytes = withoutComments(statement);
-  if (!NOT_ASCII.test(bytes) || (!isBinary && isReadable(bytes))) return true;
+/** Takes the literals that are not ASCII out of the statement. `isBytes` tells which of them MySQL stores as they are. */
+function takeOutLiterals(statement: SqlStatement, bytes: string, tables: Map<string, Columns>) {
+  const literals: { text: string; type: string; isBytes: boolean }[] = [];
   let rest = "";
   let from = 0;
   for (const { index, length, type } of insertedLiterals(statement, tables)) {
-    const literal = bytes.slice(index, index + length);
-    if (!NOT_ASCII.test(literal)) continue;
+    const text = bytes.slice(index, index + length);
+    if (!NOT_ASCII.test(text)) continue;
     const isBytes = BYTE_COLUMN.test(type) || BINARY_MARK.test(statement.code.slice(Math.max(0, index - 30), index));
-    // With SET NAMES binary, nothing says in which character set a text is. JSON is always UTF-8.
-    if (!isBytes && (isBinary ? !/^json$/i.test(type) || !isReadable(literal) : !isReadable(literal))) return false;
+    literals.push({ text, type, isBytes });
     rest += bytes.slice(from, index);
     from = index + length;
   }
-  return isReadable(rest + bytes.slice(from));
+  return { literals, rest: rest + bytes.slice(from) };
+}
+
+/** Whether MySQL gets what the file means when it reads the statement as UTF-8. */
+function isExactInUtf8(statement: SqlStatement, tables: Map<string, Columns>) {
+  const bytes = withoutComments(statement);
+  if (isReadable(bytes)) return true;
+  const { literals, rest } = takeOutLiterals(statement, bytes, tables);
+  return literals.every(({ text, isBytes }) => isBytes || isReadable(text)) && isReadable(rest);
+}
+
+/** The same for a statement after SET NAMES binary. Nothing says in which character set its texts are, but JSON is always UTF-8. */
+function isExactAfterNamesBinary(statement: SqlStatement, tables: Map<string, Columns>) {
+  const bytes = withoutComments(statement);
+  if (!NOT_ASCII.test(bytes)) return true;
+  const { literals, rest } = takeOutLiterals(statement, bytes, tables);
+  return literals.every(({ text, type, isBytes }) => isBytes || (/^json$/i.test(type) && isReadable(text))) && isReadable(rest);
 }
 
 /**
@@ -156,7 +170,8 @@ export function sendCharsets(statements: SqlStatement[]): MySqlCharset[] {
     const statement = statements[i];
     noteTable(statement, tables);
     if (charset === "utf8mb4" || charset === "binary") {
-      if (!isExactInUtf8(statement, charset === "binary", tables)) throw unreadableFile("The file has text or binary values that are not UTF-8");
+      const isExact = charset === "binary" ? isExactAfterNamesBinary : isExactInUtf8;
+      if (!isExact(statement, tables)) throw unreadableFile("The file has text or binary values that are not UTF-8");
       return "utf8mb4";
     }
     if (!NOT_ASCII.test(withoutComments(statement))) return "utf8mb4";
