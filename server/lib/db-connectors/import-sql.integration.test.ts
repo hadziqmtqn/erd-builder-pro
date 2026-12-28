@@ -170,4 +170,39 @@ SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS;
       expect(await query("SELECT name FROM integration_import")).toEqual(["é Привет"]);
     });
   });
+
+  describe("BUG-197 the default of a column that holds a large value", () => {
+    const create = (column: string) => `CREATE TABLE \`integration_import\` (\`id\` int, ${column}, \`b\` int)`;
+    const shown = async () => (await query("SHOW CREATE TABLE integration_import"))[1] as string;
+
+    it.each([
+      "meta json DEFAULT (json_array())",
+      "meta json DEFAULT ('{}')",
+      "meta json DEFAULT (json_object('a', 1))",
+      "meta text DEFAULT ('abc')",
+      "meta text DEFAULT (uuid())",
+      "meta point DEFAULT (POINT(0, 0))",
+      "meta varchar(40) DEFAULT (uuid())",
+      "meta json NOT NULL DEFAULT (json_object('a', json_array(1, (2 + 3)), 'b', concat('x', 'y'))) COMMENT 'default (a, b)'",
+      "meta longtext DEFAULT (concat('a) , b text DEFAULT (', \"it's\", 'c\\'d'))",
+      "meta mediumblob DEFAULT /* one, (two */ (concat('a' /* ) , */, 'b')) /* DEFAULT 'x' */",
+      "meta text DEFAULT(uuid()) CHECK (length(meta) > 1)",
+      "meta point NOT NULL SRID 4326 DEFAULT (st_geomfromtext('POINT(1 2)', 4326))",
+    ])("is the one that MySQL gives, also when its own SQL is imported again: %s", async column => {
+      await query(create(column));
+      const expected = await shown();
+      expect(expected).toContain("DEFAULT (");
+      for (const sql of [create(column), expected]) {
+        await query("DROP TABLE integration_import");
+        expect(await send(`${sql};`)).toEqual({ success: true, statements: 1 });
+        expect(await shown()).toBe(expected);
+      }
+    });
+
+    it.each(["meta text DEFAULT 'abc'", "meta json DEFAULT '{}'", "meta text CHECK (length(meta) > 1) DEFAULT 'a, b)'"])("is left out when MySQL refuses it: %s", async column => {
+      await expect(query(create(column))).rejects.toThrow("can't have a default value");
+      expect(await send(create(column))).toEqual({ success: true, statements: 1 });
+      expect(await query("SELECT column_default FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'integration_import' AND column_name = 'meta'")).toEqual([null]);
+    });
+  });
 });
