@@ -8,7 +8,7 @@ import { getCachedDiagramVersion, updateCachedDiagramVersion, clearCachedDiagram
 import { edgeToRelationship } from '../lib/diagram-payload';
 import { healDraftData } from '../lib/draft-healing';
 import {
-  addRetryingEditor, isLeftOutOfRetry, noteConflictedUpload, noteFailedUpload, noteFinishedUpload, noteUnmarkedUpload, retryUploadsLater, retryUploadsNow, unmarkedUpload,
+  addRetryingEditor, leftOutOfRetry, noteConflictedUpload, noteFailedUpload, noteFinishedUpload, noteUnmarkedUpload, retryUploadsLater, retryUploadsNow, unmarkedUpload,
 } from '../lib/draft-uploads';
 import { mergeServerCommentAnchors } from '../lib/noteAnchorMerge';
 import { serializePaneSync } from '../lib/pane-sync';
@@ -77,7 +77,12 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
           
           for (const draft of pendingSyncs) {
             if (conflictedDraftsRef.current.get(`${draft.type}:${draft.id}`) === draftChain(draft)) continue;
-            if (retryingSince !== undefined && isLeftOutOfRetry(draft, retryingSince)) { hasFailed = true; continue; }
+            const leftOut = retryingSince === undefined ? null : leftOutOfRetry(draft, retryingSince);
+            if (leftOut) {
+              hasFailed = true;
+              retriesLater ||= leftOut === 'tried';
+              continue;
+            }
             try {
               const upload = unmarkedUpload(draft);
               if (upload?.isUnchanged) {
@@ -150,6 +155,7 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
 
                 if (res.status === 429) {
                   noteFailedUpload(draft, false);
+                  hasFailed = true;
                   retriesLater = true;
                   hasMoreToSync = false;
                   break;

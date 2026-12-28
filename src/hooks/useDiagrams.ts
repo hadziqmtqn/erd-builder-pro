@@ -297,7 +297,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
         if (activeDiagramId === id || String(activeDiagramId) === String(id)) setActiveDiagramId(null);
         toast.success('Diagram moved to local trash');
       }
-      return;
+      return !!diagram;
     }
 
     try {

@@ -46,6 +46,8 @@ export class FailedSaves {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private tries = 0;
   private holds = 0;
+  /** Files in the Trash. A save that still ends for one of them concerns nobody, until the file is opened again. */
+  private readonly deleted = new Set<string>();
   private isStopped = false;
   private retrying: Promise<void> | null = null;
   /** Called when a failed edit is stored after all, and when it no longer matters. */
@@ -86,8 +88,24 @@ export class FailedSaves {
     }
   }
 
-  /** The edit no longer matters: other content took its place on screen, or its file was deleted. */
+  /** The edit no longer matters: loaded content took its place on screen. */
   forget(type: DraftType, id: Id): void { this.settle(type, id, 'dropped'); }
+
+  /**
+   * Moves a file to the Trash with `remove`, which answers true when that worked; its edit then no longer matters. No
+   * failed save is tried meanwhile: a Guest save writes the whole file, and would write it back as it was before the delete.
+   */
+  async deleteFile(type: DraftType, id: Id, remove: () => Promise<boolean | void>): Promise<void> {
+    await this.holdDuring(async () => {
+      await this.running.get(this.key(type, id))?.catch(() => {});
+      if (!await remove()) return;
+      this.deleted.add(this.key(type, id));
+      this.settle(type, id, 'dropped');
+    });
+  }
+
+  /** The file is open, so its saves count, also when it came back from the Trash. */
+  noteOpened(type: DraftType, id: Id): void { this.deleted.delete(this.key(type, id)); }
 
   private settle(type: DraftType, id: Id, outcome: 'stored' | 'dropped'): void {
     if (!this.failed.delete(this.key(type, id))) return;
@@ -132,13 +150,13 @@ export class FailedSaves {
     // A newer save may still run; its result decides whether there is anything left to try.
     await Promise.allSettled(this.running.values());
     for (const [key, { type, id, retry }] of [...this.failed]) {
-      if (this.failed.has(key) && !this.running.has(key)) await this.run(type, id, retry).catch(() => {});
+      if (this.holds === 0 && this.failed.has(key) && !this.running.has(key)) await this.run(type, id, retry).catch(() => {});
     }
   }
 
   private fail(save: FailedSave): void {
-    if (this.isStopped) return;
     const key = this.key(save.type, save.id);
+    if (this.isStopped || this.deleted.has(key)) return;
     const isNew = !this.failed.has(key);
     this.failed.set(key, save);
     if (isNew) {

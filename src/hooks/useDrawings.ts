@@ -255,7 +255,7 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
         if (activeDrawingUid === uid) setActiveDrawingUid(null);
         toast.success('Drawing moved to local trash');
       }
-      return;
+      return !!drawing;
     }
 
     try {

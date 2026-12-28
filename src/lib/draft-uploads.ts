@@ -13,10 +13,12 @@ export const noteFailedUpload = (draft: Draft, isRefused: boolean): void => {
 };
 /** Someone else saved first: the draft waits for the user's choice, not for the server. */
 export const noteConflictedUpload = (draft: Draft): void => { failures.delete(keyOf(draft)); };
-/** Whether the round of retries that began at `since` leaves this draft out: it was refused, or another editor just tried it. */
-export const isLeftOutOfRetry = (draft: Draft, since: number): boolean => {
+/** Why the round of retries that began at `since` leaves this draft out: the server refused it, or this round already tried it. */
+export const leftOutOfRetry = (draft: Draft, since: number): 'refused' | 'tried' | null => {
   const failure = failures.get(keyOf(draft));
-  return failure?.updatedAt === draft.updated_at && (failure.isRefused || failure.at >= since);
+  if (failure?.updatedAt !== draft.updated_at) return null;
+  if (failure.isRefused) return 'refused';
+  return failure.at >= since ? 'tried' : null;
 };
 /** Whether the newest try to send this file failed. Its draft is safe in this browser and is sent later. */
 export const isUploadFailing = (draft: DraftKey): boolean => failures.has(keyOf(draft));

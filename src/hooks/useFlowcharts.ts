@@ -216,7 +216,7 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
         if (matchesFlowchartId(flowchart, String(activeFlowchartId))) setActiveFlowchartId(null);
         toast.success('Flowchart moved to local trash');
       }
-      return;
+      return !!flowchart;
     }
 
     try {

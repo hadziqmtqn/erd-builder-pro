@@ -559,6 +559,10 @@ export function WorkspaceProvider({
 
   const openFilesRef = useRef<Record<string, unknown>>({});
   openFilesRef.current = { erd: activeDiagramId, notes: activeNoteUid, drawings: activeDrawingId, flowchart: activeFlowchartId };
+  useEffect(() => { if (activeDiagramId) failedSaves.noteOpened(DraftType.ERD, activeDiagramId); }, [failedSaves, activeDiagramId]);
+  useEffect(() => { if (activeNoteUid) failedSaves.noteOpened(DraftType.NOTES, activeNoteUid); }, [failedSaves, activeNoteUid]);
+  useEffect(() => { if (activeDrawingId) failedSaves.noteOpened(DraftType.DRAWINGS, activeDrawingId); }, [failedSaves, activeDrawingId]);
+  useEffect(() => { if (activeFlowchartId) failedSaves.noteOpened(DraftType.FLOWCHART, activeFlowchartId); }, [failedSaves, activeFlowchartId]);
 
   /** Loads the open file's latest version in place. The answer is dropped when another file was opened, or `unwanted` says so. */
   const refreshActiveDocument = useCallback(async (unwanted?: () => boolean) => {
@@ -1163,7 +1167,7 @@ export function WorkspaceProvider({
   /** A file in the Trash must not keep the user on its page because its last edit is not stored. */
   const forgetDeleted = (type: DraftType, files: any[], remove: (id: any) => Promise<boolean | void>) => async (id: string | number) => {
     const uid = files.find(file => [file.id, file.uid].some(own => String(own) === String(id)))?.uid ?? id;
-    if (await remove(id)) failedSaves.forget(type, uid);
+    await failedSaves.deleteFile(type, uid, () => remove(id));
   };
 
   // These close over canvas state or are recreated on every render; fixed identities keep the context value
