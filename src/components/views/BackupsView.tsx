@@ -22,7 +22,6 @@ import {
   Upload,
 } from 'lucide-react';
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Table,
   TableBody,
@@ -35,16 +34,10 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { useAuth } from '@/hooks/useAuth';
 import { localPersistence } from '@/lib/localPersistence';
 import { RestoreBackupDialog, type RestoreProgress } from '@/components/modals/RestoreBackupDialog';
+import { AutoBackupSettings } from '@/components/settings/AutoBackupSettings';
 
 interface BackupRecord {
   id: string;
@@ -890,127 +883,3 @@ export const BackupsView = () => {
     </div>
   );
 };
-
-// ── Auto-Backup Settings ──
-
-const INTERVAL_OPTIONS = [
-  { value: 15, label: '15 minutes' },
-  { value: 30, label: '30 minutes' },
-  { value: 60, label: '1 hour' },
-  { value: 360, label: '6 hours' },
-  { value: 720, label: '12 hours' },
-  { value: 1440, label: '24 hours' },
-];
-
-function AutoBackupSettings() {
-  const [enabled, setEnabled] = useState(false);
-  const [interval, setInterval] = useState(60); // minutes
-  const [retention, setRetention] = useState(10);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    loadSettings();
-  }, []);
-
-  const loadSettings = async () => {
-    try {
-      const res = await apiFetch('/api/backups/settings/auto');
-      if (res.ok) {
-        const data = await res.json();
-        setEnabled(data.enabled);
-        // Convert seconds to minutes for UI
-        setInterval(Math.floor((data.interval || 3600) / 60));
-        setRetention(data.retention || 10);
-      }
-    } catch (err) {
-      console.error('Failed to load auto-backup settings', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const save = async (patch: Record<string, any>) => {
-    setSaving(true);
-    try {
-      const res = await apiFetch('/api/backups/settings/auto', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        toast.error(err.error || 'Failed to save');
-      }
-    } catch (err: any) {
-      toast.error('Failed to save settings');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="px-6 py-3 border-b bg-muted/20 shrink-0 flex items-center gap-2 text-xs text-muted-foreground">
-        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-        Loading auto-backup settings...
-      </div>
-    );
-  }
-
-  return (
-    <div className="px-6 py-4 border-b bg-muted/20 shrink-0 space-y-3">
-      {/* Header row */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <RotateCcwKey className="w-4 h-4 text-muted-foreground" />
-          <span className="text-sm font-medium text-foreground">Auto Backup</span>
-        </div>
-        <label className="inline-flex items-center cursor-pointer">
-          <Checkbox
-            checked={enabled}
-            onCheckedChange={(checked) => {
-              setEnabled(checked);
-              save({ enabled: checked });
-            }}
-            disabled={saving}
-          />
-        </label>
-      </div>
-
-      {/* Settings (only when enabled) */}
-      {enabled && (
-        <div className="grid grid-cols-2 gap-4 pt-1">
-          {/* Interval */}
-          <div className="space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">
-              Interval
-            </label>
-            <Select value={String(interval)} onValueChange={(v: any) => { const n = Number(v); setInterval(n); save({ interval: n }); }} disabled={saving}>
-              <SelectTrigger className="h-8 text-xs bg-background"><SelectValue>{INTERVAL_OPTIONS.find(o => o.value === interval)?.label}</SelectValue></SelectTrigger>
-              <SelectContent>{INTERVAL_OPTIONS.map(opt => (<SelectItem key={opt.value} value={String(opt.value)} className="text-xs">{opt.label}</SelectItem>))}</SelectContent>
-            </Select>
-          </div>
-
-          {/* Retention */}
-          <div className="space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">
-              Keep
-            </label>
-            <Select value={String(retention)} onValueChange={(v: any) => { const n = Number(v); setRetention(n); save({ retention: n }); }} disabled={saving}>
-              <SelectTrigger className="h-8 text-xs bg-background"><SelectValue>Last {retention} backups</SelectValue></SelectTrigger>
-              <SelectContent>{[3, 5, 10, 20, 30, 50].map((n: number) => (<SelectItem key={n} value={String(n)} className="text-xs">Last {n} backups</SelectItem>))}</SelectContent>
-            </Select>
-          </div>
-        </div>
-      )}
-
-      {saving && (
-        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-          <Loader2 className="w-3 h-3 animate-spin" />
-          Saving...
-        </div>
-      )}
-    </div>
-  );
-}
