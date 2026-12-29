@@ -15,6 +15,19 @@ vi.mock("react", () => ({
 const toasts = vi.hoisted(() => [] as string[]);
 vi.mock("sonner", () => ({ toast: { error: (title: string) => { toasts.push(title); } } }));
 
+/** Holds one ERD save on the server at a point such as "before upsertEntities", as a slow database would. */
+const slow = vi.hoisted(() => ({ at: "", until: Promise.resolve() }));
+vi.mock("./diagrams/service.js", async original => {
+  const actual = await original<Record<string, any>>();
+  const pass = async (point: string) => { if (slow.at === point) { slow.at = ""; await slow.until; } };
+  const held = (name: string) => async (...args: unknown[]) => {
+    await pass(`before ${name}`);
+    await actual[name](...args);
+    await pass(`after ${name}`);
+  };
+  return { ...actual, upsertEntities: held("upsertEntities"), upsertColumns: held("upsertColumns") };
+});
+
 const originalDatabaseUrl = process.env.DATABASE_URL;
 const tempDir = mkdtempSync(path.join(os.tmpdir(), "lost-save-answer-"));
 const databasePath = path.join(tempDir, "files.db");
@@ -44,8 +57,8 @@ const CONFLICT = "This file was changed by someone else";
 
 /** Table ids are unique in the whole database, so they carry the file's own. */
 const table = (text: string, uid: string) => ({
-  nodes: [{ id: uid, position: { x: 10, y: 20 }, data: { id: uid, name: text, columns: [{ id: `${uid}-id`, name: "id", type: "INT", is_pk: true }] } }],
-  edges: [], viewport: { x: 0, y: 0, zoom: 1 }, dbml_source: "",
+  nodes: [{ id: uid, position: { x: 10, y: 20 }, data: { id: uid, name: text, columns: [{ id: `${uid}-id`, name: `${text}_id`, type: "INT", is_pk: true }] } }],
+  edges: [], viewport: { x: 0, y: 0, zoom: 1 }, dbml_source: text,
 });
 const kinds = {
   Note: {
@@ -253,5 +266,92 @@ describe.each(Object.keys(kinds) as Kind[])("a save of a %s whose answer is lost
     await file.send();
     expect(sent.at(-1)!.status).toBe(409);
     expect(await file.text()).toBe(text);
+  });
+});
+
+describe("an ERD save that does not get to its last step (BUG-208)", () => {
+  /** Every part of the ERD that a save writes, each in another step. */
+  const stored = async (uid: string) => {
+    const { entities, dbmlSource } = (await getDiagramWithData(uid, USER))!;
+    return { tables: entities.map(entity => entity.name), columns: entities.flatMap(entity => entity.columns.map(({ name }: any) => name)), dbmlSource };
+  };
+  const erd = (text: string) => ({ tables: [text], columns: [`${text}_id`], dbmlSource: text });
+
+  /** Sends "one" and loses the connection while the server is still writing it. `finish` lets the server go on. */
+  async function stuckAt(point: string) {
+    const file = await open("ERD");
+    let finish = () => {};
+    let running: Promise<Response> | undefined;
+    slow.until = new Promise(resolve => { finish = resolve; });
+    slow.at = point;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => { running = serve(url, init); throw new TypeError("Failed to fetch"); });
+    await file.edit("one");
+    await file.send();
+    await vi.waitFor(() => expect(slow.at).toBe(""));
+    vi.stubGlobal("fetch", serve);
+    return { ...file, finish: async () => { finish(); return (await running!).status; } };
+  }
+  const aMinuteLater = () => { const now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now + 61_000); };
+  const points = ["before upsertEntities", "after upsertEntities", "after upsertColumns"];
+
+  it.each(points)("writes nothing more once a newer save took over, when it was held %s", async point => {
+    const file = await stuckAt(point);
+    aMinuteLater();
+    await file.edit("two");
+    await file.send();
+    expect(sent.map(({ status }) => status)).toEqual([200]);
+    expect(await file.waits()).toBe(false);
+    const oldSave = await file.finish();
+    expect(await stored(file.uid)).toEqual(erd("two"));
+    expect(oldSave).toBe(503);
+    lostAnswers = 1;
+    await file.edit("three");
+    await file.send();
+    await file.edit("four");
+    await file.send();
+    expect(await stored(file.uid)).toEqual(erd("four"));
+    expect(toasts).toEqual([]);
+  });
+
+  it.each(points)("does not write over someone else's newer save, when it was held %s", async point => {
+    const file = await stuckAt(point);
+    await file.teammate("teammate");
+    const oldSave = await file.finish();
+    expect(await stored(file.uid)).toEqual({ ...erd("teammate"), dbmlSource: null });
+    expect(oldSave).toBe(409);
+  });
+
+  it("keeps its turn as long as it goes on writing", async () => {
+    const file = await stuckAt("after upsertEntities");
+    aMinuteLater();
+    slow.at = "after upsertColumns";
+    const first = slow.until;
+    let finish = () => {};
+    slow.until = new Promise(resolve => { finish = resolve; });
+    const answer = file.finish();
+    await first;
+    await vi.waitFor(() => expect(slow.at).toBe(""));
+    await file.edit("two");
+    await file.send();
+    expect(sent.at(-1)!.status).toBe(503);
+    finish();
+    expect(await answer).toBe(200);
+    await file.send();
+    expect(await stored(file.uid)).toEqual(erd("two"));
+    expect(toasts).toEqual([]);
+  });
+
+  it("is accepted at once when it is sent again after it failed", async () => {
+    const file = await open("ERD");
+    await file.edit("one");
+    await prisma!.$executeRawUnsafe('ALTER TABLE "columns" RENAME TO "columns_away"');
+    await file.send();
+    await prisma!.$executeRawUnsafe('ALTER TABLE "columns_away" RENAME TO "columns"');
+    expect(await file.waits()).toBe(true);
+    await file.send();
+    expect(sent.map(({ status }) => status)).toEqual([500, 200]);
+    expect(await stored(file.uid)).toEqual(erd("one"));
+    expect(await file.waits()).toBe(false);
+    expect(toasts).toEqual([]);
   });
 });

@@ -12,12 +12,12 @@ export function parseSaveId(value: unknown): SaveId | undefined {
   return typeof series === "string" && /^[\w-]{1,80}$/.test(series) && Number.isSafeInteger(at) && at! >= 0 ? { series, at: at! } : undefined;
 }
 
-/** The Supabase schema has no `last_save` column. */
-const keepsLastSave = () => isDesktopMode() || isLocalPostgres();
+/** The Supabase schema has no `last_save` column, and there a trigger raises the version with every update. */
+export const keepsLastSave = () => isDesktopMode() || isLocalPostgres();
 
 /**
  * The column to write together with `version`. It repeats that version, so a write that does not know the column makes it
- * out of date. An ERD is saved in several steps: until the last one, `writingSince` says when the first one ran.
+ * out of date. An ERD is saved in several steps: until the last one, `writingSince` says when the newest one began.
  */
 export function lastSave(version: number, saveId: SaveId | undefined, writingSince?: number): { lastSave?: string | null } {
   if (!keepsLastSave()) return {};
@@ -26,8 +26,14 @@ export function lastSave(version: number, saveId: SaveId | undefined, writingSin
 
 export const versionAndLastSave = () => ({ version: true, ...(keepsLastSave() && { lastSave: true }) });
 
-/** After this long, the server that ran an unfinished ERD save must have stopped. */
+/** After this long without a step, an unfinished ERD save gives way. If it still runs, it writes nothing more. */
 const WRITING_MS = 60_000;
+
+/** Whether the current version was made, or is being made, by a save of this series. */
+export function isOwnVersion(file: { version: number | null; lastSave?: string | null }, saveId: SaveId | undefined): boolean {
+  const [version, series] = file.lastSave?.split(":") ?? [];
+  return series !== undefined && series === saveId?.series && Number(version) === file.version;
+}
 
 /**
  * What a save that is based on an older version finds in the file:
@@ -37,8 +43,8 @@ const WRITING_MS = 60_000;
  * - `conflict`: anything else, a newer save of its own series included. Writing would overwrite what is there.
  */
 export function compareWithLastSave(file: { version: number | null; lastSave?: string | null }, saveId: SaveId | undefined): "stored" | "continues" | "writing" | "conflict" {
-  const [version, series, at, writingSince] = file.lastSave?.split(":") ?? [];
-  if (!saveId || series !== saveId.series || Number(version) !== file.version || Number(at) > saveId.at) return "conflict";
+  const [, , at, writingSince] = file.lastSave?.split(":") ?? [];
+  if (!saveId || !isOwnVersion(file, saveId) || Number(at) > saveId.at) return "conflict";
   if (writingSince) return Date.now() - Number(writingSince) < WRITING_MS ? "writing" : "continues";
   return Number(at) === saveId.at ? "stored" : "continues";
 }
