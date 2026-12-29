@@ -12,8 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # The AppImage carries the libraries of this image but not its glibc, so it only starts where glibc
+          # is at least as new (BUG-220). Never ubuntu-latest: take the oldest image that GitHub is not about
+          # to remove and that has libwebkit2gtk-4.1-dev, and set its glibc version here.
+          - os: ubuntu-24.04
             platform: linux
+            glibc: '2.39'
           - os: windows-latest
             platform: windows
           - os: macos-latest
@@ -84,6 +88,14 @@ jobs:
           CARGO_NET_RETRY: '5'
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Check that the Linux bundles start on glibc ${{ matrix.glibc }}
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          node scripts/check-linux-glibc.mjs "${{ matrix.glibc }}" \
+            src-tauri/target/release/bundle/appimage/*.AppImage \
+            src-tauri/target/release/bundle/deb/*.deb
 
       - name: Sign bundles (Linux/Windows)
         if: matrix.platform != 'macos'
