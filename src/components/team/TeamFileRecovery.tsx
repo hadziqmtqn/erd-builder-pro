@@ -52,14 +52,14 @@ export function TeamFileRecovery({ teamId }: { teamId: string }) {
       <div className="overflow-hidden rounded-lg border">
         <Table>
           <TableHeader><TableRow>
-            <TableHead className="w-12 pl-4"><Checkbox className="border-muted-foreground" aria-label="Select all visible files" checked={keys.length > 0 && checkedCount === keys.length} indeterminate={checkedCount > 0 && checkedCount < keys.length} onCheckedChange={(checked) => recovery.select(keys, checked)} disabled={disabled || keys.length === 0} /></TableHead>
+            <TableHead className="w-12 pl-4"><Checkbox aria-label="Select all visible files" checked={keys.length > 0 && checkedCount === keys.length} indeterminate={checkedCount > 0 && checkedCount < keys.length} onCheckedChange={(checked) => recovery.select(keys, checked)} disabled={disabled || keys.length === 0} /></TableHead>
             <TableHead>File</TableHead><TableHead>File type</TableHead><TableHead>Project</TableHead><TableHead>Updated</TableHead><TableHead>Recovery</TableHead>
           </TableRow></TableHeader>
           <TableBody>
             {recovery.loading ? <TableRow><TableCell colSpan={6} className="h-32 text-center"><span className="inline-flex items-center gap-2 text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading files…</span></TableCell></TableRow>
               : files.length === 0 ? <TableRow><TableCell colSpan={6} className="h-32 text-center text-muted-foreground">{recovery.error ? "Refresh to load the file list again." : search || feature !== "all" ? "No files match these filters." : "This Team has no available files to recover."}</TableCell></TableRow>
                 : files.map((file) => <TableRow key={recoveryFileKey(file)} data-state={recovery.selected.has(recoveryFileKey(file)) ? "selected" : undefined}>
-                  <TableCell className="pl-4"><Checkbox className="border-muted-foreground" aria-label={`Select ${file.name} in ${file.projectName}`} checked={recovery.selected.has(recoveryFileKey(file))} onCheckedChange={(checked) => recovery.select([recoveryFileKey(file)], checked)} disabled={recovery.processing} /></TableCell>
+                  <TableCell className="pl-4"><Checkbox aria-label={`Select ${file.name} in ${file.projectName}`} checked={recovery.selected.has(recoveryFileKey(file))} onCheckedChange={(checked) => recovery.select([recoveryFileKey(file)], checked)} disabled={recovery.processing} /></TableCell>
                   <TableCell className="max-w-80 whitespace-normal font-medium">{file.name}</TableCell>
                   <TableCell><Badge variant="secondary" className={features[file.type].color}>{features[file.type].label}</Badge></TableCell>
                   <TableCell className="max-w-64 whitespace-normal text-muted-foreground">{file.projectName}</TableCell>
