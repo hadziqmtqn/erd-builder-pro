@@ -78,7 +78,7 @@ export function GuestExportDialog({
               <div className="text-xs text-muted-foreground space-y-1">
                 <p>
                   Import the file in ERD Builder Pro Self-host, Desktop, or CLI from
-                  <strong> Settings → Import Data</strong>. ERD Builder Pro Cloud does not accept it.
+                  <strong> Settings → Import &amp; Export Data</strong>. ERD Builder Pro Cloud does not accept it.
                 </p>
               </div>
             </div>

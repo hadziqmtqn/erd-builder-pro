@@ -9,8 +9,7 @@ import {
   Settings,
   Brain,
   ListChecks,
-  Upload,
-  Download,
+  ArrowDownUp,
   HardDrive,
   Gauge,
   Keyboard,
@@ -67,8 +66,7 @@ import { AccountTab } from '@/components/settings/AccountTab';
 import { AppearanceTab } from '@/components/settings/AppearanceTab';
 import { BackupsView } from '@/components/views/BackupsView';
 import { ChangelogView } from '@/components/views/ChangelogView';
-import { DataImport } from '@/components/settings/DataImport';
-import { DataExport } from '@/components/settings/DataExport';
+import { ImportExportTab } from '@/components/settings/ImportExportTab';
 import { StorageConfigTab } from '@/components/storage/StorageConfigTab';
 import { KeymapTab } from '@/components/settings/KeymapTab';
 import { McpServerTab } from '@/components/settings/McpServerTab';
@@ -195,8 +193,7 @@ export function SettingsModal() {
         items: [
           { id: 'keymap', label: 'Keymap', icon: <Keyboard className="size-4" /> },
           ...(isSuperAdmin ? [
-            { id: 'export-data', label: 'Export Data', icon: <Download className="size-4" /> },
-            { id: 'import-data', label: 'Import Data', icon: <Upload className="size-4" /> },
+            { id: 'import-export', label: 'Import & Export Data', icon: <ArrowDownUp className="size-4" /> },
             { id: 'backups', label: 'Database Backup', icon: <Database className="size-4" /> },
           ] : []),
           { id: 'changelog', label: "What's New", icon: <History className="size-4" /> },
@@ -206,7 +203,7 @@ export function SettingsModal() {
   }, [canManageInstanceLicense, isGuest, isDesktopApp, isSso, isSuperAdmin]);
 
   React.useEffect(() => {
-    const unavailableTabs = ['ai-config', 'license', 'export-data', 'import-data', 'backups'];
+    const unavailableTabs = ['ai-config', 'license', 'import-export', 'backups'];
     if ((!isSuperAdmin && unavailableTabs.includes(settingsTab)) || (isSso && settingsTab === 'account') || (settingsTab === 'license' && !canManageInstanceLicense)) {
       setSettingsTab(isGuest || isSso ? 'appearance' : 'account');
     }
@@ -418,23 +415,7 @@ export function SettingsModal() {
 
               {settingsTab === 'keymap' && <KeymapTab />}
 
-              {isSuperAdmin && settingsTab === 'export-data' && (
-                <div className="p-4 md:p-6 overflow-y-auto h-full">
-                  <DataExport />
-                </div>
-              )}
-
-              {isSuperAdmin && settingsTab === 'import-data' && (
-                <div className="p-4 md:p-6 overflow-y-auto h-full">
-                  <div className="mb-6">
-                    <h2 className="text-lg font-semibold">Import Data</h2>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Restore data from a JSON backup or replace the local database from a .db file.
-                    </p>
-                  </div>
-                  <DataImport />
-                </div>
-              )}
+              {isSuperAdmin && settingsTab === 'import-export' && <ImportExportTab />}
 
               {settingsTab === 'appearance' && (
                 <AppearanceTab />

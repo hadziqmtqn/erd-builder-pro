@@ -394,7 +394,7 @@ function GuestModeView() {
           <h3 className="font-semibold text-lg">Guest Mode</h3>
           <p className="text-sm text-muted-foreground">
             You are browsing as a guest. Sign in to manage your account, or export your
-            local data from Settings → Export Data.
+            local data with Backup Data in the profile menu.
           </p>
         </div>
       </div>
