@@ -41,6 +41,8 @@ export function useERDSession(
     broadcastEdgesUpdate?: (edges: Edge[]) => void;
     onEditEntity?: (entityId: string) => void;
     onDeleteEntity?: (entityId: string) => void;
+    /** A loader put this content on screen, with the DBML text that belongs to it. */
+    onDiagramShown?: (diagram: Diagram) => void;
   },
   historyShortcuts = true,
   shownDocuments?: ShownDocuments,
@@ -114,6 +116,7 @@ export function useERDSession(
     isGuestRef.current || sessionStorage.getItem('auth_mode') === 'guest';
 
   const loadingRef = useRef<{ id: string | number } | null>(null);
+  const onDiagramShown = options?.onDiagramShown;
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
 
@@ -302,6 +305,10 @@ export function useERDSession(
       if (options?.force || !hasCanvas) {
         if (shownDraft && pendingCanvas) shown.showDraft(DraftType.ERD, shownId, shownDraft);
         else shown.showServer(DraftType.ERD, shownId, finalData);
+        // The text belongs to the canvas on screen, so that of a draft that is not uploaded yet comes from the draft (BUG-152).
+        const dbmlSource = pendingCanvas?.dbmlSource ?? finalData.dbml_source ?? finalData.dbmlSource ?? '';
+        finalData = { ...finalData, dbml_source: dbmlSource, dbmlSource };
+        onDiagramShown?.(finalData);
         // Undo would bring back the canvas from before this load and save it over the newer version.
         if (options?.silent) clearHistory();
       }
@@ -342,7 +349,7 @@ export function useERDSession(
     } finally {
       if (loadingRef.current === load) loadingRef.current = null;
     }
-  }, [clearHistory, setNodes, setEdges, setSelectedNodeId, setSelectedEdgeId, setViewport]);
+  }, [clearHistory, setNodes, setEdges, setSelectedNodeId, setSelectedEdgeId, setViewport, onDiagramShown]);
 
   const extractColumnIdFromHandle = useCallback((handle?: string | null) => {
     if (!handle) return null;

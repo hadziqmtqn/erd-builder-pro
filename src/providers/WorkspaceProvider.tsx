@@ -253,7 +253,7 @@ export function WorkspaceProvider({
 
   const {
     diagrams, setDiagrams, activeDiagramId, setActiveDiagramId,
-    fetchDiagrams, createDiagram, updateDiagram, deleteDiagram, restoreDiagram, deleteDiagramPermanent, moveDiagramToProject, saveDiagram: saveDiagramRaw, isCanvasSaved,
+    fetchDiagrams, createDiagram, updateDiagram, deleteDiagram, restoreDiagram, deleteDiagramPermanent, moveDiagramToProject, saveDiagram: saveDiagramRaw, showDbmlSource, isCanvasSaved,
     diagramsTotal, isLoading: isDiagramsLoading,
   } = useDiagrams(isAuthenticated, view, isGuest, shownDocuments);
 
@@ -294,7 +294,8 @@ export function WorkspaceProvider({
     broadcastNodeUpdate: (id: string, data: Entity) => broadcastRef.current.update(id, data),
     broadcastEdgesUpdate: (edges: Edge[]) => broadcastRef.current.edges(edges),
     onDeleteEntity: (id: string) => broadcastRef.current.delete(id),
-  }), []);
+    onDiagramShown: showDbmlSource,
+  }), [showDbmlSource]);
 
   const {
     nodes, setNodes, onNodesChange,

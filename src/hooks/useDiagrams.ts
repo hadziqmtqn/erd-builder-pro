@@ -74,6 +74,9 @@ function schemaFingerprint(nodes: Node<Entity>[], edges: Edge[]): string {
   });
 }
 
+const withDbmlSource = (diagram: Diagram, dbmlSource: string): Diagram =>
+  diagram.dbml_source === dbmlSource && diagram.dbmlSource === dbmlSource ? diagram : { ...diagram, dbml_source: dbmlSource, dbmlSource };
+
 function readDraftSchemaFingerprint(data: any): string | null {
   try {
     const parsed = typeof data === 'string' ? JSON.parse(data) : data;
@@ -94,6 +97,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
   const [hasMoreDiagrams, setHasMoreDiagrams] = useState(false);
   const diagramsRef = useRef<Diagram[]>(diagrams);
   const activeDiagramIdRef = useRef(activeDiagramId);
+  /** The newest DBML text of every ERD that was loaded or saved here. The list of files can still hold an older one. */
   const dbmlSourceRef = useRef<Record<string, string | null>>({});
   // The text from before the last table was deleted. Undo brings the table back into this text, with its comments.
   const emptiedDbmlRef = useRef<Record<string, string>>({});
@@ -409,6 +413,16 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
     }
   };
 
+  /** The next canvas save continues the text of the content that was loaded, not that of the last save here (BUG-152). */
+  const showDbmlSource = useCallback(({ id, uid, dbml_source: dbmlSource = '' }: Diagram) => {
+    const keys = [id, uid].filter(key => key !== null && key !== undefined).map(String);
+    for (const key of keys) {
+      dbmlSourceRef.current[key] = dbmlSource;
+      delete emptiedDbmlRef.current[key];
+    }
+    setDiagrams(prev => prev.map(diagram => keys.includes(String(diagram.uid)) || keys.includes(String(diagram.id)) ? withDbmlSource(diagram, dbmlSource) : diagram));
+  }, []);
+
   const saveDiagram = useCallback(async (
     nodes: Node<Entity>[],
     edges: Edge[],
@@ -544,11 +558,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
 
       setDiagrams(prev => prev.map((diagram: any) =>
         String(diagram.id) === String(activeDiagramId) || String(diagram.uid) === String(activeDiagramId)
-          ? (
-            diagram.dbml_source === nextDbmlSource && diagram.dbmlSource === nextDbmlSource
-              ? diagram
-              : { ...diagram, dbml_source: nextDbmlSource, dbmlSource: nextDbmlSource }
-          )
+          ? withDbmlSource(diagram, nextDbmlSource)
           : diagram
       ));
 
@@ -574,6 +584,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
     deleteDiagramPermanent,
     moveDiagramToProject,
     saveDiagram,
+    showDbmlSource,
     isCanvasSaved,
     hasMoreDiagrams,
     diagramsTotal,
