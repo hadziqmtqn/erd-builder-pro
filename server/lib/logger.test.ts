@@ -25,4 +25,5 @@ test('redacts sensitive fields, nested values, credentials, and bearer tokens', 
   expect(JSON.stringify(result)).not.toContain('secret-token');
   expect(JSON.stringify(result)).not.toContain('secret-password');
   expect(redactLogText('Bearer live-token')).toBe('Bearer [REDACTED]');
+  expect(redactLogText("Can't reach database server at `db.internal:5432`")).toBe("Can't reach database server at [REDACTED]");
 });

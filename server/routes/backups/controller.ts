@@ -5,6 +5,10 @@ import { s3Client, R2_BUCKET_NAME } from "../../lib/config.js";
 import * as backupsService from "./service.js";
 import { z } from "zod";
 import { getStorageClientForUser } from "../../lib/storage.js";
+import { BackupError } from "../../lib/backup-error.js";
+
+/** Only a message written for the user leaves the server. */
+const restoreError = (error: unknown) => error instanceof BackupError ? error.message : "Restore failed";
 
 const folderSchema = z.object({
   folder: z.string().min(1).max(1024).nullable(),
@@ -215,7 +219,7 @@ export async function restore(req: ExpressRequest, res: ExpressResponse): Promis
     await backupsService.verifyRestoreFile(backup.filePath);
   } catch (error: any) {
     logger.error({ err: error }, "Restore pre-flight error:");
-    res.status(500).json({ error: error.message || "Restore failed" });
+    res.status(500).json({ error: restoreError(error) });
     return;
   }
 
@@ -263,7 +267,7 @@ export async function restore(req: ExpressRequest, res: ExpressResponse): Promis
     const preRestoreName = error?.autoBackupName;
     send({
       type: "error",
-      error: error.message || "Failed to restore backup",
+      error: restoreError(error),
       ...(preRestoreId && preRestoreName
         ? { auto_backup_id: preRestoreId, auto_backup_name: preRestoreName }
         : {}),

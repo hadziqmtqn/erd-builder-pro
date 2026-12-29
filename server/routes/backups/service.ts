@@ -18,6 +18,7 @@ import { gzipSync } from "node:zlib";
 import path from "path";
 import { getStorageClientForUser } from "../../lib/storage.js";
 import { normalizeSqliteImport } from "../../lib/sqlite-import.js";
+import { BackupError } from "../../lib/backup-error.js";
 
 // ── Folder Settings ──
 
@@ -228,7 +229,7 @@ export async function verifyRestoreFile(filePath: string) {
   try {
     await access(filePath);
   } catch {
-    throw new Error("Backup file not found on disk");
+    throw new BackupError("Backup file not found on disk");
   }
 }
 
