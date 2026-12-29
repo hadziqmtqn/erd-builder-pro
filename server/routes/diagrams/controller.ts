@@ -205,6 +205,8 @@ export async function save(req: ExpressRequest, res: ExpressResponse): Promise<v
       res.status(409).json(result);
       return;
     }
+    // The browser sends the draft again later, as after any other 5xx.
+    if ((result as any).writing) { res.status(503).json(result); return; }
     res.json(result);
   } catch (err: any) {
     handleError(res, err, "Failed to save diagram");

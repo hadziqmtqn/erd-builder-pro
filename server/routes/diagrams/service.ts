@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { notifyFileMoved, notifyFileTrash } from "../../lib/file-notifications.js";
 import { createPersonalFile } from "../../lib/personal-file-quota.js";
@@ -109,9 +110,12 @@ function columnIsNullable(value: any): boolean {
   return value !== undefined ? Boolean(value) : true;
 }
 
-async function upsertEntities(rows: any[], diagramId: number) {
+/** Writes one step of a save, in one transaction, and gives the results. */
+export type WriteStep = (writes: Prisma.PrismaPromise<unknown>[]) => Promise<unknown[]>;
+
+async function upsertEntities(rows: any[], diagramId: number, write: WriteStep) {
   if (rows.length === 0 || !prisma) return;
-  await prisma.$transaction(
+  await write(
     rows.map(e =>
       prisma!.entity.upsert({
         where: { id: e.id },
@@ -127,16 +131,15 @@ async function upsertEntities(rows: any[], diagramId: number) {
           comment: e.comment || null,
         },
       })
-    ),
-    { timeout: 30000 }
+    )
   );
 }
 
 export { upsertEntities };
 
-async function upsertColumns(rows: any[]) {
+async function upsertColumns(rows: any[], write: WriteStep) {
   if (rows.length === 0 || !prisma) return;
-  await prisma.$transaction(
+  await write(
     rows.map(col =>
       prisma!.column.upsert({
         where: { id: col.id },
@@ -168,16 +171,15 @@ async function upsertColumns(rows: any[]) {
           sortOrder: col.sort_order || 0,
         },
       })
-    ),
-    { timeout: 30000 }
+    )
   );
 }
 
 export { upsertColumns };
 
-async function upsertRelationships(rows: any[], diagramId: number) {
+async function upsertRelationships(rows: any[], diagramId: number, write: WriteStep) {
   if (rows.length === 0 || !prisma) return;
-  await prisma.$transaction(
+  await write(
     rows.map(r =>
       prisma!.relationship.upsert({
         where: { id: r.id },
@@ -210,16 +212,15 @@ async function upsertRelationships(rows: any[], diagramId: number) {
           constraintName: r.constraint_name || null,
         },
       })
-    ),
-    { timeout: 30000 }
+    )
   );
 }
 
 export { upsertRelationships };
 
-async function upsertTableConstraints(rows: any[]) {
+async function upsertTableConstraints(rows: any[], write: WriteStep) {
   if (rows.length === 0 || !prisma) return;
-  await prisma.$transaction(rows.map(constraint => prisma!.tableConstraint.upsert({
+  await write(rows.map(constraint => prisma!.tableConstraint.upsert({
     where: { id: constraint.id },
     create: {
       id: constraint.id,
@@ -236,12 +237,12 @@ async function upsertTableConstraints(rows: any[]) {
       columnIds: Array.isArray(constraint.column_ids) ? JSON.stringify(constraint.column_ids) : constraint.column_ids || null,
       expression: constraint.expression || null,
     },
-  })), { timeout: 30000 });
+  })));
 }
 
-async function upsertTableIndexes(rows: any[]) {
+async function upsertTableIndexes(rows: any[], write: WriteStep) {
   if (rows.length === 0 || !prisma) return;
-  await prisma.$transaction(rows.map(index => prisma!.tableIndex.upsert({
+  await write(rows.map(index => prisma!.tableIndex.upsert({
     where: { id: index.id },
     create: {
       id: index.id,
@@ -258,7 +259,7 @@ async function upsertTableIndexes(rows: any[]) {
       isUnique: Boolean(index.is_unique),
       algorithm: index.algorithm || null,
     },
-  })), { timeout: 30000 });
+  })));
 }
 
 export { upsertTableConstraints, upsertTableIndexes };

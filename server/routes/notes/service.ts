@@ -8,6 +8,7 @@ import { commentableFileIdentifierWhere, currentTeamScope, ownFileIdentifierWher
 import { isForeignProjectMove } from "../../lib/project-access.js";
 import { replacePrivateStorageUrls } from "../../lib/storage-access.js";
 import { versionedWhere } from "../../lib/versioned-write.js";
+import { compareWithLastSave, lastSave, versionAndLastSave, type SaveId } from "../../lib/last-save.js";
 
 // Helper: build uid-or-id where clause that works with both UUIDs and numeric IDs
 // Prisma's @prisma/adapter-pg throws "Argument id is missing" when id is NaN
@@ -115,7 +116,7 @@ export async function getNote(uid: string, userId: string) {
 
 export async function updateNote(
   uid: string, userId: string,
-  data: { title?: string; content?: string; projectId?: number | null; historySource?: "autosave" | "manual" | "mcp"; expectedContentHash?: string; expectedContent?: string; expectedVersion?: number }
+  data: { title?: string; content?: string; projectId?: number | null; historySource?: "autosave" | "manual" | "mcp"; expectedContentHash?: string; expectedContent?: string; expectedVersion?: number; saveId?: SaveId }
 ) {
   if (!prisma) throw new Error("Database connection not available");
   const existing = await prisma.note.findFirst({
@@ -139,7 +140,12 @@ export async function updateNote(
   const updatePayload: any = { updatedAt: new Date() };
   // A move to another Project changes no content; keeping the version lets editors who have the file open keep saving (BUG-096).
   const moveOnly = data.projectId !== undefined && data.title === undefined && content === undefined;
-  if ((isDesktopMode() || isLocalPostgres()) && !moveOnly) updatePayload.version = (data.expectedVersion ?? existing.version ?? 0) + 1;
+  const setBase = (base: number | undefined) => {
+    if ((!isDesktopMode() && !isLocalPostgres()) || moveOnly) return;
+    updatePayload.version = (base ?? existing.version ?? 0) + 1;
+    Object.assign(updatePayload, lastSave(updatePayload.version, data.saveId));
+  };
+  setBase(data.expectedVersion);
   if (data.title !== undefined) updatePayload.title = data.title;
   if (content !== undefined) updatePayload.content = content;
   if (data.projectId !== undefined) updatePayload.projectId = data.projectId;
@@ -162,7 +168,10 @@ export async function updateNote(
       return { success: true, version: existing.version, updatedAt: existing.updatedAt };
     }
     // A comment anchor is not an edit: bumping the version would refuse the creator's next autosave (BUG-020).
-    if (isCommentAnchorOnlyChange(existingContent, content, data)) delete updatePayload.version;
+    if (isCommentAnchorOnlyChange(existingContent, content, data)) {
+      delete updatePayload.version;
+      delete updatePayload.lastSave;
+    }
 
     const result = await prisma.note.updateMany({
       where: {
@@ -183,12 +192,13 @@ export async function updateNote(
   }
 
   // Anchors other members added are missing from this writer's copy; keep them on blocks that still match (BUG-020).
-  // The content guard catches an anchor saved after the read (it does not bump the version); one retry re-applies it.
+  // The content guard catches an anchor saved after the read (it does not bump the version); a retry re-applies it.
   let storedContent = existing.content;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  let base = data.expectedVersion;
+  for (let attempt = 0; attempt < 3; attempt++) {
     if (content !== undefined) updatePayload.content = restoreCommentAnchors(replacePrivateStorageUrls(storedContent ?? "", {}), content);
     const result = await prisma.note.updateMany({
-      where: { ...versionedWhere(existing.id, data.expectedVersion), content: storedContent },
+      where: { ...versionedWhere(existing.id, base), content: storedContent },
       data: updatePayload,
     });
     if (result.count === 1) {
@@ -197,10 +207,15 @@ export async function updateNote(
       const updated = await prisma.note.findUnique({ where: { id: existing.id }, select: { version: true, updatedAt: true } });
       return { success: true, version: updated?.version, updatedAt: updated?.updatedAt };
     }
-    const latest = await prisma.note.findUnique({ where: { id: existing.id }, select: { version: true, content: true } });
-    if (attempt === 1 || !latest || latest.content === storedContent) {
+    const latest = await prisma.note.findUnique({ where: { id: existing.id }, select: { ...versionAndLastSave(), content: true } });
+    const isNewer = base !== undefined && latest !== null && (latest.version ?? 0) !== base;
+    // A newer version may be this save itself, or an earlier one of the same series, whose answer was lost (BUG-208).
+    const found = isNewer ? compareWithLastSave(latest, data.saveId) : null;
+    if (found === "stored") return { success: true, version: latest!.version, updatedAt: existing.updatedAt };
+    if (!latest || (isNewer ? found !== "continues" : latest.content === storedContent)) {
       return { success: false, conflict: true, currentVersion: latest?.version ?? null };
     }
+    if (isNewer) setBase(base = latest.version!);
     storedContent = latest.content;
   }
   return { success: false, conflict: true, currentVersion: null };

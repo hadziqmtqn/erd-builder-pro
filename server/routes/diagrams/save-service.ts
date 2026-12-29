@@ -1,38 +1,38 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { fetchSchema, testConnection } from "../../lib/db-connectors/registry.js";
 import { erdColumnType } from "../../lib/db-connectors/types.js";
 import type { ConnectionInfo } from "../../lib/db-connectors/types.js";
 import { encrypt } from "../../lib/crypto.js";
 import { captureEntityRevisionSafely } from "../../lib/entity-history.js";
-import { isDesktopMode, isLocalPostgres } from "../../lib/config.js";
 import { editableFileIdentifierWhere } from "../../lib/team-scope.js";
-import { versionedWhere } from "../../lib/versioned-write.js";
-import {
-  uidWhereClause,
-  dedupe,
-  upsertEntities,
-  upsertColumns,
-  upsertRelationships,
-  upsertTableConstraints,
-  upsertTableIndexes,
-} from "./service.js";
-import { scopeMetadataId } from "./metadata-id.js";
+import { versionedWhere, writeOnVersion } from "../../lib/versioned-write.js";
+import { isOwnVersion, keepsLastSave, lastSave, parseSaveId, versionAndLastSave, type SaveId } from "../../lib/last-save.js";
+import { uidWhereClause, dedupe, type WriteStep } from "./service.js";
+import { saveTables } from "./save-tables.js";
 
 // ── Save (entities/relationships/columns CRUD + versioning + audit) ──
 
-export async function saveDiagram(
-  identifier: string,
-  userId: string,
-  body: {
-    entities?: any[];
-    relationships?: any[];
-    viewport?: { x: number; y: number; zoom: number };
-    expectedVersion?: number | null;
-    data?: any;
-    dbmlSource?: string | null;
-    dbml_source?: string | null;
-  }
-) {
+interface DiagramSave {
+  entities?: any[];
+  relationships?: any[];
+  viewport?: { x: number; y: number; zoom: number };
+  expectedVersion?: number | null;
+  saveId?: unknown;
+  data?: any;
+  dbmlSource?: string | null;
+  dbml_source?: string | null;
+}
+
+const BEFORE_SAVE = {
+  id: true, uid: true, version: true, updatedAt: true, name: true, data: true,
+  sourceType: true, dbmlSource: true, viewportX: true, viewportY: true, viewportZoom: true,
+} as const;
+
+/** A step waits this long for another save of the same diagram, and may then take as long itself. */
+const STEP_LIMITS = { maxWait: 30_000, timeout: 30_000 };
+
+export async function saveDiagram(identifier: string, userId: string, body: DiagramSave) {
   if (!prisma) throw new Error("Database connection not available");
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier);
@@ -44,10 +44,7 @@ export async function saveDiagram(
   const currentDiagram = await prisma.diagram.findFirst({
     // The creator, the Project creator, a Team Manager or a Project Editor writes a Team file (COL-004).
     where: editableFileIdentifierWhere(identifier, userId),
-    select: {
-      id: true, uid: true, version: true, updatedAt: true, name: true, data: true,
-      sourceType: true, dbmlSource: true, viewportX: true, viewportY: true, viewportZoom: true,
-    },
+    select: BEFORE_SAVE,
   });
 
   if (!currentDiagram) return null;
@@ -65,22 +62,61 @@ export async function saveDiagram(
   }
 
   // Claim the next version before any relational write: of two saves from the same base, exactly one matches this row.
+  // In a transaction, so that on SQLite too it waits for a running step of the save that it takes over from.
   const hasExpectedVersion = body.expectedVersion !== undefined && body.expectedVersion !== null;
+  const saveId = parseSaveId(body.saveId);
+  let version = (currentDiagram.version ?? 0) + 1;
   if (hasExpectedVersion) {
-    const claimed = await prisma.diagram.updateMany({
-      where: versionedWhere(diagramId, body.expectedVersion),
-      data: { version: (body.expectedVersion as number) + 1 },
-    });
-    if (claimed.count !== 1) {
-      const latest = await prisma.diagram.findUnique({ where: { id: diagramId }, select: { version: true } });
-      return {
-        conflict: true,
-        currentVersion: latest?.version ?? currentDiagram.version,
-        error: "Conflict: Diagram was modified. Please refresh and try again.",
-      };
+    const claimed = await writeOnVersion(body.expectedVersion!, saveId, async (base) => (await prisma!.$transaction([prisma!.diagram.updateMany({
+      where: versionedWhere(diagramId, base),
+      data: { version: base! + 1, ...lastSave(base! + 1, saveId, Date.now()) },
+    })], STEP_LIMITS))[0], () => prisma!.diagram.findUnique({ where: { id: diagramId }, select: versionAndLastSave() }));
+    if (claimed.outcome !== "written") {
+      if (claimed.outcome === "stored") return { success: true, version: claimed.currentVersion };
+      if (claimed.outcome === "writing") return { writing: true, error: "The previous save of this diagram is still being written. Please try again." };
+      return conflictOn(claimed.currentVersion ?? currentDiagram.version);
     }
+    version = claimed.base! + 1;
   }
 
+  // Another save may take the claim over while this one runs: one of the same series after 60 s without a step, or a
+  // teammate who loaded the claimed version. So every step first renews the claim, in its own transaction. When the claim
+  // is gone, that throws and the step writes nothing; while it is there, nobody can take it before the step ends.
+  const holdsClaim = hasExpectedVersion && keepsLastSave();
+  const writeStep: WriteStep = writes => prisma!.$transaction([
+    ...(holdsClaim ? [prisma!.diagram.update({ where: { id: diagramId, version }, data: lastSave(version, saveId, Date.now()), select: { id: true } })] : []),
+    ...writes,
+  ], STEP_LIMITS);
+  try {
+    return await writeDiagram(currentDiagram, userId, body, version, saveId, writeStep);
+  } catch (error) {
+    if (!holdsClaim) throw error;
+    // This save has ended. Started at 0 is long ago, so the browser's next attempt goes on top of it at once.
+    const ended = await prisma.diagram.updateMany({ where: { id: diagramId, version }, data: lastSave(version, saveId, 0) }).catch(() => null);
+    if (ended?.count !== 0) throw error;
+    const latest = await prisma.diagram.findUnique({ where: { id: diagramId }, select: versionAndLastSave() });
+    if (!latest) return null;
+    // Never "saved": part of this save may be missing. When it is sent again, the server compares it with what is there.
+    return isOwnVersion(latest, saveId)
+      ? { writing: true, error: "Another save of this diagram took over. Please try again." }
+      : conflictOn(latest.version);
+  }
+}
+
+const conflictOn = (currentVersion: number | null) => ({
+  conflict: true, currentVersion, error: "Conflict: Diagram was modified. Please refresh and try again.",
+});
+
+/** Writes the content of a save that holds `version`. Every write goes through `writeStep`. */
+async function writeDiagram(
+  currentDiagram: Prisma.DiagramGetPayload<{ select: typeof BEFORE_SAVE }>,
+  userId: string,
+  body: DiagramSave,
+  version: number,
+  saveId: SaveId | undefined,
+  writeStep: WriteStep,
+) {
+  const diagramId = Number(currentDiagram.id);
   const dedupedEntities = dedupe(body.entities || [], "entity");
   const dedupedRelationships = dedupe(body.relationships || [], "relationship");
 
@@ -88,103 +124,7 @@ export async function saveDiagram(
   const isProductionDbSave = currentDiagram.sourceType === "production_db" ||
     (body.data !== undefined && typeof body.data === "object" && (body.data as any)?._type === "production_db_positions");
 
-  if (!isProductionDbSave) {
-    const existingRelationships = await prisma.relationship.findMany({
-      where: { diagramId },
-      select: { id: true },
-    });
-
-    const existingRelIds = new Set(existingRelationships.map(r => r.id));
-    const newRelIds = new Set(dedupedRelationships.map((r: any) => r.id));
-
-    const existingEntities = await prisma.entity.findMany({
-      where: { diagramId },
-      select: { id: true },
-    });
-
-    const existingEntityIds = new Set(existingEntities.map(e => e.id));
-    const newEntityIds = new Set(dedupedEntities.map((e: any) => e.id));
-    const entitiesToDelete = Array.from(existingEntityIds).filter(id => !newEntityIds.has(id));
-    let colsToDelete: string[] = [];
-
-    if (dedupedEntities.length > 0) {
-      await upsertEntities(dedupedEntities, diagramId);
-
-      const allColumns: any[] = [];
-      const newColIds = new Set();
-      const seenColIds = new Set();
-      for (const entity of dedupedEntities) {
-        for (const col of entity.columns || []) {
-          if (seenColIds.has(col.id)) continue;
-          seenColIds.add(col.id);
-          allColumns.push({ ...col, _entity_id: entity.id });
-          newColIds.add(col.id);
-        }
-      }
-
-      if (allColumns.length > 0) {
-        await upsertColumns(allColumns);
-      }
-
-      // Client ids are built from the table name only, and these tables use the id as a
-      // global primary key. Scope them to the entity so two diagrams never share a row.
-      const allConstraints = dedupedEntities.flatMap(entity =>
-        (entity.constraints || []).map((constraint: any) => ({ ...constraint, id: scopeMetadataId(entity.id, constraint.id), _entity_id: entity.id }))
-      );
-      const allIndexes = dedupedEntities.flatMap(entity =>
-        (entity.indexes || []).map((index: any) => ({ ...index, id: scopeMetadataId(entity.id, index.id), _entity_id: entity.id }))
-      );
-      if (allConstraints.length > 0) await upsertTableConstraints(allConstraints);
-      if (allIndexes.length > 0) await upsertTableIndexes(allIndexes);
-
-      const keptEntityIds = Array.from(existingEntityIds).filter(id => newEntityIds.has(id));
-      if (keptEntityIds.length > 0) {
-        const existingColumns = await prisma.column.findMany({
-          where: { entityId: { in: keptEntityIds } },
-          select: { id: true },
-        });
-        const existingColIds = new Set(existingColumns.map((c: any) => c.id));
-        colsToDelete = Array.from(existingColIds).filter(id => !newColIds.has(id)) as string[];
-      }
-
-      const existingConstraints = await prisma.tableConstraint.findMany({ where: { entityId: { in: Array.from(existingEntityIds) } }, select: { id: true } });
-      const existingIndexes = await prisma.tableIndex.findMany({ where: { entityId: { in: Array.from(existingEntityIds) } }, select: { id: true } });
-      const newConstraintIds = new Set(allConstraints.map((constraint: any) => constraint.id));
-      const newIndexIds = new Set(allIndexes.map((index: any) => index.id));
-      const constraintsToDelete = existingConstraints.map(item => item.id).filter(id => !newConstraintIds.has(id));
-      const indexesToDelete = existingIndexes.map(item => item.id).filter(id => !newIndexIds.has(id));
-      if (constraintsToDelete.length > 0) await prisma.tableConstraint.deleteMany({ where: { id: { in: constraintsToDelete } } });
-      if (indexesToDelete.length > 0) await prisma.tableIndex.deleteMany({ where: { id: { in: indexesToDelete } } });
-    }
-
-    if (dedupedRelationships.length > 0) {
-      await upsertRelationships(dedupedRelationships, diagramId);
-    }
-
-    const relsToDelete = Array.from(existingRelIds).filter(id => !newRelIds.has(id));
-    if (relsToDelete.length > 0) {
-      await prisma.relationship.deleteMany({
-        where: { id: { in: relsToDelete } },
-      });
-    }
-
-    if (colsToDelete.length > 0) {
-      await prisma.column.deleteMany({
-        where: { id: { in: colsToDelete } },
-      });
-    }
-
-    if (entitiesToDelete.length > 0) {
-      await prisma.tableConstraint.deleteMany({ where: { entityId: { in: entitiesToDelete } } });
-      await prisma.tableIndex.deleteMany({ where: { entityId: { in: entitiesToDelete } } });
-      await prisma.column.deleteMany({
-        where: { entityId: { in: entitiesToDelete } },
-      });
-      await prisma.entity.deleteMany({
-        where: { id: { in: entitiesToDelete } },
-      });
-    }
-  }
+  if (!isProductionDbSave) await saveTables(diagramId, dedupedEntities, dedupedRelationships, writeStep);
 
   // ── Merge missing _type + source into incoming data for production DB diagrams ──
   let mergedData = body.data;
@@ -205,7 +145,7 @@ export async function saveDiagram(
     : undefined;
   const normalizedDbmlSource = body.dbmlSource ?? body.dbml_source ?? dataDbmlSource;
 
-  const updatedDiagram = await prisma.diagram.update({
+  const updateDiagram = prisma!.diagram.update({
     where: { id: diagramId },
     data: {
       updatedAt: new Date(),
@@ -214,10 +154,12 @@ export async function saveDiagram(
       viewportZoom: body.viewport?.zoom ?? currentDiagram.viewportZoom ?? 1.0,
       ...(mergedData !== undefined && { data: mergedData === null ? null : typeof mergedData === "string" ? mergedData : JSON.stringify(mergedData) }),
       ...(normalizedDbmlSource !== undefined && { dbmlSource: normalizedDbmlSource }),
-      ...(!hasExpectedVersion && (isDesktopMode() || isLocalPostgres()) && { version: (currentDiagram.version ?? 0) + 1 }),
+      ...(keepsLastSave() && { version }),
+      ...lastSave(version, saveId), // Every step is written.
     },
     select: { version: true },
   });
+  const updatedDiagram = (await writeStep([updateDiagram])).at(-1) as { version: number | null } | undefined;
 
   const parsedHistoryData = isProductionDbSave
     ? (typeof mergedData === "string" ? JSON.parse(mergedData) : mergedData ?? {})
@@ -251,7 +193,7 @@ export async function saveDiagram(
 
   return {
     success: true,
-    version: updatedDiagram?.version ?? (hasExpectedVersion ? (body.expectedVersion as number) + 1 : (currentDiagram.version ?? 0) + 1),
+    version: updatedDiagram?.version ?? version,
   };
 }
 

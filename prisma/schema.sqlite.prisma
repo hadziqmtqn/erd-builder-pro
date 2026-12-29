@@ -246,6 +246,7 @@ model Diagram {
   viewportY          Float?         @default(0) @map("viewport_y")
   viewportZoom       Float?         @default(1.0) @map("viewport_zoom")
   version            Int?           @default(0) @map("_version")
+  lastSave           String?        @map("last_save") // see server/lib/last-save.ts
   isPublic           Boolean?       @default(false) @map("is_public")
   publicAccess       String         @default("off") @map("public_access")
   shareToken         String?        @map("share_token")
@@ -352,6 +353,7 @@ model Note {
   createdAt   DateTime? @default(now()) @map("created_at")
   updatedAt   DateTime? @default(now()) @map("updated_at")
   version     Int?      @default(0) @map("_version")
+  lastSave    String?   @map("last_save") // see server/lib/last-save.ts
   isPublic    Boolean?  @default(false) @map("is_public")
   publicAccess String   @default("off") @map("public_access")
   shareToken  String?   @map("share_token")
@@ -381,6 +383,7 @@ model Drawing {
   createdAt   DateTime? @default(now()) @map("created_at")
   updatedAt   DateTime? @default(now()) @map("updated_at")
   version     Int?      @default(0) @map("_version")
+  lastSave    String?   @map("last_save") // see server/lib/last-save.ts
   isPublic    Boolean?  @default(false) @map("is_public")
   publicAccess String    @default("off") @map("public_access")
   shareToken  String?   @map("share_token")
@@ -410,6 +413,7 @@ model Flowchart {
   createdAt   DateTime? @default(now()) @map("created_at")
   updatedAt   DateTime? @default(now()) @map("updated_at")
   version     Int?      @default(0) @map("_version")
+  lastSave    String?   @map("last_save") // see server/lib/last-save.ts
   isPublic    Boolean?  @default(false) @map("is_public")
   publicAccess String    @default("off") @map("public_access")
   shareToken  String?   @map("share_token")

@@ -1,5 +1,6 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { parseExpectedVersion } from "../../lib/versioned-write.js";
+import { parseSaveId } from "../../lib/last-save.js";
 import { handleError } from "../../lib/utils.js";
 import { resolveNewFileProjectId, resolveOwnedProjectId } from "../../lib/security.js";
 import { prisma } from "../../lib/prisma.js";
@@ -65,6 +66,7 @@ export async function update(req: ExpressRequest, res: ExpressResponse): Promise
 
     const result = await fcService.updateFlowchart(req.params.uid, userId, {
       title, fcData: data, projectId: resolvedProjectId, expectedVersion: parseExpectedVersion(req.body.expectedVersion),
+      saveId: parseSaveId(req.body.saveId),
     });
     if (!result) { res.status(404).json({ error: "Flowchart not found" }); return; }
     if (result.conflict) { res.status(409).json(result); return; }

@@ -1,5 +1,6 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { parseExpectedVersion } from "../../lib/versioned-write.js";
+import { parseSaveId } from "../../lib/last-save.js";
 import { s3Client, R2_BUCKET_NAME, isDesktopMode } from "../../lib/config.js";
 import { handleError } from "../../lib/utils.js";
 import { resolveNewFileProjectId, resolveOwnedProjectId } from "../../lib/security.js";
@@ -102,6 +103,7 @@ export async function update(req: ExpressRequest, res: ExpressResponse): Promise
       ...(typeof expectedContentHash === "string" ? { expectedContentHash } : {}),
       ...(typeof expectedContent === "string" ? { expectedContent } : {}),
       expectedVersion: parseExpectedVersion(req.body.expectedVersion),
+      saveId: parseSaveId(req.body.saveId),
     });
     if (!result) { res.status(404).json({ error: "Note not found" }); return; }
     if ("conflict" in result && result.conflict) { res.status(409).json({ ...result, error: "The Note changed. Reload it before saving again." }); return; }
