@@ -57,11 +57,11 @@ vi.mock('@/lib/api', async original => ({
       server.files[uid] = { ...file, ...content, version: file.version + 1 };
     }
     if (init?.method === 'POST') {
-      const { entities, relationships, viewport, expectedVersion } = JSON.parse(String(init.body));
+      const { entities, relationships, viewport, dbml_source, expectedVersion } = JSON.parse(String(init.body));
       const { version } = server.files[uid];
       if (expectedVersion !== version) return Response.json({ currentVersion: version }, { status: 409 });
       server.saves.push({ uid, entities, relationships, viewport });
-      Object.assign(server.files[uid], { entities, version: server.files[uid].version + 1 });
+      Object.assign(server.files[uid], { entities, dbml_source, version: server.files[uid].version + 1 });
     }
     return Response.json(server.files[uid]);
   },
