@@ -64,7 +64,11 @@ function buildPrismaPgOptions(): { connectionString: string } {
 type PrismaClientConstructor = new (options: {
   adapter: PrismaPg | PrismaBetterSqlite3;
   log: ("warn" | "error")[];
+  omit?: Record<string, { lastSave: true }>;
 }) => PrismaClient;
+
+/** Only the save services need this column (`last-save.ts`), so no answer carries it. They name it in `select`. */
+const WITHOUT_LAST_SAVE = { diagram: { lastSave: true }, note: { lastSave: true }, drawing: { lastSave: true }, flowchart: { lastSave: true } } as const;
 
 function runtimePrismaClient(): PrismaClientConstructor {
   const url = resolveDatabaseUrl();
@@ -90,6 +94,7 @@ function createPrismaClient(): PrismaClient {
     log: process.env.NODE_ENV === "development"
       ? ["warn", "error"]
       : ["error"],
+    ...((isSqliteUrl(url) || isLocalPostgres()) && { omit: WITHOUT_LAST_SAVE }),
   });
 }
 

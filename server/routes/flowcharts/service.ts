@@ -3,7 +3,8 @@ import { notifyFileMoved, notifyFileTrash } from "../../lib/file-notifications.j
 import { captureEntityRevisionSafely, deleteEntityRevisions } from "../../lib/entity-history.js";
 import { isDesktopMode, isLocalPostgres } from "../../lib/config.js";
 import { createPersonalFile } from "../../lib/personal-file-quota.js";
-import { versionedWhere } from "../../lib/versioned-write.js";
+import { versionedWhere, writeOnVersion } from "../../lib/versioned-write.js";
+import { lastSave, versionAndLastSave, type SaveId } from "../../lib/last-save.js";
 import { ownFileIdentifierWhere, editableFileIdentifierWhere, fileIdentifierWhere, fileScopeWhere, projectScopeWhere } from "../../lib/team-scope.js";
 import { isForeignProjectMove } from "../../lib/project-access.js";
 
@@ -121,7 +122,7 @@ export async function getFlowchart(uid: string, userId: string) {
 
 export async function updateFlowchart(
   uid: string, userId: string,
-  data: { title?: string; fcData?: string; projectId?: number | null; expectedVersion?: number }
+  data: { title?: string; fcData?: string; projectId?: number | null; expectedVersion?: number; saveId?: SaveId }
 ) {
   if (!prisma) throw new Error("Database connection not available");
   const existing = await prisma.flowchart.findFirst({
@@ -133,17 +134,21 @@ export async function updateFlowchart(
   const updatePayload: any = { updatedAt: new Date() };
   // A move to another Project changes no content; keeping the version lets editors who have the file open keep saving (BUG-096).
   const moveOnly = data.projectId !== undefined && data.title === undefined && data.fcData === undefined;
-  if ((isDesktopMode() || isLocalPostgres()) && !moveOnly) updatePayload.version = (data.expectedVersion ?? existing.version ?? 0) + 1;
+  const movesVersion = (isDesktopMode() || isLocalPostgres()) && !moveOnly;
   if (data.title !== undefined) updatePayload.title = data.title;
   if (data.fcData !== undefined) updatePayload.data = data.fcData;
   if (data.projectId !== undefined) updatePayload.projectId = data.projectId;
 
   // Conditional write: a save based on an older version than the stored one changes no row and becomes a 409.
-  const result = await prisma.flowchart.updateMany({ where: versionedWhere(existing.id, data.expectedVersion), data: updatePayload });
-  if (result.count !== 1) {
-    const latest = await prisma.flowchart.findUnique({ where: { id: existing.id }, select: { version: true } });
-    return { success: false, conflict: true, currentVersion: latest?.version ?? null };
-  }
+  const result = await writeOnVersion(data.expectedVersion, data.saveId, (base) => {
+    const version = (base ?? existing.version ?? 0) + 1;
+    return prisma!.flowchart.updateMany({
+      where: versionedWhere(existing.id, base),
+      data: movesVersion ? { ...updatePayload, version, ...lastSave(version, data.saveId) } : updatePayload,
+    });
+  }, () => prisma!.flowchart.findUnique({ where: { id: existing.id }, select: versionAndLastSave() }));
+  if (result.outcome === "stored") return { success: true, version: result.currentVersion, updatedAt: existing.updatedAt };
+  if (result.outcome !== "written") return { success: false, conflict: true, currentVersion: result.currentVersion };
   await captureEntityRevisionSafely({
     entityType: "flowcharts",
     entityId: existing.id,

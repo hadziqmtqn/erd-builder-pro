@@ -144,6 +144,11 @@ export async function applySchemaMigrations(): Promise<void> {
   await addColumnIfMissing("diagrams", "source_connection_id", '"source_connection_id" INTEGER');
   await addColumnIfMissing("diagrams", "data", '"data" TEXT');
 
+  // Names the save that made the current version (BUG-208).
+  if (isDesktopMode() || isLocalPostgres()) {
+    for (const table of ["diagrams", "notes", "drawings", "flowcharts"]) await addColumnIfMissing(table, "last_save", '"last_save" TEXT');
+  }
+
   // v3.2+ — ERD column comments and type modifier metadata.
   await addColumnIfMissing("columns", "comment", '"comment" TEXT');
   await addColumnIfMissing("columns", "max_length", '"max_length" INTEGER');

@@ -6,7 +6,8 @@ import { encrypt } from "../../lib/crypto.js";
 import { captureEntityRevisionSafely } from "../../lib/entity-history.js";
 import { isDesktopMode, isLocalPostgres } from "../../lib/config.js";
 import { editableFileIdentifierWhere } from "../../lib/team-scope.js";
-import { versionedWhere } from "../../lib/versioned-write.js";
+import { versionedWhere, writeOnVersion } from "../../lib/versioned-write.js";
+import { lastSave, parseSaveId, versionAndLastSave } from "../../lib/last-save.js";
 import {
   uidWhereClause,
   dedupe,
@@ -28,6 +29,7 @@ export async function saveDiagram(
     relationships?: any[];
     viewport?: { x: number; y: number; zoom: number };
     expectedVersion?: number | null;
+    saveId?: unknown;
     data?: any;
     dbmlSource?: string | null;
     dbml_source?: string | null;
@@ -66,19 +68,23 @@ export async function saveDiagram(
 
   // Claim the next version before any relational write: of two saves from the same base, exactly one matches this row.
   const hasExpectedVersion = body.expectedVersion !== undefined && body.expectedVersion !== null;
+  const saveId = parseSaveId(body.saveId);
+  let version = (currentDiagram.version ?? 0) + 1;
   if (hasExpectedVersion) {
-    const claimed = await prisma.diagram.updateMany({
-      where: versionedWhere(diagramId, body.expectedVersion),
-      data: { version: (body.expectedVersion as number) + 1 },
-    });
-    if (claimed.count !== 1) {
-      const latest = await prisma.diagram.findUnique({ where: { id: diagramId }, select: { version: true } });
+    const claimed = await writeOnVersion(body.expectedVersion!, saveId, (base) => prisma!.diagram.updateMany({
+      where: versionedWhere(diagramId, base),
+      data: { version: base! + 1, ...lastSave(base! + 1, saveId, Date.now()) },
+    }), () => prisma!.diagram.findUnique({ where: { id: diagramId }, select: versionAndLastSave() }));
+    if (claimed.outcome !== "written") {
+      if (claimed.outcome === "stored") return { success: true, version: claimed.currentVersion };
+      if (claimed.outcome === "writing") return { writing: true, error: "The previous save of this diagram is still being written. Please try again." };
       return {
         conflict: true,
-        currentVersion: latest?.version ?? currentDiagram.version,
+        currentVersion: claimed.currentVersion ?? currentDiagram.version,
         error: "Conflict: Diagram was modified. Please refresh and try again.",
       };
     }
+    version = claimed.base! + 1;
   }
 
   const dedupedEntities = dedupe(body.entities || [], "entity");
@@ -214,7 +220,8 @@ export async function saveDiagram(
       viewportZoom: body.viewport?.zoom ?? currentDiagram.viewportZoom ?? 1.0,
       ...(mergedData !== undefined && { data: mergedData === null ? null : typeof mergedData === "string" ? mergedData : JSON.stringify(mergedData) }),
       ...(normalizedDbmlSource !== undefined && { dbmlSource: normalizedDbmlSource }),
-      ...(!hasExpectedVersion && (isDesktopMode() || isLocalPostgres()) && { version: (currentDiagram.version ?? 0) + 1 }),
+      ...(!hasExpectedVersion && (isDesktopMode() || isLocalPostgres()) && { version }),
+      ...lastSave(version, saveId), // Every step is written.
     },
     select: { version: true },
   });
@@ -251,7 +258,7 @@ export async function saveDiagram(
 
   return {
     success: true,
-    version: updatedDiagram?.version ?? (hasExpectedVersion ? (body.expectedVersion as number) + 1 : (currentDiagram.version ?? 0) + 1),
+    version: updatedDiagram?.version ?? version,
   };
 }
 

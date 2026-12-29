@@ -56,6 +56,26 @@ export function retryUploadsLater(): void {
   if (editors.size > 0) retryTimer = setTimeout(() => { void retryUploadsNow(); }, RETRY_MS);
 }
 
+const BROWSER_KEY = 'erd-builder-browser-id';
+let browserId = '';
+
+/** A random name for this browser. It lasts as long as the drafts do; without storage, as long as the tab. */
+function readBrowserId(): string {
+  try {
+    const stored = localStorage.getItem(BROWSER_KEY);
+    if (stored) return stored;
+  } catch { /* the name in this tab still works */ }
+  browserId ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(36)).join('');
+  try { localStorage.setItem(BROWSER_KEY, browserId); } catch { /* as above */ }
+  return browserId;
+}
+
+/**
+ * Names an upload, so the server knows it again when its answer got lost and the draft is sent once more, edited or not
+ * (BUG-208). Drafts of one series continue each other, and `at` says which of them is newer. See `server/lib/last-save.ts`.
+ */
+export const uploadId = (draft: Draft) => ({ series: `${readBrowserId()}-${draftChain(draft)}`, at: draft.updated_at });
+
 const STORAGE_KEY = 'erd-builder-uploaded-drafts';
 interface UploadedDraft { chain: number; updatedAt: number; version: number | null }
 /** Null until this tab has read what an earlier page or another tab left. */

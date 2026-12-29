@@ -8,7 +8,7 @@ import { getCachedDiagramVersion, updateCachedDiagramVersion, clearCachedDiagram
 import { edgeToRelationship } from '../lib/diagram-payload';
 import { healDraftData } from '../lib/draft-healing';
 import {
-  addRetryingEditor, leftOutOfRetry, noteConflictedUpload, noteFailedUpload, noteFinishedUpload, noteUnmarkedUpload, retryUploadsLater, retryUploadsNow, unmarkedUpload,
+  addRetryingEditor, leftOutOfRetry, noteConflictedUpload, noteFailedUpload, noteFinishedUpload, noteUnmarkedUpload, retryUploadsLater, retryUploadsNow, unmarkedUpload, uploadId,
 } from '../lib/draft-uploads';
 import { mergeServerCommentAnchors } from '../lib/noteAnchorMerge';
 import { serializePaneSync } from '../lib/pane-sync';
@@ -150,7 +150,7 @@ export function useSyncService(isAuthenticated: boolean | null, isGuest: boolean
                 const res = await apiFetch(endpoint, {
                   method: draft.type === DraftType.ERD ? 'POST' : 'PUT',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(body),
+                  body: JSON.stringify({ ...body, saveId: uploadId(draft) }),
                 });
 
                 if (res.status === 429) {

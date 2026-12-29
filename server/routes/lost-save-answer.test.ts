@@ -1,0 +1,257 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// BUG-208: the browser's real draft queue sends to the real save services on a SQLite database, and answers get lost.
+vi.mock("react", () => ({
+  useState: (value: unknown) => [value, () => {}],
+  useRef: (current: unknown) => ({ current }),
+  useCallback: (fn: unknown) => fn,
+  useEffect: () => {},
+}));
+const toasts = vi.hoisted(() => [] as string[]);
+vi.mock("sonner", () => ({ toast: { error: (title: string) => { toasts.push(title); } } }));
+
+const originalDatabaseUrl = process.env.DATABASE_URL;
+const tempDir = mkdtempSync(path.join(os.tmpdir(), "lost-save-answer-"));
+const databasePath = path.join(tempDir, "files.db");
+process.env.DATABASE_URL = `file:${databasePath}`;
+process.env.DB_VARIANT = "sqlite";
+const database = new Database(databasePath);
+database.exec(readFileSync(path.resolve("scripts/schema.sql"), "utf8"));
+database.close();
+
+const { prisma } = await import("../lib/prisma.js");
+const controllers: Record<string, any> = {
+  notes: await import("./notes/controller.js"),
+  flowcharts: await import("./flowcharts/controller.js"),
+  drawings: await import("./drawings/controller.js"),
+  diagrams: await import("./diagrams/controller.js"),
+};
+const { getDiagramWithData } = await import("./diagrams/save-service.js");
+const history = await import("./entity-changes/service.js");
+const { fakeIndexedDB } = await import("../../src/lib/__tests__/fake-indexed-db.js");
+const { localPersistence } = await import("../../src/lib/localPersistence.js");
+const { ShownDocuments } = await import("../../src/lib/shown-documents.js");
+const { useSyncService } = await import("../../src/hooks/useSyncService.js");
+const { DraftType } = await import("../../src/types.js");
+
+const USER = "lost-answer-user";
+const CONFLICT = "This file was changed by someone else";
+
+/** Table ids are unique in the whole database, so they carry the file's own. */
+const table = (text: string, uid: string) => ({
+  nodes: [{ id: uid, position: { x: 10, y: 20 }, data: { id: uid, name: text, columns: [{ id: `${uid}-id`, name: "id", type: "INT", is_pk: true }] } }],
+  edges: [], viewport: { x: 0, y: 0, zoom: 1 }, dbml_source: "",
+});
+const kinds = {
+  Note: {
+    type: DraftType.NOTES, model: "note", route: "notes", start: { title: "File", content: "start" },
+    draft: (text: string, _uid: string) => ({ title: "File", content: `<p>${text}</p>` }),
+    text: async (uid: string) => (await prisma!.note.findUnique({ where: { uid } }))!.content!.replace(/<\/?p>/g, ""),
+  },
+  Flowchart: {
+    type: DraftType.FLOWCHART, model: "flowchart", route: "flowcharts", start: { title: "File", data: "start" },
+    draft: (text: string, _uid: string) => ({ title: "File", data: text }),
+    text: async (uid: string) => (await prisma!.flowchart.findUnique({ where: { uid } }))!.data,
+  },
+  Drawing: {
+    type: DraftType.DRAWINGS, model: "drawing", route: "drawings", start: { title: "File", data: "start" },
+    draft: (text: string, _uid: string) => ({ title: "File", data: text }),
+    text: async (uid: string) => (await prisma!.drawing.findUnique({ where: { uid } }))!.data,
+  },
+  ERD: {
+    type: DraftType.ERD, model: "diagram", route: "diagrams", start: { name: "File" },
+    draft: table,
+    text: async (uid: string) => (await getDiagramWithData(uid, USER))!.entities[0]?.name,
+  },
+} as const;
+type Kind = keyof typeof kinds;
+
+/** What happens to the next answers, first one first: the server handles the request, and the browser never hears of it. */
+let lostAnswers = 0;
+let sent: { url: string; body: any; status: number }[] = [];
+
+async function serve(url: string, init: RequestInit = {}): Promise<Response> {
+  const [, , route, ...rest] = url.split("/");
+  const isErdSave = rest[0] === "save";
+  const body = JSON.parse(String(init.body ?? "{}"));
+  const answer = { status: 200, json: null as any };
+  const res = { status: (code: number) => { answer.status = code; return res; }, json: (value: any) => { answer.json = value; }, setHeader: () => {} };
+  const req = { params: { uid: rest.at(-1) }, body, user: { id: USER }, query: {} };
+  const controller = controllers[route];
+  await (init.method ? (isErdSave ? controller.save : controller.update) : controller.get)(req, res);
+  if (init.method) sent.push({ url, body, status: answer.status });
+  if (init.method && lostAnswers > 0) { lostAnswers--; throw new TypeError("Failed to fetch"); }
+  return Response.json(answer.json, { status: answer.status });
+}
+
+const browser = fakeIndexedDB();
+
+/** One open editor of the file, with the draft queue behind it. */
+async function open(kind: Kind) {
+  const { type, model, start, draft, text } = kinds[kind];
+  const uid = randomUUID();
+  await (prisma as any)[model].create({ data: { ...start, uid, userId: USER, version: 5 } });
+  const shown = new ShownDocuments();
+  shown.showServer(type, uid, { version: 5 });
+  let queue = useSyncService(true);
+  const version = async () => (await (prisma as any)[model].findUnique({ where: { uid } })).version;
+  return {
+    uid, version,
+    edit: (value: string) => shown.save(type, uid, JSON.stringify(draft(value, uid)), true),
+    send: () => queue.syncDrafts(),
+    reload: () => { queue = useSyncService(true); },
+    text: () => text(uid),
+    waits: () => localPersistence.hasPendingSync(type, uid),
+    /** Someone else loaded the newest version and saves on top of it. */
+    teammate: async (value: string) => {
+      const { route } = kinds[kind];
+      const body = kind === "ERD" ? { entities: table(value, uid).nodes.map(node => ({ ...node.data, x: 0, y: 0 })), relationships: [] } : draft(value, uid);
+      const response = await serve(kind === "ERD" ? `/api/diagrams/save/${uid}` : `/api/${route}/${uid}`, {
+        method: "PUT", body: JSON.stringify({ ...body, expectedVersion: await version(), saveId: { series: "teammate", at: Date.now() } }),
+      });
+      expect(response.status).toBe(200);
+    },
+  };
+}
+
+beforeAll(async () => {
+  await prisma!.user.create({ data: { id: USER, email: "lost@test.local", password: "test" } });
+});
+afterAll(async () => {
+  await prisma?.$disconnect();
+  if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+  else process.env.DATABASE_URL = originalDatabaseUrl;
+  rmSync(tempDir, { recursive: true, force: true });
+});
+beforeEach(() => {
+  browser.clear();
+  toasts.length = 0;
+  sent = [];
+  lostAnswers = 0;
+  const stored = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) });
+  vi.stubGlobal("sessionStorage", { getItem: () => null });
+  vi.stubGlobal("navigator", { onLine: true });
+  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("indexedDB", browser);
+  vi.stubGlobal("fetch", serve);
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe.each(Object.keys(kinds) as Kind[])("a save of a %s whose answer is lost (BUG-208)", kind => {
+  it("counts as saved when the same draft is sent again", async () => {
+    const file = await open(kind);
+    await file.edit("mine");
+    lostAnswers = 1;
+    await file.send();
+    expect(await file.waits()).toBe(true);
+    await file.send();
+    expect(sent.map(({ status }) => status)).toEqual([200, 200]);
+    expect(toasts).toEqual([]);
+    expect(await file.waits()).toBe(false);
+    expect(await file.text()).toBe("mine");
+    expect(await file.version()).toBe(6);
+    expect(await (await serve(`/api/${kinds[kind].route}/${file.uid}`)).json()).not.toHaveProperty("lastSave");
+  });
+
+  it("does not keep the next edits from being sent, also when several answers are lost and the page is reloaded", async () => {
+    const file = await open(kind);
+    await file.edit("one");
+    lostAnswers = 2;
+    await file.send();
+    await file.edit("two");
+    await file.send();
+    file.reload();
+    await file.edit("three");
+    await file.send();
+    expect(await file.text()).toBe("three");
+    await file.edit("four");
+    await file.send();
+    expect(await file.text()).toBe("four");
+    expect(sent.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
+    expect(toasts).toEqual([]);
+    expect(await file.waits()).toBe(false);
+  });
+
+  it.each(["the same draft", "a newer edit"])("is still refused with %s once someone else saved after it", async what => {
+    const file = await open(kind);
+    await file.edit("mine");
+    lostAnswers = 1;
+    await file.send();
+    await file.teammate("teammate");
+    if (what === "a newer edit") await file.edit("mine, continued");
+    await file.send();
+    expect(sent.at(-1)!.status).toBe(409);
+    expect(toasts).toEqual([CONFLICT]);
+    expect(await file.text()).toBe("teammate");
+    expect(await file.waits()).toBe(true);
+  });
+
+  it("is still refused when someone else saved first and the refusal was lost", async () => {
+    const file = await open(kind);
+    await file.teammate("teammate");
+    await file.edit("mine");
+    lostAnswers = 1;
+    await file.send();
+    await file.send();
+    expect(sent.map(({ status }) => status)).toEqual([200, 409, 409]);
+    expect(toasts).toEqual([CONFLICT]);
+    expect(await file.text()).toBe("teammate");
+  });
+
+  it.runIf(kind === "ERD")("waits while the lost save is still being written, and takes over when that save never ends", async () => {
+    const file = await open(kind);
+    await file.edit("one");
+    lostAnswers = 1;
+    await file.send();
+    const stored = await prisma!.diagram.findUnique({ where: { uid: file.uid }, select: { lastSave: true } });
+    const setStarted = (at: number) => prisma!.diagram.update({ where: { uid: file.uid }, data: { lastSave: stored!.lastSave + at } });
+    await setStarted(Date.now());
+    await file.edit("two");
+    await file.send();
+    expect(sent.at(-1)!.status).toBe(503);
+    expect(toasts).toEqual([]);
+    expect(await file.waits()).toBe(true);
+    await setStarted(Date.now() - 61_000);
+    await file.send();
+    expect(sent.at(-1)!.status).toBe(200);
+    expect(await file.text()).toBe("two");
+  });
+
+  it("never lets a request that arrives late replace a newer save", async () => {
+    const file = await open(kind);
+    await file.edit("old");
+    let deliverLate = (): Promise<unknown> => Promise.resolve();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => { deliverLate = () => serve(url, init); throw new TypeError("Failed to fetch"); });
+    await file.send();
+    vi.stubGlobal("fetch", serve);
+    await file.edit("new");
+    await file.send();
+    await deliverLate();
+    expect(sent.map(({ status }) => status)).toEqual([200, 409]);
+    expect(await file.text()).toBe("new");
+  });
+
+  it("is refused after an older version was restored on top of it", async () => {
+    const file = await open(kind);
+    await file.edit("first");
+    await file.send();
+    await file.edit("second");
+    lostAnswers = 1;
+    await file.send();
+    const type = kinds[kind].route as "notes";
+    const { revisions, current_updated_at } = (await history.listHistory(type, file.uid, USER, 100))!;
+    const restored = await history.restoreHistoryRevision({ entityType: type, uid: file.uid, userId: USER, revisionId: revisions.at(-1)!.id, expectedUpdatedAt: current_updated_at });
+    expect(restored.status).toBe("ok");
+    const text = await file.text();
+    await file.edit("third");
+    await file.send();
+    expect(sent.at(-1)!.status).toBe(409);
+    expect(await file.text()).toBe(text);
+  });
+});
