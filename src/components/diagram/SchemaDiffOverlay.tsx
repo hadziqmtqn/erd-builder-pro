@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
+import { useRightPanelInset } from '@/hooks/useRightPanelInset';
 import { cn } from '@/lib/utils';
 import type { DiffResult, SchemaDiffChange } from '@/lib/schema-diff';
 
@@ -56,6 +57,7 @@ export function SchemaDiffOverlay({
   onReject,
   onMerge,
 }: SchemaDiffOverlayProps) {
+  const { ref, inset } = useRightPanelInset();
   const allIds = useMemo(() => diff.changes.map(change => change.id), [diff.changes]);
   const groupedChanges = useMemo(() => {
     const groups = new Map<string, SchemaDiffChange[]>();
@@ -72,10 +74,10 @@ export function SchemaDiffOverlay({
   const allSelected = approvedIds.length === allIds.length;
 
   return (
-    <div data-pending-review className="pointer-events-none absolute inset-x-0 bottom-4 z-50 flex flex-col items-center justify-center gap-2.5 px-3">
+    <div ref={ref} data-pending-review style={{ right: inset }} className="pointer-events-none absolute left-0 bottom-4 z-50 max-h-[calc(100%-2rem)] flex flex-col items-center justify-center gap-2.5 px-3">
       {showChecklist && (
-        <div className="pointer-events-auto w-[min(560px,100%)] rounded-2xl border bg-popover/95 p-4 shadow-2xl backdrop-blur-md">
-          <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="pointer-events-auto flex min-h-0 w-[min(560px,100%)] flex-col rounded-2xl border bg-popover/95 p-4 shadow-2xl backdrop-blur-md">
+          <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
             <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{checklistTitle}</span>
             {selectable && <Button
               variant="link"
@@ -86,7 +88,7 @@ export function SchemaDiffOverlay({
             </Button>}
           </div>
 
-          <div className="flex max-h-75 flex-col gap-3 overflow-y-auto pr-1 custom-scrollbar">
+          <div className="flex max-h-75 min-h-0 flex-col gap-3 overflow-y-auto pr-1 custom-scrollbar">
             {groupedChanges.map(([table, changes]) => (
               <section key={table} className="shrink-0 overflow-hidden rounded-lg border">
                 <div className="flex items-center justify-between border-b bg-muted/50 px-3 py-2">
@@ -135,27 +137,29 @@ export function SchemaDiffOverlay({
         </div>
       )}
 
-      <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto rounded-2xl border bg-popover/95 p-2.5 shadow-2xl backdrop-blur-md no-scrollbar">
-        <div className="flex shrink-0 items-center gap-2 px-1.5">
-          {label && <>
-            <span className="size-2 rounded-full bg-emerald-500" />
-            <span className="max-w-52 truncate text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</span>
-            <Separator orientation="vertical" className="mx-1 h-4" />
-          </>}
-          <div className="flex gap-2 text-[11px] font-bold">
-            {diff.newCount > 0 && <span className="text-emerald-500">{diff.newCount} New</span>}
-            {diff.modifiedCount > 0 && <span className="text-amber-500">{diff.modifiedCount} Mod</span>}
-            {diff.deletedCount > 0 && <span className="text-destructive">{diff.deletedCount} Del</span>}
+      <div className="pointer-events-auto max-w-full shrink-0 rounded-2xl border bg-popover/95 p-2.5 shadow-2xl backdrop-blur-md">
+        {/* Without room for one line, the buttons go to the next one. The line between both parts then falls outside the clipped box. */}
+        <div className="-mx-1 flex flex-wrap items-center gap-x-[17px] gap-y-2 overflow-x-clip px-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 px-1.5">
+            {label && <>
+              <span className="size-2 rounded-full bg-emerald-500" />
+              <span className="max-w-52 truncate text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</span>
+              <Separator orientation="vertical" className="mx-1 h-4" />
+            </>}
+            <div className="flex gap-2 text-[11px] font-bold">
+              {diff.newCount > 0 && <span className="text-emerald-500">{diff.newCount} New</span>}
+              {diff.modifiedCount > 0 && <span className="text-amber-500">{diff.modifiedCount} Mod</span>}
+              {diff.deletedCount > 0 && <span className="text-destructive">{diff.deletedCount} Del</span>}
+            </div>
+            {kindSummary && <span className="text-[10px] text-muted-foreground">{kindSummary}</span>}
           </div>
-          {kindSummary && <span className="text-[10px] text-muted-foreground">{kindSummary}</span>}
-        </div>
 
-        <Separator orientation="vertical" className="h-6" />
-
-        <div className="flex shrink-0 items-center gap-2">
-          <Button variant="outline" onClick={() => onShowChecklistChange(!showChecklist)}>Review Changes</Button>
-          <Button variant="destructive" onClick={onReject}>{rejectLabel}</Button>
-          {canMerge && <Button onClick={onMerge} disabled={approvedIds.length === 0}>Merge Selected</Button>}
+          <div className="relative flex grow flex-wrap items-center gap-2 *:data-[slot=button]:grow">
+            <Separator orientation="vertical" className="absolute top-1/2 -left-[9px] h-6 -translate-y-1/2" />
+            <Button variant="outline" onClick={() => onShowChecklistChange(!showChecklist)}>Review Changes</Button>
+            <Button variant="destructive" onClick={onReject}>{rejectLabel}</Button>
+            {canMerge && <Button onClick={onMerge} disabled={approvedIds.length === 0}>Merge Selected</Button>}
+          </div>
         </div>
       </div>
     </div>

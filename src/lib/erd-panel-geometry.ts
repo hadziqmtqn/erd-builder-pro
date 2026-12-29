@@ -56,3 +56,16 @@ export function choosePopoverSide(
   if (candidates.length === 0) return null;
   return candidates.reduce((best, candidate) => candidate.covered < best.covered ? candidate : best).side;
 }
+
+/** Narrowest area in which every button of the schema preview bar still fits, each on its own line. */
+export const REVIEW_BAR_MIN_WIDTH = 176;
+
+/**
+ * Width at the right of `pane` that the floating right panel covers, both in window coordinates (BUG-210).
+ * 0 when the panel is closed or does not reach this pane, and when it leaves less than the preview bar needs, as on a
+ * phone: there is no better place for the bar then.
+ */
+export function coveredByRightPanel(pane: PanelRect, panel: PanelRect): number {
+  if (panel.width === 0 || !overlaps(pane, panel)) return 0;
+  return panel.x - pane.x < REVIEW_BAR_MIN_WIDTH ? 0 : pane.x + pane.width - panel.x;
+}
