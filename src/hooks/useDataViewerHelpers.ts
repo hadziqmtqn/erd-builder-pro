@@ -53,6 +53,14 @@ export const setSchemaCache = (connectionId: number, schema: any) => {
 };
 export const clearSchemaCache = (connectionId: number) => schemaCaches.delete(connectionId);
 
+/** Drops everything read from databases that now point to another file, or a DB Client goes on showing the old one (BUG-224). */
+export function forgetDatabases(connectionIds: number[]) {
+  for (const id of connectionIds) {
+    recordCaches.delete(id);
+    schemaCaches.delete(id);
+  }
+}
+
 export const makeRecordFilter = (column = ''): RecordFilter => ({
   id: crypto.randomUUID(),
   enabled: true,

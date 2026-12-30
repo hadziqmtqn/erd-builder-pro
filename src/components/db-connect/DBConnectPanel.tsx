@@ -129,6 +129,7 @@ export function DBConnectPanel({
 
   const handleSave = async (data: DbAccountFormData): Promise<DbAccount | null> => {
     const account = editingAcc ? await updateAccount(editingAcc.id, data) : await createAccount(data);
+    if (account && editingAcc) fetchCatalogs(); // The database of a SQLite account shows its file.
     if (account && !editingAcc) {
       if (data.type === 'sqlite') {
         const databaseName = data.database?.trim() || data.host.trim();

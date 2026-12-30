@@ -5,6 +5,7 @@ import { prisma } from "../../lib/prisma.js";
 import { buildAccountConnectionInfo, buildTypedConnectionInfo, maskPassword } from "./middleware.js";
 import * as accountsService from "./accounts.service.js";
 import { quoteIdentifier } from "./record-helpers.js";
+import { catalogsToMove } from "./sqlite-account-file.js";
 import { assertWritable } from "../../lib/db-connectors/security.js";
 import { logger } from "../../lib/logger.js";
 
@@ -81,7 +82,9 @@ export async function updateAccount(req: ExpressRequest, res: ExpressResponse) {
     const data: any = {};
     if (name !== undefined) data.name = name;
     if (type !== undefined) data.type = type;
-    if (host !== undefined) data.host = host;
+    const newType = type ?? existing.type;
+    const file = String(host ?? "").trim();
+    if (host !== undefined) data.host = newType === "sqlite" ? file : host;
     if (port !== undefined) data.port = Number(port);
     if (user !== undefined) data.user = user;
     // The form never gets the saved password, so an empty field keeps it. Only null removes it (BUG-222).
@@ -89,8 +92,13 @@ export async function updateAccount(req: ExpressRequest, res: ExpressResponse) {
     else if (password === null) data.password = null;
     Object.assign(data, securityFields({ ...existing, ...req.body }));
 
+    const movedCatalogIds = catalogsToMove(existing, newType, file);
+    if (movedCatalogIds.length) {
+      data.catalogs = { updateMany: { where: { id: { in: movedCatalogIds } }, data: { databaseName: file } } };
+    }
+
     const updated = await accountsService.updateAccount(id, data);
-    res.json(maskPassword(updated as any));
+    res.json({ ...maskPassword(updated as any), movedCatalogIds });
   } catch (err) {
     logger.error({ err }, "Error updating account");
     res.status(500).json({ error: "Failed to update account" });
