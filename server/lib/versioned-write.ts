@@ -28,7 +28,7 @@ export async function writeOnVersion(
   for (;;) {
     if ((await write(base)).count === 1) return { outcome: "written", base };
     const latest = await readLatest();
-    const found = latest ? compareWithLastSave(latest, saveId) : "conflict";
+    const found = latest ? compareWithLastSave(latest, saveId, base) : "conflict";
     if (found !== "continues") return { outcome: found, currentVersion: latest?.version ?? null };
     // The same base again: something other than the version keeps this row from being written.
     if (latest!.version === base) return { outcome: "conflict", currentVersion: base ?? null };

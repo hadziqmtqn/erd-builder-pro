@@ -115,6 +115,18 @@ describe('BUG-214 Restore in Database Backup', () => {
     expect(told.error).not.toHaveBeenCalled();
   });
 
+  it('offers a reload that stays until it is used, because the page still shows the files from before (BUG-208)', async () => {
+    const reload = vi.fn();
+    await open({ location: { reload } }, 'https://erd.example.com', 'https://erd.example.com');
+    await step(() => button('Restore database from this backup').onClick());
+    await step(() => restoreDialog().onSuccess({ auto_backup_id: 'safety-1', auto_backup_name: 'PreRestore_1' }));
+    expect(told.success).toHaveBeenCalledTimes(1);
+    const [, { duration, action }] = told.success.mock.calls[0];
+    expect(duration).toBe(Infinity);
+    action.onClick();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('asks the API for a download when it has its own address', async () => {
     vi.stubEnv('VITE_API_URL', 'https://api.example.com');
     await open({}, 'https://erd.example.com', 'https://api.example.com');

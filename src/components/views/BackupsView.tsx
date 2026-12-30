@@ -441,7 +441,9 @@ export const BackupsView = () => {
     setImportFile(null);
     toast.success(wasImport ? 'Database imported successfully.' : 'Database restored successfully.', {
       description: `Pre-restore safety backup "${result.auto_backup_name}" was created in case you need to roll back.`,
-      duration: 10000,
+      // The page still shows the files from before, so the button stays until it is used.
+      duration: Infinity,
+      id: 'database-restored',
       action: {
         label: 'Reload',
         onClick: () => window.location.reload(),

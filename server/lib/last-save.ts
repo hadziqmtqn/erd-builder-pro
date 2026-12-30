@@ -36,13 +36,17 @@ export function isOwnVersion(file: { version: number | null; lastSave?: string |
 }
 
 /**
- * What a save that is based on an older version finds in the file:
+ * What a save finds in a file that no longer has the version it is based on:
  * - `stored`: this very save. Only its answer was lost.
  * - `continues`: an earlier save of its own series, so it belongs on top of that one.
  * - `writing`: a save of its own series that is still being written. It has to be sent again later.
  * - `conflict`: anything else, a newer save of its own series included. Writing would overwrite what is there.
+ *
+ * A version older than `base` was not made by a save: the database was restored from a backup. The save that made that
+ * version may well be of the same series, but what is on screen is not what was restored.
  */
-export function compareWithLastSave(file: { version: number | null; lastSave?: string | null }, saveId: SaveId | undefined): "stored" | "continues" | "writing" | "conflict" {
+export function compareWithLastSave(file: { version: number | null; lastSave?: string | null }, saveId: SaveId | undefined, base: number | undefined): "stored" | "continues" | "writing" | "conflict" {
+  if (base !== undefined && (file.version ?? 0) < base) return "conflict";
   const [, , at, writingSince] = file.lastSave?.split(":") ?? [];
   if (!saveId || !isOwnVersion(file, saveId) || Number(at) > saveId.at) return "conflict";
   if (writingSince) return Date.now() - Number(writingSince) < WRITING_MS ? "writing" : "continues";
