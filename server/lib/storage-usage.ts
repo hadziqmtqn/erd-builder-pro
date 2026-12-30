@@ -1,7 +1,7 @@
 import { isLocalPostgres, isSsoAuthMode } from "./config.js";
 import { parseStoredCloudEntitlement } from "./cloud-entitlement.js";
 import { prisma } from "./prisma.js";
-import { currentTeamScope } from "./team-scope.js";
+import { currentTeamScope, fileScopeWhere } from "./team-scope.js";
 
 /**
  * Storage accounting for PostgreSQL modes (CLD-010). Every upload gets a `storage_objects` row that names its
@@ -182,20 +182,40 @@ export async function trackedObjectAccess(userId: string, key: string): Promise<
   return { tracked: true, canRead: Boolean(member), canManage: Boolean(member) && (member.role === "manager" || object.uploadedBy === userId) };
 }
 
-/** Documents (including Trash) and surviving revisions that still use a key, in every scope. */
-export async function objectReferences(key: string): Promise<Array<{ type: "notes" | "drawings"; uid: string | null; title: string; isDeleted: boolean }>> {
+/** True while a document (including Trash) or a surviving revision uses a key, in every scope. */
+async function isObjectReferenced(key: string): Promise<boolean> {
   const db = prisma as any;
-  const [notes, drawings, revisions] = await Promise.all([
-    db.note.findMany({ where: { content: { contains: key } }, select: { uid: true, title: true, isDeleted: true }, take: 20 }),
-    db.drawing.findMany({ where: { data: { contains: key } }, select: { uid: true, title: true, isDeleted: true }, take: 20 }),
-    db.entityChange.count({ where: { entityType: { in: ["notes", "note", "drawings", "drawing"] }, changes: { contains: key } } }),
+  const found = await Promise.all([
+    db.note.findFirst({ where: { content: { contains: key } }, select: { id: true } }),
+    db.drawing.findFirst({ where: { data: { contains: key } }, select: { id: true } }),
+    // A revision-only reference still blocks deletion, so restoring that revision keeps its image (H1, Q20).
+    db.entityChange.findFirst({ where: { entityType: { in: ["notes", "note", "drawings", "drawing"] }, changes: { contains: key } }, select: { id: true } }),
+  ]);
+  return found.some(Boolean);
+}
+
+export type ObjectUsage = {
+  in_use: boolean;
+  documents: Array<{ type: "notes" | "drawings"; uid: string | null; title: string; isDeleted: boolean }>;
+};
+
+/**
+ * What the caller may know about the use of a key: by name only the files they can open in the active workspace
+ * (Trash included), otherwise just that it is in use. A revision and a file of another workspace get the same answer,
+ * so it never confirms that a file exists elsewhere.
+ */
+export async function objectUsage(userId: string, key: string): Promise<ObjectUsage> {
+  const db = prisma as any;
+  const visible = (content: Record<string, unknown>) => ({ where: { AND: [content, fileScopeWhere(userId)] }, select: { uid: true, title: true, isDeleted: true }, take: 20 });
+  const [notes, drawings] = await Promise.all([
+    db.note.findMany(visible({ content: { contains: key } })),
+    db.drawing.findMany(visible({ data: { contains: key } })),
   ]);
   const documents = [
     ...notes.map((note: any) => ({ type: "notes" as const, uid: note.uid, title: note.title, isDeleted: Boolean(note.isDeleted) })),
     ...drawings.map((drawing: any) => ({ type: "drawings" as const, uid: drawing.uid, title: drawing.title, isDeleted: Boolean(drawing.isDeleted) })),
   ];
-  // A revision-only reference still blocks deletion, so restoring that revision keeps its image (H1, Q20).
-  return revisions > 0 && documents.length === 0 ? [{ type: "notes", uid: null, title: "Revision history", isDeleted: false }] : documents;
+  return { in_use: documents.length > 0 || await isObjectReferenced(key), documents };
 }
 
 export type DeletionOutcome = "deleted" | "in_use" | "not_found" | "untracked";
@@ -208,7 +228,7 @@ export async function requestObjectDeletion(userId: string, key: string): Promis
   const access = await trackedObjectAccess(userId, key);
   if (!access.tracked) return "untracked";
   if (!access.canManage) return "not_found";
-  if ((await objectReferences(key)).length > 0) return "in_use";
+  if (await isObjectReferenced(key)) return "in_use";
   const now = new Date();
   await (prisma as any).storageObject.updateMany({
     where: { key, status: { in: ["pending", "committed"] } },
