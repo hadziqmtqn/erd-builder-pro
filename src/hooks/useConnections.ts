@@ -105,6 +105,9 @@ const DEFAULT_PORTS: Record<DbType, number> = {
   sqlite: 0,
 };
 
+/** One function for every render: the account form starts again, empty, when it gets another one (BUG-222). */
+const getDefaultPort = (type: DbType) => DEFAULT_PORTS[type];
+
 // ══════════════════════════════════════════
 // Old hook (backward compat — wraps catalogs as flat connections)
 // ══════════════════════════════════════════
@@ -237,8 +240,6 @@ export function useConnections() {
       return null;
     }
   };
-
-  const getDefaultPort = (type: DbType) => DEFAULT_PORTS[type];
 
   return {
     connections,
@@ -385,8 +386,6 @@ export function useDbAccounts() {
       return { success: false, message: e.message || 'Failed to test connection' };
     }
   };
-
-  const getDefaultPort = (type: DbType) => DEFAULT_PORTS[type];
 
   return {
     accounts,
