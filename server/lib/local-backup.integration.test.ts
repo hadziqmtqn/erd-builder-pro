@@ -173,6 +173,30 @@ suite("BUG-212 backup and Restore on PostgreSQL", () => {
     expect(await admin("SELECT has_table_privilege('pg_monitor', 'notes', 'SELECT')", NAME)).toEqual([[true]]);
   }, 60_000);
 
+  it("restores rights that another role gave", async () => {
+    await admin(`CREATE ROLE ${NAME}_reader; GRANT SELECT ON notes TO ${NAME}_reader WITH GRANT OPTION; SET ROLE ${NAME}_reader; GRANT SELECT ON notes TO pg_monitor`, NAME);
+    const file = await create("first");
+    expect(gunzipSync(readFileSync(file)).toString()).toContain(`SET SESSION AUTHORIZATION ${NAME}_reader;`);
+    await prisma.note.deleteMany();
+    await backup.restoreLocalBackup(file, "u1", undefined, "first");
+    expect(await titles()).toEqual(["A: first", "B: first"]);
+    expect(await admin(`SELECT has_table_privilege('pg_monitor', 'notes', 'SELECT'), has_table_privilege('${NAME}_reader', 'notes', 'SELECT')`, NAME)).toEqual([[true, true]]);
+    await admin(`DROP OWNED BY ${NAME}_reader CASCADE; DROP ROLE ${NAME}_reader`, NAME);
+  }, 60_000);
+
+  it("brings a function and a comment back as they were, whatever their lines look like", async () => {
+    const body = `\nBEGIN\nGRANT SELECT ON notes TO pg_monitor;\nALTER TABLE notes OWNER TO pg_monitor;\nSET statement_timeout = 0;\nEND`;
+    const comment = `It's a note\nGRANT SELECT ON notes TO pg_monitor;\nCOMMENT ON EXTENSION citext IS 'x';\nCOPY public.notes (id) FROM stdin;`;
+    await prisma.$executeRawUnsafe(`CREATE FUNCTION later_rights() RETURNS void LANGUAGE plpgsql AS $x$${body}$x$`);
+    await prisma.$executeRawUnsafe(`COMMENT ON TABLE notes IS '${comment.replaceAll("'", "''")}'`);
+    const file = await create("first");
+    await backup.restoreLocalBackup(file, "u1", undefined, "first");
+    expect(await admin("SELECT prosrc, obj_description('notes'::regclass) FROM pg_proc WHERE proname = 'later_rights'", NAME)).toEqual([[body, comment]]);
+    expect(await titles()).toEqual(["A: first", "B: first"]);
+    await prisma.$executeRawUnsafe("DROP FUNCTION later_rights()");
+    await prisma.$executeRawUnsafe("COMMENT ON TABLE notes IS NULL");
+  }, 60_000);
+
   it("keeps an owner that the role of the app may set", async () => {
     await admin(`CREATE ROLE ${NAME}_group; GRANT ${NAME}_group TO ${NAME}; GRANT ALL ON SCHEMA public TO ${NAME}_group; ALTER TABLE notes OWNER TO ${NAME}_group`, NAME);
     const file = await create("first");

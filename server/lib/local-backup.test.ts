@@ -195,6 +195,18 @@ describe.skipIf(process.platform === "win32")("BUG-212 PostgreSQL Restore", () =
   });
 
   it.each([
+    ["a function", "CREATE FUNCTION public.f() RETURNS void\n    LANGUAGE plpgsql\n    AS $_$\nBEGIN\n-- it's\nGRANT SELECT ON TABLE public.notes TO reader;\nEND $_$;"],
+    ["a text", "COMMENT ON TABLE public.notes IS 'It''s -- $$\nALTER TABLE public.notes OWNER TO erd_old;\n-- PostgreSQL database dump complete\n';"],
+    ["a name", 'COMMENT ON COLUMN public.notes."a\'b\nGRANT x TO y;\n" IS \'x\';'],
+  ])("changes no line inside %s", async (_name, statement) => {
+    await restore(gzipSync(DUMP.replace("COPY public.notes", () => `${statement}\nCOPY public.notes`)));
+    const sql = called("psql", "file")!;
+    expect(sql).toContain(`${statement}\nCOPY public.notes`);
+    expect(sql).toMatch(/^DO .* BEGIN GRANT SELECT ON TABLE public\.notes TO reader; /m);
+  });
+
+  it.each([
+    ["ends inside a text", () => gzipSync("COMMENT ON TABLE public.notes IS '\n-- PostgreSQL database dump complete\n")],
     ["ends in the middle of the rows", () => gzipSync(DUMP.slice(0, DUMP.indexOf("first") + 5))],
     ["ends between two statements", () => gzipSync(DUMP.slice(0, DUMP.indexOf("COPY")))],
     ["has a damaged compressed part", () => { const file = gzipSync(DUMP); return file.subarray(0, file.length - 40); }],
