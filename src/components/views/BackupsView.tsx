@@ -219,9 +219,7 @@ export const BackupsView = () => {
     // detect success/failure and show appropriate toast feedback.
     const toastId = toast.loading(`Downloading "${backup.name}"...`);
     try {
-      const res = await fetch(`/api/backups/${backup.id}/download`, {
-        credentials: 'include',
-      });
+      const res = await apiFetch(`/api/backups/${backup.id}/download`);
       if (!res.ok) {
         throw new Error(`Server responded with ${res.status}`);
       }
@@ -328,9 +326,8 @@ export const BackupsView = () => {
             body: formData,
           });
         } else {
-          res = await fetch(`/api/backups/${restoreTarget.id}/restore`, {
+          res = await apiFetch(`/api/backups/${restoreTarget.id}/restore`, {
             method: 'POST',
-            credentials: 'include',
             headers: { Accept: 'application/x-ndjson' },
           });
         }

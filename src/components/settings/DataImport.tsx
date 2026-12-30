@@ -1,21 +1,17 @@
 /**
- * DataImport — Unified Import UI
+ * DataImport — Import Data in Settings
  *
- * Supports JSON data import via `/api/guest/import` in all auth modes.
- * Desktop app also supports `.db` via `/api/desktop/restore/database`.
- *
- * Guest mode is available on all platforms (web + desktop).
- * Database file restore is only available in Desktop (SQLite) mode.
+ * Adds the data of a JSON export through `/api/guest/import`, in every mode. A database file replaces the whole
+ * database, so only Database Backup → Import Database takes one (BUG-214).
  */
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  Upload, CheckCircle, AlertCircle, Database, RefreshCw,
-  FileJson, ArrowRight, X, HardDrive, FileType2,
+  Upload, CheckCircle, AlertCircle, RefreshCw,
+  FileJson, ArrowRight, X, HardDrive,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { apiFetch } from '@/lib/api';
-import { localPersistence } from '@/lib/localPersistence';
+import { apiFetch, isInstalledApp } from '@/lib/api';
 import { toast } from 'sonner';
 
 interface ImportSummary {
@@ -95,47 +91,17 @@ function countJsonWorkUnits(payload: any): number {
   return Math.max(total, 1);
 }
 
-// ── DB file info ──
-
-interface DbFileInfo {
-  fileName: string;
-  fileSize: string;
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-// ── Mode detection ──
-
-function getMode(): 'guest' | 'desktop' | 'web' {
-  if (sessionStorage.getItem('auth_mode') === 'guest') return 'guest';
-  const isDesktop = typeof window !== 'undefined' &&
-    !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__);
-  if (isDesktop) return 'desktop';
-  return 'web';
-}
-
-type FileType = 'json' | 'db' | null;
-
 export function DataImport() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const payloadRef = useRef<any>(null);
-  const fileRef = useRef<File | null>(null);
 
   const [importState, setImportState] = useState<ImportState>('idle');
-  const [fileType, setFileType] = useState<FileType>(null);
   const [previewSummary, setPreviewSummary] = useState<ImportSummary | null>(null);
-  const [dbInfo, setDbInfo] = useState<DbFileInfo | null>(null);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [progress, setProgress] = useState<ProgressState>({ current: 0, total: 1, phase: '' });
-
-  const mode = getMode();
 
   useEffect(() => {
     if (importState === 'done') {
@@ -159,24 +125,13 @@ export function DataImport() {
 
     const ext = file.name.split('.').pop()?.toLowerCase();
 
-    // .db / .sqlite — desktop only
-    if (ext === 'db' || ext === 'sqlite' || ext === 'sqlite3') {
-      if (getMode() !== 'desktop') {
-        toast.error('Database file restore is only available in the Desktop app.');
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        return;
-      }
-      setFileType('db');
-      setDbInfo({ fileName: file.name, fileSize: formatFileSize(file.size) });
-      setPreviewSummary(null);
-      setErrorMsg('');
-      setImportState('preview');
-      fileRef.current = file;
+    // Only an installed app has Import Database.
+    if (['db', 'sqlite', 'sqlite3'].includes(ext ?? '') && isInstalledApp()) {
+      toast.error('Import Data reads .json files only. To restore a database file, open Database Backup → Import Database.');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
-    // .json — all modes
     if (ext === 'json') {
       let payload: any;
       try {
@@ -202,16 +157,14 @@ export function DataImport() {
       }
 
       payloadRef.current = payload;
-      setFileType('json');
       setPreviewSummary(preview);
-      setDbInfo(null);
       setErrorMsg('');
       setImportState('preview');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
-    toast.error(`Unsupported file type ".${ext}". Please select a .json, .db, or .sqlite file.`);
+    toast.error(`Unsupported file type ".${ext}". Please select a .json file.`);
     if (fileInputRef.current) fileInputRef.current.value = '';
   }, []);
 
@@ -291,85 +244,6 @@ export function DataImport() {
     }
 
     abortRef.current = null;
-  }, [mode]);
-
-  // ── Database restore submit ──
-
-  const handleSubmitDb = useCallback(async () => {
-    const file = fileRef.current;
-    if (!file) return;
-
-    setImportState('importing');
-    setErrorMsg('');
-    setProgress({ current: 0, total: 5, phase: 'Uploading database file…' });
-
-    try {
-      const abort = new AbortController();
-      abortRef.current = abort;
-
-      const formData = new FormData();
-      formData.append('database', file);
-
-      const res = await apiFetch('/api/desktop/restore/database', {
-        method: 'POST',
-        body: formData,
-        signal: abort.signal,
-      });
-
-      if (!res.ok) {
-        let errorText = `Server returned ${res.status}`;
-        try { const errBody = await res.json(); errorText = errBody.error || errorText; } catch { /* */ }
-        throw new Error(errorText);
-      }
-
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error('Browser does not support streaming responses.');
-
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          try {
-            const msg = JSON.parse(line);
-            if (msg.type === 'progress') {
-              setProgress({
-                current: Number(msg.current) || 0,
-                total: Number(msg.total) || 5,
-                phase: String(msg.phase || ''),
-              });
-            } else if (msg.type === 'complete') {
-              await localPersistence.clearAllPendingSyncs();
-              setImportState('done');
-              toast.success(msg.message || 'Database restored successfully!');
-              abortRef.current = null;
-              return;
-            } else if (msg.type === 'error') {
-              throw new Error(msg.error || 'Restore failed on server.');
-            }
-          } catch (parseErr) {
-            if (parseErr instanceof SyntaxError) continue;
-            throw parseErr;
-          }
-        }
-      }
-
-      throw new Error('Stream ended unexpectedly. Restore may be incomplete.');
-    } catch (err: any) {
-      if (err.name === 'AbortError') return;
-      setImportState('error');
-      setErrorMsg(err.message || 'Restore failed');
-      toast.error('Restore failed: ' + (err.message || 'Unknown error'));
-    }
-
-    abortRef.current = null;
   }, []);
 
   // ── Shared actions ──
@@ -377,23 +251,17 @@ export function DataImport() {
   const resetState = useCallback(() => {
     if (reloadTimerRef.current) { clearTimeout(reloadTimerRef.current); reloadTimerRef.current = null; }
     payloadRef.current = null;
-    fileRef.current = null;
     setImportState('idle');
-    setFileType(null);
     setSummary(null);
     setPreviewSummary(null);
-    setDbInfo(null);
     setErrorMsg('');
     setProgress({ current: 0, total: 1, phase: '' });
   }, []);
 
   const cancelPreview = useCallback(() => {
     payloadRef.current = null;
-    fileRef.current = null;
     setPreviewSummary(null);
-    setDbInfo(null);
     setImportState('idle');
-    setFileType(null);
   }, []);
 
   const reloadNow = useCallback(() => {
@@ -404,27 +272,11 @@ export function DataImport() {
   const cancelImport = useCallback(() => {
     if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
     payloadRef.current = null;
-    fileRef.current = null;
     setImportState('idle');
-    setFileType(null);
     setProgress({ current: 0, total: 1, phase: '' });
   }, []);
 
-  const handleSubmit = useCallback(() => {
-    if (fileType === 'db') {
-      handleSubmitDb();
-    } else {
-      handleSubmitJson();
-    }
-  }, [fileType, handleSubmitDb, handleSubmitJson]);
-
   const pct = Math.min(Math.round((progress.current / progress.total) * 100), 100);
-
-  // ── Resolve accepted file types and upload label ──
-
-  const { accept, acceptLabel } = mode === 'desktop'
-    ? { accept: '.json,.db,.sqlite,.sqlite3', acceptLabel: '.json (data) or .db / .sqlite (database restore)' }
-    : { accept: '.json', acceptLabel: '.json format from Guest Mode export' };
 
   // ── Render: Done ──
 
@@ -435,12 +287,10 @@ export function DataImport() {
           <CheckCircle className="size-6 text-emerald-500 shrink-0" />
           <div>
             <h4 className="font-semibold text-sm">
-              {fileType === 'db' ? 'Database Restored' : 'Import Completed'}
+              Import Completed
             </h4>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {fileType === 'db'
-                ? 'The database file has been restored. The app will reload to apply the changes.'
-                : 'Data has been added to your workspace.'}
+              Data has been added to your workspace.
             </p>
           </div>
         </div>
@@ -464,50 +314,7 @@ export function DataImport() {
   // ── Render: Preview ──
 
   if (importState === 'preview') {
-    if (fileType === 'db' && dbInfo) {
-      return (
-        <div className="space-y-5">
-          <div className="flex items-center gap-3 p-4 bg-blue-500/10 border border-blue-500/20 rounded-xl">
-            <FileType2 className="size-5 text-blue-500 shrink-0" />
-            <div>
-              <h4 className="font-semibold text-sm">Restore Database File</h4>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                This will <strong className="text-amber-500">replace</strong> your current local database
-                with the selected file. A safety backup will be created automatically before the restore.
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Use this if you reinstalled the app and want to restore from a previous
-                <code className="bg-muted px-1 rounded text-[11px] mx-0.5">.db</code> file that you saved manually.
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-muted/20 border border-border/40 rounded-lg p-4 space-y-2">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">File</span>
-              <span className="font-medium">{dbInfo.fileName}</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Size</span>
-              <span className="font-medium">{dbInfo.fileSize}</span>
-            </div>
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            <Button variant="default" size="sm" onClick={handleSubmit}>
-              <ArrowRight className="size-3.5 mr-1.5" />
-              Restore Database
-            </Button>
-            <Button variant="outline" size="sm" onClick={cancelPreview}>
-              <X className="size-3.5 mr-1.5" />
-              Cancel
-            </Button>
-          </div>
-        </div>
-      );
-    }
-
-    if (fileType === 'json' && previewSummary) {
+    if (previewSummary) {
       const totalItems = Object.values(previewSummary).reduce((a, b) => a + (b || 0), 0);
       return (
         <div className="space-y-5">
@@ -522,7 +329,7 @@ export function DataImport() {
           </div>
           <SummaryGrid summary={previewSummary} />
           <div className="flex gap-3 pt-2">
-            <Button variant="default" size="sm" onClick={handleSubmit}>
+            <Button variant="default" size="sm" onClick={handleSubmitJson}>
               <ArrowRight className="size-3.5 mr-1.5" />
               Submit
             </Button>
@@ -545,7 +352,7 @@ export function DataImport() {
           <AlertCircle className="size-4 text-red-500 shrink-0 mt-0.5" />
           <div className="text-xs text-red-600">
             <p className="font-medium">
-              {fileType === 'db' ? 'Database restore failed' : 'Import failed'}
+              Import failed
             </p>
             <p className="mt-0.5">{errorMsg}</p>
             <Button variant="ghost" size="sm" className="mt-2 h-auto py-1 text-xs" onClick={resetState}>
@@ -576,14 +383,6 @@ export function DataImport() {
             Supports: Notes, ERD Diagrams (entities, columns, relationships),
             Flowcharts, Drawings, AI Chat sessions &amp; messages, and Projects.
           </p>
-          {mode === 'desktop' && (
-            <p className="text-xs text-muted-foreground mt-2 pt-2 border-t border-border/40">
-              <strong className="text-amber-500">Desktop only:</strong> You can also restore a
-              <code className="bg-muted px-1 rounded text-[11px] mx-0.5">.db</code> database file
-              — useful after reinstalling the app to recover data from a manually saved copy.
-              A safety backup is created automatically.
-            </p>
-          )}
         </div>
       </div>
 
@@ -601,7 +400,7 @@ export function DataImport() {
         <input
           ref={fileInputRef}
           type="file"
-          accept={accept}
+          accept=".json"
           className="hidden"
           onChange={handleFileSelect}
         />
@@ -634,7 +433,7 @@ export function DataImport() {
             </div>
             <div>
               <p className="text-sm font-medium">Click to select a file</p>
-              <p className="text-xs text-muted-foreground mt-1">{acceptLabel}</p>
+              <p className="text-xs text-muted-foreground mt-1">.json file from Export Data</p>
             </div>
           </div>
         )}
