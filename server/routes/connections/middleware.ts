@@ -16,27 +16,35 @@ export function desktopOnly(_req: ExpressRequest, res: ExpressResponse, next: Ne
 }
 
 // ── Helpers ──
-export function buildConnectionInfo(conn: {
+interface ConnectionFields {
   type: string;
   host?: string | null;
   port?: number | null;
   user?: string | null;
-    password?: string | null;
-    database: string;
-    environment?: string | null;
-    safeMode?: string | null;
-    sslMode?: string | null;
-    sslCa?: string | null;
-    sslCert?: string | null;
-    sslKey?: string | null;
-    queryTimeoutMs?: number | null;
-  }): ConnectionInfo {
+  password?: string | null;
+  database: string;
+  environment?: string | null;
+  safeMode?: string | null;
+  sslMode?: string | null;
+  sslCa?: string | null;
+  sslCert?: string | null;
+  sslKey?: string | null;
+  queryTimeoutMs?: number | null;
+}
+
+/** For a stored connection: its password is encrypted. */
+export function buildConnectionInfo(conn: ConnectionFields): ConnectionInfo {
+  return buildTypedConnectionInfo({ ...conn, password: conn.password ? decrypt(conn.password) : null });
+}
+
+/** For a connection that was just typed into a form: its password is plain text (BUG-221). */
+export function buildTypedConnectionInfo(conn: ConnectionFields): ConnectionInfo {
   return normalizeConnectionSecurity({
     type: conn.type as DbType,
     host: conn.host ?? undefined,
     port: conn.port ?? undefined,
     user: conn.user ?? undefined,
-    password: conn.password ? decrypt(conn.password) : undefined,
+    password: conn.password || undefined,
     database: conn.database,
     environment: conn.environment as ConnectionInfo["environment"],
     safeMode: conn.safeMode as ConnectionInfo["safeMode"],
