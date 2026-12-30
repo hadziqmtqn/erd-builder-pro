@@ -86,7 +86,7 @@ const list = async (userId = USER) => (await listBackups(userId, 50, 0)).data!;
 const failure = (restore: Promise<unknown>) => restore.then(() => { throw new Error("Restore reported success"); }, (error: Error) => error.message);
 
 beforeEach(async () => {
-  sql((db) => { for (const table of ["notes", "backups", "users"]) db.exec(`DELETE FROM ${table}`); });
+  sql((db) => { for (const table of ["notes", "diagrams", "drawings", "flowcharts", "backups", "users"]) db.exec(`DELETE FROM ${table}`); });
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder);
   await prisma.user.create({ data: { id: USER, email: EMAIL, name: "Admin", password: "x" } });
@@ -200,6 +200,50 @@ describe("BUG-213 what a Restore leaves behind", () => {
     const { autoBackupId } = await performImportedSqliteRestore(readFileSync(other), USER, () => {});
     rmSync(other);
     expect((await list("u2")).map((entry) => entry.id).sort()).toEqual([autoBackupId, "mine", "theirs"].sort());
+  });
+});
+
+describe("BUG-213 the versions of files after a Restore", () => {
+  const files = async () => Object.fromEntries((await prisma.note.findMany()).map(({ uid, version, updatedAt }) => [uid, { version, updatedAt }]));
+  const save = (uid: string) => prisma.note.update({ where: { uid }, data: { version: { increment: 1 } } });
+
+  it("are higher than any that a browser has seen, except for a file that is the same as before", async () => {
+    await prisma.note.createMany({ data: ["same", "changed", "deleted"].map((uid) => ({ uid, title: uid, content: "Before", version: 5, userId: USER })) });
+    const inBackup = await files();
+    const file = await backUp("first");
+    await save("changed");
+    await save("changed");
+    await prisma.note.create({ data: { uid: "new", title: "new", content: "After", version: 3, userId: USER } });
+    await prisma.note.delete({ where: { uid: "deleted" } });
+    const { autoBackupId } = await restoreLocalBackup(file, USER, undefined, "first");
+
+    const restored = await files();
+    expect(Object.keys(restored).sort()).toEqual(["changed", "deleted", "same"]);
+    expect(restored.same).toEqual(inBackup.same);
+    expect(restored.changed.version).toBeGreaterThan(7);
+    expect(restored.deleted.version).toBeGreaterThan(1000);
+    for (const uid of ["changed", "deleted"]) expect(restored[uid].updatedAt).toEqual(inBackup[uid].updatedAt);
+
+    // Going back to the safety backup must not bring back a version that was seen after the first Restore.
+    await save("changed");
+    await restoreLocalBackup((await list()).find((entry) => entry.id === autoBackupId)!.filePath!, USER, undefined, autoBackupId);
+    const back = await files();
+    expect(back.changed.version).toBeGreaterThan(restored.changed.version! + 1);
+    expect(back.new.version).toBeGreaterThan(1000);
+    expect(back.same).toEqual(inBackup.same);
+  });
+
+  it("are raised in every kind of file, also in a large database", async () => {
+    await addNotes(2100, "Before");
+    for (const model of ["diagram", "drawing", "flowchart"] as const) {
+      await (prisma[model] as any).create({ data: { uid: model, [model === "diagram" ? "name" : "title"]: model, version: 1, userId: USER } });
+    }
+    const file = await backUp("first");
+    sql((db) => { for (const table of ["notes", "diagrams", "drawings", "flowcharts"]) db.exec(`UPDATE ${table} SET _version = 9`); });
+    await restoreLocalBackup(file, USER, undefined, "first");
+    for (const model of ["note", "diagram", "drawing", "flowchart"] as const) {
+      expect(await (prisma[model] as any).count({ where: { version: { lte: 9 } } })).toBe(0);
+    }
   });
 });
 

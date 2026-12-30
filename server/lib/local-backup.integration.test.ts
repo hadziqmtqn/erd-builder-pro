@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -73,6 +74,19 @@ suite("BUG-212 backup and Restore on PostgreSQL", () => {
     await prisma.user.create({ data: { id: "u1", email: "admin@example.test", password: "x" } });
     await addNote("A");
     await addNote("B");
+  });
+
+  it("gives the files it changed a version that no browser has seen (BUG-213)", async () => {
+    const versions = async () => Object.fromEntries((await prisma.note.findMany()).map((note: any) => [note.title, note]));
+    for (const title of ["A", "B"]) await prisma.note.updateMany({ where: { title }, data: { uid: randomUUID() } });
+    const inBackup = await versions();
+    const file = await create("first");
+    await prisma.note.updateMany({ where: { title: "A" }, data: { version: 7 } });
+    await backup.restoreLocalBackup(file, "u1", undefined, "first");
+    const restored = await versions();
+    expect(restored.A.version).toBeGreaterThan(7);
+    expect(restored.A.updatedAt).toEqual(inBackup.A.updatedAt);
+    expect(restored.B).toEqual(inBackup.B);
   });
 
   it("brings everything back, and only that", async () => {

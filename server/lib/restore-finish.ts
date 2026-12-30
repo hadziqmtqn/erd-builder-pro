@@ -6,13 +6,15 @@ import { updateDatabase } from "./database-update.js";
 import { findOrCreateDesktopUser } from "./desktop-auth.js";
 import { logger } from "./logger.js";
 import { prisma } from "./prisma.js";
+import { raiseFileVersions, type FileVersions } from "./restore-versions.js";
 import { backfillUids } from "./startup-migration.js";
 
 /** A backup of an older version brings its older tables back, so they get the same update as at the start of the server. */
-export async function finishRestore(backups: Backup[]): Promise<void> {
+export async function finishRestore(backups: Backup[], filesBefore: FileVersions): Promise<void> {
   try {
     await updateDatabase();
     await backfillUids();
+    await raiseFileVersions(filesBefore);
   } finally {
     await keepBackupList(backups);
   }

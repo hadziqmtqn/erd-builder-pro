@@ -20,6 +20,7 @@ vi.mock("./logger.js", () => {
   return { logger: { info: log, warn: log, error: log } };
 });
 vi.mock("./startup-migration.js", () => ({ backfillUids: vi.fn() }));
+vi.mock("./restore-versions.js", () => ({ readFileVersions: vi.fn(), raiseFileVersions: vi.fn() }));
 vi.mock("./database-update.js", () => ({ updateDatabase: vi.fn() }));
 vi.mock("./prisma.js", () => ({
   prisma: {

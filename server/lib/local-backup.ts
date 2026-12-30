@@ -8,6 +8,7 @@ import { prisma } from "./prisma.js";
 import { BackupError } from "./backup-error.js";
 import { dumpPostgres, restorePostgres, writeRestoreScript } from "./postgres-backup.js";
 import { finishRestore } from "./restore-finish.js";
+import { readFileVersions } from "./restore-versions.js";
 import { dumpSqlite, removeSqliteFile, restoreSqlite, unpackSqliteBackup } from "./sqlite-backup.js";
 
 /**
@@ -293,6 +294,7 @@ export async function restoreLocalBackup(
     });
 
     const backupList = (await prisma?.backup.findMany()) ?? [];
+    const filesBefore = await readFileVersions();
 
     // 4. Replace the content of the live database. Both ways are one
     //    transaction: after an error the database is as it was before.
@@ -313,7 +315,7 @@ export async function restoreLocalBackup(
       await restorePostgres(tempDbPath);
     }
     // The content is back and stays, so a failure from here on is no failed Restore.
-    await finishRestore(backupList).catch((err) => {
+    await finishRestore(backupList, filesBefore).catch((err) => {
       logger.error({ err }, "Restored database could not be updated — restart the server");
     });
     onProgress?.({

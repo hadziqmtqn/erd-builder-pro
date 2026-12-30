@@ -46,6 +46,7 @@ const controllers: Record<string, any> = {
 };
 const { getDiagramWithData } = await import("./diagrams/save-service.js");
 const history = await import("./entity-changes/service.js");
+const { readFileVersions, raiseFileVersions } = await import("../lib/restore-versions.js");
 const { fakeIndexedDB } = await import("../../src/lib/__tests__/fake-indexed-db.js");
 const { localPersistence } = await import("../../src/lib/localPersistence.js");
 const { ShownDocuments } = await import("../../src/lib/shown-documents.js");
@@ -132,6 +133,8 @@ async function open(kind: Kind) {
     edit: (value: string) => shown.save(type, uid, JSON.stringify(draft(value, uid)), true),
     send: () => queue.syncDrafts(),
     reload: () => { queue = useSyncService(true); },
+    /** What Load latest and a reloaded page do: the editor shows the server's version. */
+    loadLatest: async () => shown.showServer(type, uid, { version: await version() }),
     text: () => text(uid),
     waits: () => localPersistence.hasPendingSync(type, uid),
     /** Someone else loaded the newest version and saves on top of it. */
@@ -300,6 +303,50 @@ describe.each(Object.keys(kinds) as Kind[])("a save of a %s whose answer is lost
     expect(await file.text()).toBe("in the backup");
     expect(await file.version()).toBe(6);
     expect(await file.waits()).toBe(true);
+  });
+
+  it("stays refused after a Restore when new saves reach the version it is based on (BUG-213)", async () => {
+    const file = await open(kind);
+    const restore = await backUpDatabase();
+    await file.edit("after the backup 1");
+    await file.send();
+    await file.edit("after the backup 2");
+    await file.send();
+    const before = await readFileVersions();
+    await restore();
+    await raiseFileVersions(before);
+    await file.edit("typed without a reload");
+    await file.send();
+    expect(sent.at(-1)!.status).toBe(409);
+    await file.teammate("teammate 1");
+    await file.teammate("teammate 2");
+    file.reload();
+    await file.send();
+    expect(sent.at(-1)!.status).toBe(409);
+    expect(await file.text()).toBe("teammate 2");
+
+    await file.loadLatest();
+    await file.edit("on top of the teammate");
+    await file.send();
+    await file.edit("and once more");
+    await file.send();
+    expect(sent.slice(-2).map(({ status }) => status)).toEqual([200, 200]);
+    expect(await file.text()).toBe("and once more");
+    expect(await file.waits()).toBe(false);
+  });
+
+  it("goes on saving after a Restore that did not change the file (BUG-213)", async () => {
+    const file = await open(kind);
+    await file.edit("in the backup");
+    await file.send();
+    const restore = await backUpDatabase();
+    const before = await readFileVersions();
+    await restore();
+    await raiseFileVersions(before);
+    await file.edit("next");
+    await file.send();
+    expect(sent.map(({ status }) => status)).toEqual([200, 200]);
+    expect(await file.text()).toBe("next");
   });
 });
 
