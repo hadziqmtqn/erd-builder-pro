@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select';
 import { FileUp, Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import type { DbAccountFormData, DbEnvironment, DbSafeMode, DbSslMode, DbType, TestResult, DbAccount } from '@/hooks/useConnections';
+import { missingForAccount, preselectedProject } from '@/lib/sqlite-db-client';
 import { ConnectionSecurityFields } from './ConnectionSecurityFields';
 
 const DB_OPTIONS: { value: DbType; label: string; defaultPort: number }[] = [
@@ -37,6 +38,8 @@ interface ConnectionFormProps {
   onTest: (data: DbAccountFormData) => Promise<TestResult>;
   getDefaultPort: (type: DbType) => number;
   projects?: any[];
+  /** Project preselected for a new SQLite DB Client. */
+  defaultProjectId?: string | null;
 }
 
 export function ConnectionForm({
@@ -47,6 +50,7 @@ export function ConnectionForm({
   onTest,
   getDefaultPort,
   projects = [],
+  defaultProjectId,
 }: ConnectionFormProps) {
   const [type, setType] = useState<DbType>(editing?.type || 'postgresql');
   const [name, setName] = useState(editing?.name || '');
@@ -63,7 +67,9 @@ export function ConnectionForm({
   const [sslKey, setSslKey] = useState(editing?.sslKey || '');
   const [queryTimeoutMs, setQueryTimeoutMs] = useState(String(editing?.queryTimeoutMs || 30000));
   const [erdName, setErdName] = useState('');
-  const [selectedProjectId, setSelectedProjectId] = useState('none');
+  // Not set when the form opens: the Projects can load later, and that must not empty the form.
+  const [chosenProjectId, setChosenProjectId] = useState<string | null>(null);
+  const selectedProjectId = chosenProjectId ?? preselectedProject(defaultProjectId, projects);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -73,6 +79,7 @@ export function ConnectionForm({
 
   useEffect(() => {
     if (open) {
+      setChosenProjectId(null);
       if (editing) {
         setType(editing.type);
         setName(editing.name);
@@ -88,7 +95,6 @@ export function ConnectionForm({
         setSslKey(editing.sslKey || '');
         setQueryTimeoutMs(String(editing.queryTimeoutMs || 30000));
         setErdName('');
-        setSelectedProjectId('none');
       } else {
         setType('postgresql');
         setName('');
@@ -101,7 +107,6 @@ export function ConnectionForm({
         setSslMode('disable');
         setSslCa(''); setSslCert(''); setSslKey(''); setQueryTimeoutMs('30000');
         setErdName('');
-        setSelectedProjectId('none');
       }
       setRemovesPassword(false);
       setTestResult(null);
@@ -318,15 +323,15 @@ export function ConnectionForm({
               </Field>
               <Field>
                 <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
-                  Workspace
+                  Project
                 </FieldLabel>
                 <SearchableSelect
                   value={selectedProjectId}
-                  onChange={setSelectedProjectId}
-                  items={[{ id: 'none', name: 'Uncategorized' }, ...projects]}
-                  placeholder="Workspace (optional)"
-                  searchPlaceholder="Search workspace..."
-                  emptyMessage="No workspace found"
+                  onChange={setChosenProjectId}
+                  items={projects}
+                  placeholder="Select project"
+                  searchPlaceholder="Search project..."
+                  emptyMessage="No project found"
                   getItemValue={(project) => String(project.id)}
                   getItemLabel={(project) => project.name}
                   filterItem={(project, q) => project.name.toLowerCase().includes(q.toLowerCase())}
@@ -364,7 +369,7 @@ export function ConnectionForm({
           </DialogClose>
           <Button
             className="h-9 px-6"
-            disabled={!name.trim() || (isSqlite && (!host.trim() || (!isEditing && !erdName.trim()))) || isSaving}
+            disabled={missingForAccount({ type, name, host, erdName, projectId: selectedProjectId }, isEditing) || isSaving}
             onClick={handleSave}
           >
             {isSaving ? (
