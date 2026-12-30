@@ -82,7 +82,9 @@ export async function updateAccount(req: ExpressRequest, res: ExpressResponse) {
     const data: any = {};
     if (name !== undefined) data.name = name;
     if (type !== undefined) data.type = type;
-    if (host !== undefined) data.host = host;
+    const newType = type ?? existing.type;
+    const file = String(host ?? "").trim();
+    if (host !== undefined) data.host = newType === "sqlite" ? file : host;
     if (port !== undefined) data.port = Number(port);
     if (user !== undefined) data.user = user;
     // The form never gets the saved password, so an empty field keeps it. Only null removes it (BUG-222).
@@ -90,8 +92,7 @@ export async function updateAccount(req: ExpressRequest, res: ExpressResponse) {
     else if (password === null) data.password = null;
     Object.assign(data, securityFields({ ...existing, ...req.body }));
 
-    const file = String(host ?? "").trim();
-    const movedCatalogIds = catalogsToMove(existing, type ?? existing.type, file);
+    const movedCatalogIds = catalogsToMove(existing, newType, file);
     if (movedCatalogIds.length) {
       data.catalogs = { updateMany: { where: { id: { in: movedCatalogIds } }, data: { databaseName: file } } };
     }

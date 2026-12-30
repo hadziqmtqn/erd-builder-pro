@@ -68,6 +68,7 @@ describe("BUG-224 file of an edited SQLite account", () => {
     expect(await tablesOf(11)).toBe(1);
     await call(updateAccount, 7, { type: "sqlite", host: ` ${twoTables} ` });
     expect(await tablesOf(11)).toBe(2);
+    expect(store.account.host).toBe(twoTables);
     expect((await call(importSchema, 11, { name: "Shop", project_id: 1 })).tableCount).toBe(2);
     expect((await call(testAccountConnection, 7)).success).toBe(true);
     await call(updateAccount, 7, { host: missing });
@@ -78,6 +79,16 @@ describe("BUG-224 file of an edited SQLite account", () => {
     saved("sqlite", twoTables, oneTable);
     await call(updateAccount, 7, { type: "sqlite", host: twoTables });
     expect(await tablesOf(11)).toBe(2);
+  });
+
+  it("keeps the file of an account from version 2.2, whose host is not a file, until a file is chosen", async () => {
+    for (const host of ["localhost", ""]) {
+      saved("sqlite", host, oneTable);
+      await call(updateAccount, 7, { name: "Renamed", type: "sqlite", host });
+      expect(databases()).toEqual([oneTable]);
+      await call(updateAccount, 7, { type: "sqlite", host: twoTables });
+      expect(databases()).toEqual([twoTables]);
+    }
   });
 
   it("tells the app which databases moved, so that it drops what it read from the old file", async () => {

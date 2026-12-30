@@ -313,6 +313,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 ## DB Client SQLite File (BUG-224)
 
 - A SQLite account names its file twice: in `DbAccount.host` and in `DbCatalog.databaseName`. DB Clients, imports and Test open the one in the catalog, so `updateAccount` moves it with the account (`catalogsToMove` in `server/routes/connections/sqlite-account-file.ts`) and answers with `movedCatalogIds`.
+- The two can differ in an account from version 2.2: its `host` is `localhost`, and only the catalog has the file. So when the path was not changed, the catalog moves only to a file that exists, or a new name for the account would break it.
 - The browser keeps the schema and rows of a database until Refresh, so `forgetDatabases` drops them after a move. Otherwise the DB Client shows rows of the old file, and an edit of one is written to the new file.
 
 ## DB Client Values (BUG-193)
