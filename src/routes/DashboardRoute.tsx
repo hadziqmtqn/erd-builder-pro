@@ -156,17 +156,18 @@ export function DashboardRoute() {
   const [serverRecentDocs, setServerRecentDocs] = useState<any[] | null>(null);
   const [recentReady, setRecentReady] = useState(false);
 
+  // Only another user or Team clears the list; a refresh keeps it on screen until the new one arrives.
   useEffect(() => {
     if (ctx.isGuest) return;
-    if (!user) {
-      setServerRecentDocs(null);
-      setRecentReady(true);
-      return;
-    }
+    setServerRecentDocs(null);
+    setRecentReady(!user);
+  }, [ctx.isGuest, ctx.teamScopeVersion, user]);
+
+  // Creating, deleting or restoring a file or Project, by an AI agent too, reloads the Projects (BUG-158).
+  useEffect(() => {
+    if (ctx.isGuest || !user || ctx.isProjectsLoading) return;
 
     let cancelled = false;
-    setServerRecentDocs(null);
-    setRecentReady(false);
     const fetchRecentFiles = async () => {
       try {
         const response = await apiFetch('/api/search/recent');
@@ -182,7 +183,7 @@ export function DashboardRoute() {
 
     void fetchRecentFiles();
     return () => { cancelled = true; };
-  }, [ctx.isGuest, ctx.teamScopeVersion, user]);
+  }, [ctx.isGuest, ctx.isProjectsLoading, ctx.projects, ctx.teamScopeVersion, user]);
 
   // 10 most recently edited items across all types
   const recentDocs = useMemo(() => {
