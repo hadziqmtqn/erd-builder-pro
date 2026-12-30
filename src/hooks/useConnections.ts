@@ -91,6 +91,7 @@ export interface DbCatalog {
     host?: string;
     port?: number;
   };
+  _count?: { dbClients: number };
   createdAt: string;
 }
 
@@ -319,7 +320,7 @@ export function useDbAccounts() {
         throw new Error(err.error || 'Failed to update account');
       }
       const account: DbAccount = await res.json();
-      setAccounts(prev => prev.map(a => a.id === id ? account : a));
+      setAccounts(prev => prev.map(a => a.id === id ? { ...a, ...account } : a));
       toast.success('Account updated');
       return account;
     } catch (e: any) {

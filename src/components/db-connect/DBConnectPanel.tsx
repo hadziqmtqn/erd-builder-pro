@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Sheet,
   SheetContent,
@@ -36,6 +36,7 @@ import {
   type DbAccountFormData,
   type DatabaseEntry,
 } from '@/hooks/useConnections';
+import { countDbClients, dbClientDeletionWarning } from '@/lib/db-client-deletion';
 import { toast } from 'sonner';
 
 interface DBConnectPanelProps {
@@ -74,6 +75,11 @@ export function DBConnectPanel({
     deleteCatalog,
     importAsDbClient,
   } = useDbCatalogs();
+
+  // This panel stays mounted while it is closed, and DB Clients come and go meanwhile.
+  useEffect(() => {
+    if (open) fetchCatalogs();
+  }, [open, fetchCatalogs]);
 
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -378,8 +384,8 @@ export function DBConnectPanel({
           <AlertDialogBody>
             <AlertDialogDescription>
               Delete server account <strong>{deletingAcc?.name}</strong>?
-              All connected databases ({catalogs.filter(c => c.accountId === deletingAcc?.id).length}) will be disconnected.
-              Diagrams using these databases still exist, but can no longer sync.
+              {deletingAcc && dbClientDeletionWarning(countDbClients(deletingAcc, catalogs))}{' '}
+              Nothing in the databases themselves is changed.
             </AlertDialogDescription>
           </AlertDialogBody>
           <AlertDialogFooter>
