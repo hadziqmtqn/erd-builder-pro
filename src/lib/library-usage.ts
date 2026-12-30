@@ -1,4 +1,4 @@
-export type LibraryUsage = { in_use?: boolean; documents?: { title: string; isDeleted: boolean }[] };
+export type LibraryUsage = { in_use?: boolean; documents?: { title: string; is_deleted: boolean }[] };
 
 /**
  * Why an image cannot be deleted from the Library, or null when nothing uses it. The server names only files of the
@@ -6,7 +6,7 @@ export type LibraryUsage = { in_use?: boolean; documents?: { title: string; isDe
  */
 export function libraryUsageMessage(usage: LibraryUsage): string | null {
   if (usage.documents?.length) {
-    const names = usage.documents.map((doc) => doc.title + (doc.isDeleted ? " (in Trash)" : "")).join(", ");
+    const names = usage.documents.map((doc) => doc.title + (doc.is_deleted ? " (in Trash)" : "")).join(", ");
     return `This image is still used by: ${names}. Remove it from those documents first.`;
   }
   if (!usage.in_use) return null;

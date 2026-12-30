@@ -4,7 +4,7 @@ import { libraryUsageMessage } from "./library-usage";
 
 describe("libraryUsageMessage", () => {
   it("names the files the server sent and marks the ones in the Trash", () => {
-    expect(libraryUsageMessage({ in_use: true, documents: [{ title: "Spec", isDeleted: false }, { title: "Sketch", isDeleted: true }] }))
+    expect(libraryUsageMessage({ in_use: true, documents: [{ title: "Spec", is_deleted: false }, { title: "Sketch", is_deleted: true }] }))
       .toBe("This image is still used by: Spec, Sketch (in Trash). Remove it from those documents first.");
   });
 
