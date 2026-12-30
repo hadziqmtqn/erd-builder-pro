@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -100,6 +100,20 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
   if (init.method) sent.push({ url, body, status: answer.status });
   if (init.method && lostAnswers > 0) { lostAnswers--; throw new TypeError("Failed to fetch"); }
   return Response.json(answer.json, { status: answer.status });
+}
+
+/** Keeps a copy of the database and returns what puts it back, the way Restore in Database Backup does. */
+async function backUpDatabase() {
+  const copy = path.join(tempDir, `${randomUUID()}.db`);
+  const source = new Database(databasePath, { readonly: true });
+  await source.backup(copy);
+  source.close();
+  return async () => {
+    await prisma!.$disconnect();
+    for (const suffix of ["-wal", "-shm"]) rmSync(databasePath + suffix, { force: true });
+    copyFileSync(copy, databasePath);
+    await prisma!.$connect();
+  };
 }
 
 const browser = fakeIndexedDB();
@@ -266,6 +280,26 @@ describe.each(Object.keys(kinds) as Kind[])("a save of a %s whose answer is lost
     await file.send();
     expect(sent.at(-1)!.status).toBe(409);
     expect(await file.text()).toBe(text);
+  });
+
+  it.each([1, 2])("is refused after the database was restored to a version %i older than the one on screen", async behind => {
+    const file = await open(kind);
+    await file.edit("in the backup");
+    await file.send();
+    const restore = await backUpDatabase();
+    for (let save = 1; save <= behind; save++) {
+      await file.edit(`after the backup ${save}`);
+      await file.send();
+    }
+    await restore();
+    expect(await file.text()).toBe("in the backup");
+    await file.edit("typed without a reload");
+    await file.send();
+    expect(sent.at(-1)!.status).toBe(409);
+    expect(toasts).toEqual([CONFLICT]);
+    expect(await file.text()).toBe("in the backup");
+    expect(await file.version()).toBe(6);
+    expect(await file.waits()).toBe(true);
   });
 });
 

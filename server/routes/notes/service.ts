@@ -208,14 +208,14 @@ export async function updateNote(
       return { success: true, version: updated?.version, updatedAt: updated?.updatedAt };
     }
     const latest = await prisma.note.findUnique({ where: { id: existing.id }, select: { ...versionAndLastSave(), content: true } });
-    const isNewer = base !== undefined && latest !== null && (latest.version ?? 0) !== base;
+    const hasMoved = base !== undefined && latest !== null && (latest.version ?? 0) !== base;
     // A newer version may be this save itself, or an earlier one of the same series, whose answer was lost (BUG-208).
-    const found = isNewer ? compareWithLastSave(latest, data.saveId) : null;
+    const found = hasMoved ? compareWithLastSave(latest, data.saveId, base) : null;
     if (found === "stored") return { success: true, version: latest!.version, updatedAt: existing.updatedAt };
-    if (!latest || (isNewer ? found !== "continues" : latest.content === storedContent)) {
+    if (!latest || (hasMoved ? found !== "continues" : latest.content === storedContent)) {
       return { success: false, conflict: true, currentVersion: latest?.version ?? null };
     }
-    if (isNewer) setBase(base = latest.version!);
+    if (hasMoved) setBase(base = latest.version!);
     storedContent = latest.content;
   }
   return { success: false, conflict: true, currentVersion: null };
