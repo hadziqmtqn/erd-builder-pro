@@ -149,7 +149,7 @@ export function DBConnectPanel({
       const res = await apiFetch('/api/accounts/test-cred', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, accountId: editingAcc?.id }),
       });
       const result = await res.json();
       if (!res.ok || !result.success) {

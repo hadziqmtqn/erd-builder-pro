@@ -1,8 +1,8 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { testConnection, getConnector } from "../../lib/db-connectors/registry.js";
-import { encrypt } from "../../lib/crypto.js";
+import { decrypt, encrypt } from "../../lib/crypto.js";
 import { prisma } from "../../lib/prisma.js";
-import { buildAccountConnectionInfo, buildConnectionInfo, maskPassword } from "./middleware.js";
+import { buildAccountConnectionInfo, buildTypedConnectionInfo, maskPassword } from "./middleware.js";
 import * as accountsService from "./accounts.service.js";
 import { quoteIdentifier } from "./record-helpers.js";
 import { assertWritable } from "../../lib/db-connectors/security.js";
@@ -125,6 +125,12 @@ export async function deleteAccount(req: ExpressRequest, res: ExpressResponse) {
   }
 }
 
+/** A database that every user of the server can open. A SQLite "server" is its file. */
+function databaseToTest(type: string, host: string): string {
+  if (type === "sqlite") return host;
+  return type === "mysql" ? "information_schema" : "postgres";
+}
+
 export async function testAccountConnection(req: ExpressRequest, res: ExpressResponse) {
   const userId = (req as any).user.id;
   const { id } = req.params;
@@ -134,9 +140,7 @@ export async function testAccountConnection(req: ExpressRequest, res: ExpressRes
     if (!account) return res.status(404).json({ error: "Account not found" });
 
     const firstCatalog = await accountsService.findFirstCatalog(id);
-    const probeDb = (account as any).type === "sqlite"
-      ? firstCatalog?.databaseName || (account as any).host
-      : firstCatalog?.databaseName || "postgres";
+    const probeDb = firstCatalog?.databaseName || databaseToTest(account.type, account.host);
 
     const result = await testConnection(buildAccountConnectionInfo(account, probeDb));
 
@@ -151,12 +155,18 @@ export async function testAccountConnection(req: ExpressRequest, res: ExpressRes
 }
 
 export async function testRawCredentials(req: ExpressRequest, res: ExpressResponse) {
-  const { type, host, port, user, password } = req.body;
+  const { type, host, port, user, accountId } = req.body;
+  let { password } = req.body;
   if (!type) return res.status(400).json({ error: "type is required" });
 
   try {
-    const probeDb = type === "postgresql" ? "postgres" : type === "mysql" ? "mysql" : host;
-    const result = await testConnection(buildConnectionInfo({ type, host, port, user, password, database: probeDb, ...securityFields(req.body) }));
+    // The form never gets the saved password, so an empty field of an edited account stands for that one.
+    if (accountId && password === "") {
+      const account = await accountsService.findAccountById(accountId, (req as any).user.id);
+      if (!account) return res.status(404).json({ error: "Account not found" });
+      password = account.password ? decrypt(account.password) : null;
+    }
+    const result = await testConnection(buildTypedConnectionInfo({ type, host, port, user, password, database: databaseToTest(type, host), ...securityFields(req.body) }));
     if (result === "OK" || result.startsWith("OK")) {
       res.json({ success: true, message: "Connection successful" });
     } else {
