@@ -1,5 +1,3 @@
-import { exec } from "child_process";
-import { promisify } from "util";
 import { mkdir, access, stat as fsStat, unlink } from "fs/promises";
 import { createReadStream, createWriteStream, renameSync } from "fs";
 import { createGunzip, createGzip } from "zlib";
@@ -10,9 +8,9 @@ import { randomUUID } from "crypto";
 import { logger } from "./logger.js";
 import { isDesktopMode, isLocalPostgres } from "./config.js";
 import { prisma } from "./prisma.js";
+import { BackupError } from "./backup-error.js";
+import { dumpPostgres, finishPostgresRestore, restorePostgres, writeRestoreScript } from "./postgres-backup.js";
 import Database from "better-sqlite3";
-
-const execAsync = promisify(exec);
 
 /**
  * App-specific folder name (display name) appended to user's home directory
@@ -158,67 +156,29 @@ async function backupSQLite(
 }
 
 /**
- * Strip Prisma-specific query parameters (e.g. `?schema=public`) from a
- * Postgres URL before passing it to `pg_dump` / `psql` — those CLIs reject
- * unknown query params with `invalid URI query parameter: "schema"`.
- * The schema is always `public` for our local PG setup.
- */
-function pgUrlForCli(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl);
-    u.searchParams.delete("schema");
-    return u.toString();
-  } catch {
-    // Fallback: simple regex strip
-    return rawUrl.replace(/[?&]schema=[^&]*/g, "");
-  }
-}
-
-/**
  * Backup PostgreSQL database
  */
 async function backupPostgreSQL(
   outputPath: string
 ): Promise<{ filePath: string; fileSize: number; fullPath: string }> {
-  const dbUrl = pgUrlForCli(process.env.DATABASE_URL || "");
-
   logger.info({ outputPath }, "Starting PostgreSQL backup");
-
   try {
-    // Create temporary uncompressed backup using pg_dump
-    const tempPath = outputPath.replace(".gz", "");
-
-    // pg_dump will use DATABASE_URL environment variable
-    await execAsync(`pg_dump "${dbUrl}" > "${tempPath}"`, {
-      env: { ...process.env },
-      maxBuffer: 1024 * 1024 * 100, // 100MB buffer
-    });
-
-    // Compress the backup
-    await pipeline(
-      createReadStream(tempPath),
-      createGzip(),
-      createWriteStream(outputPath)
-    );
-
-    // Delete temporary uncompressed file
-    await unlink(tempPath);
-
-    // Get file size
-    const { size } = await fsStat(outputPath);
-
+    const size = await dumpPostgres(outputPath);
     logger.info({ outputPath, size }, "PostgreSQL backup completed");
-
-    return {
-      filePath: outputPath,
-      fileSize: size,
-      fullPath: outputPath,
-    };
-  } catch (error: any) {
+    return { filePath: outputPath, fileSize: size, fullPath: outputPath };
+  } catch (error) {
     logger.error({ err: error }, "PostgreSQL backup failed");
-    throw new Error(`PostgreSQL backup failed: ${error.message}`);
+    throw new BackupError(`PostgreSQL backup failed: ${messageForUser(error)}`);
   }
 }
+
+/** On SQLite every message is shown, as before. On PostgreSQL only the ones written for the user are. */
+function messageForUser(error: any): string {
+  return isDesktopMode() || error instanceof BackupError ? error.message : "The server log has the reason.";
+}
+
+/** On PostgreSQL everything up to a failure is undone, and the message has to say so. */
+const restoreFailed = () => isDesktopMode() ? "" : "Restore failed. Nothing was changed. ";
 
 /**
  * Get the filesystem path for a backup file.
@@ -286,11 +246,11 @@ export async function restoreLocalBackup(
   try {
     await access(backupAbsolutePath);
   } catch {
-    throw new Error("Backup file not found on disk");
+    throw new BackupError("Backup file not found on disk");
   }
 
   if (!isDesktopMode() && !isLocalPostgres()) {
-    throw new Error("Restore is only supported in local mode (desktop / local PostgreSQL)");
+    throw new BackupError("Restore is only supported in local mode (desktop / local PostgreSQL)");
   }
 
   // 2. Create a pre-restore safety backup of the current state.
@@ -340,11 +300,11 @@ export async function restoreLocalBackup(
         data: { status: "failed" },
       }).catch(() => {});
     }
-    throw new Error(`Failed to create pre-restore safety backup: ${err.message}`);
+    throw new BackupError(`${restoreFailed()}Failed to create pre-restore safety backup: ${messageForUser(err)}`);
   }
 
   if (!autoBackupRecord || autoBackupRecord.status !== "completed") {
-    throw new Error("Pre-restore safety backup did not complete. Aborting restore.");
+    throw new BackupError("Pre-restore safety backup did not complete. Aborting restore.");
   }
   logger.info(
     { autoBackupId, autoBackupName, filePath: autoBackupRecord.filePath },
@@ -368,7 +328,7 @@ export async function restoreLocalBackup(
     const dbUrl = process.env.DATABASE_URL || "";
     const rawPath = dbUrl.replace(/^file:/, "").trim();
     if (!rawPath.endsWith(".db")) {
-      throw new Error("Invalid SQLite DATABASE_URL format");
+      throw new BackupError("Invalid SQLite DATABASE_URL format");
     }
     dbPath = path.resolve(process.cwd(), rawPath);
   }
@@ -382,16 +342,22 @@ export async function restoreLocalBackup(
       percent: 30,
       message: "Decompressing backup file...",
     });
-    await pipeline(
-      createReadStream(backupAbsolutePath),
-      createGunzip(),
-      createWriteStream(tempDbPath)
-    );
+    if (isDesktopMode()) {
+      await pipeline(
+        createReadStream(backupAbsolutePath),
+        createGunzip(),
+        createWriteStream(tempDbPath)
+      );
+    } else {
+      await writeRestoreScript(backupAbsolutePath, tempDbPath);
+    }
     onProgress?.({
       phase: "decompress",
       percent: 40,
       message: "Decompression complete",
     });
+
+    const backupList = isDesktopMode() ? [] : (await prisma?.backup.findMany()) ?? [];
 
     // 4. Disconnect Prisma. The current connection points at the file
     //    we're about to overwrite, so it must be released.
@@ -498,19 +464,19 @@ export async function restoreLocalBackup(
         "SQLite restore: atomic rename complete, live db updated"
       );
     } else if (isLocalPostgres()) {
-      // ── PostgreSQL: run the SQL dump via psql ──
+      // ── PostgreSQL: run the SQL dump via psql, in one transaction ──
       //    psql doesn't expose progress; we emit phase start/end only
       //    (45% → 95%) so the bar moves but percentage is approximate.
-      const dbUrl = pgUrlForCli(process.env.DATABASE_URL || "");
-      logger.info({ tempDbPath, dbUrl }, "Restoring PostgreSQL via psql");
+      logger.info({ tempDbPath }, "Restoring PostgreSQL via psql");
       onProgress?.({
         phase: "replace",
         percent: 45,
         message: "Replacing database (this may take a while)...",
       });
-      await execAsync(`psql "${dbUrl}" -f "${tempDbPath}" --quiet`, {
-        env: { ...process.env },
-        maxBuffer: 1024 * 1024 * 100,
+      await restorePostgres(tempDbPath);
+      // The content is back and stays, so a failure from here on is no failed Restore.
+      await finishPostgresRestore(backupList).catch((err) => {
+        logger.error({ err }, "Restored database could not be updated — restart the server");
       });
       onProgress?.({
         phase: "replace",
@@ -527,11 +493,10 @@ export async function restoreLocalBackup(
       { err: destructiveErr, autoBackupId, autoBackupName },
       "Destructive restore step failed (pre-restore safety backup is intact)"
     );
-    const wrapped: Error & { autoBackupId?: string; autoBackupName?: string } =
-      new Error(
-        `${destructiveErr.message}. ` +
-        `Your current data is preserved in pre-restore backup "${autoBackupName}".`
-      );
+    const wrapped = new BackupError(
+      `${restoreFailed()}${messageForUser(destructiveErr).replace(/\.$/, "")}. ` +
+      `Your current data is preserved in pre-restore backup "${autoBackupName}".`
+    );
     wrapped.autoBackupId = autoBackupId;
     wrapped.autoBackupName = autoBackupName;
     throw wrapped;

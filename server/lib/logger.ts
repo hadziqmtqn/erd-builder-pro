@@ -34,7 +34,9 @@ export function redactLogText(value: string): string {
     .replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/gi, REDACTED)
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`)
     .replace(/((?:password|passphrase|secret|token|access_token|refresh_token|authorization|cookie|api[_-]?key|client[_-]?secret|private[_-]?key|webhook[_-]?secret)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,}&]+)/gi, `$1${REDACTED}`)
-    .replace(/((?:postgres(?:ql)?|mysql|redis):\/\/[^:\s]+:)[^@\s]+@/gi, `$1${REDACTED}@`);
+    .replace(/((?:postgres(?:ql)?|mysql|redis):\/\/[^:\s]+:)[^@\s]+@/gi, `$1${REDACTED}@`)
+    // Prisma names the address when it cannot connect.
+    .replace(/(database server at )`?[^\s`]+`?/gi, `$1${REDACTED}`);
 }
 
 export function redactLogValue(value: unknown, key?: string, seen = new WeakSet<object>()): unknown {
