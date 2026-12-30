@@ -84,9 +84,9 @@ export async function updateAccount(req: ExpressRequest, res: ExpressResponse) {
     if (host !== undefined) data.host = host;
     if (port !== undefined) data.port = Number(port);
     if (user !== undefined) data.user = user;
-    if (password !== undefined) {
-      data.password = password ? encrypt(password) : null;
-    }
+    // The form never gets the saved password, so an empty field keeps it. Only null removes it (BUG-222).
+    if (password) data.password = encrypt(password);
+    else if (password === null) data.password = null;
     Object.assign(data, securityFields({ ...existing, ...req.body }));
 
     const updated = await accountsService.updateAccount(id, data);

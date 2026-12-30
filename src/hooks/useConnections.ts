@@ -64,7 +64,8 @@ export interface DbAccountFormData {
   host: string;
   port: number;
   user: string;
-  password: string;
+  /** Empty keeps the saved password of an edited account, null removes it. */
+  password: string | null;
   database?: string;
   erdName?: string;
   projectId?: string;

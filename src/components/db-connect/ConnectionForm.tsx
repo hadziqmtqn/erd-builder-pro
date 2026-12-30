@@ -54,6 +54,7 @@ export function ConnectionForm({
   const [port, setPort] = useState(String(editing?.port ?? getDefaultPort(type)));
   const [user, setUser] = useState(editing?.user || '');
   const [password, setPassword] = useState('');
+  const [removesPassword, setRemovesPassword] = useState(false);
   const [environment, setEnvironment] = useState<DbEnvironment>(editing?.environment || 'development');
   const [safeMode, setSafeMode] = useState<DbSafeMode>(editing?.safeMode || 'protected');
   const [sslMode, setSslMode] = useState<DbSslMode>(editing?.sslMode || 'disable');
@@ -68,6 +69,7 @@ export function ConnectionForm({
   const [isSaving, setIsSaving] = useState(false);
 
   const isEditing = !!editing;
+  const hasSavedPassword = !!editing?.password;
 
   useEffect(() => {
     if (open) {
@@ -101,6 +103,7 @@ export function ConnectionForm({
         setErdName('');
         setSelectedProjectId('none');
       }
+      setRemovesPassword(false);
       setTestResult(null);
     }
   }, [open, editing, getDefaultPort]);
@@ -127,7 +130,7 @@ export function ConnectionForm({
     host,
     port: Number(port),
     user,
-    password,
+    password: type === 'sqlite' || (removesPassword && !password) ? null : password,
     database: type === 'sqlite' ? host : undefined,
     erdName: type === 'sqlite' ? erdName : undefined,
     projectId: type === 'sqlite' ? selectedProjectId : undefined,
@@ -285,10 +288,15 @@ export function ConnectionForm({
                 <Input
                   className="h-10"
                   type="password"
-                  placeholder={isEditing ? '(saved)' : 'password'}
+                  placeholder={removesPassword ? '(none)' : hasSavedPassword ? '(saved)' : 'password'}
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                 />
+                {hasSavedPassword && !password && (
+                  <Button type="button" variant="link" size="xs" className="h-auto justify-start px-1" onClick={() => setRemovesPassword(removes => !removes)}>
+                    {removesPassword ? 'Keep saved password' : 'Remove saved password'}
+                  </Button>
+                )}
               </Field>
             </div>
           )}
