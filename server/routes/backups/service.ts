@@ -10,6 +10,7 @@ import {
   ensureBackupDir,
   restoreLocalBackup,
 } from "../../lib/local-backup.js";
+import { resolveBackupFolder } from "../../lib/backup-folder.js";
 import { createReadStream } from "fs";
 import { access, mkdtemp, readFile, rm, stat, writeFile } from "fs/promises";
 import os from "node:os";
@@ -54,13 +55,7 @@ export async function updateFolder(userId: string, folder: string | null) {
   let resolvedPath: string | null = null;
 
   if (normalized) {
-    // Reject shell metacharacters
-    if (/[`$\\;<>|&]/.test(normalized)) {
-      throw new Error("Folder path contains invalid characters");
-    }
-    resolvedPath = path.isAbsolute(normalized)
-      ? path.normalize(normalized)
-      : path.resolve(require("os").homedir(), normalized);
+    resolvedPath = resolveBackupFolder(normalized);
 
     try {
       await ensureBackupDir(resolvedPath);
@@ -76,13 +71,8 @@ export async function updateFolder(userId: string, folder: string | null) {
     create: { userId, backupFolder: resolvedPath },
   });
 
-  const effectiveFolder = await getBackupDirForUser(userId);
-
-  return {
-    custom_folder: resolvedPath,
-    default_folder: getDefaultBackupDir(),
-    effective_folder: effectiveFolder,
-  };
+  // The page replaces its settings with this answer, so it must hold every field that getFolder gives.
+  return getFolder(userId);
 }
 
 // ── Backup CRUD ──

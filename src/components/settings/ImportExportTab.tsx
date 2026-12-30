@@ -20,7 +20,7 @@ export function ImportExportTab() {
         <div className="mb-6">
           <h2 className="text-lg font-semibold">Import Data</h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Restore data from a JSON backup or replace the local database from a .db file.
+            Add data from a JSON file that was made with Export Data.
           </p>
         </div>
         <DataImport />
