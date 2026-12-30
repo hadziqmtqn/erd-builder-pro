@@ -14,6 +14,7 @@ import { accountMatchGuard } from "./lib/account-match.js";
 import { httpLogger, logger, requestIdMiddleware, redactLogValue } from "./lib/logger.js";
 import { getInstallMode, isDesktopInstall } from "./lib/config.js";
 import { isSameHostOrigin } from "./lib/same-origin.js";
+import { onlyOwnPages } from "./lib/own-pages.js";
 import authRouter from "./routes/auth/index.js";
 import diagramsRouter from "./routes/diagrams/index.js";
 import projectsRouter from "./routes/projects/index.js";
@@ -90,6 +91,8 @@ const allowedOrigins = process.env.CORS_ORIGINS
   ? process.env.CORS_ORIGINS.split(",").map(s => s.trim())
   : [];
 
+if (isDesktopInstall()) app.use(onlyOwnPages(allowedOrigins));
+
 const corsMiddleware = cors({
   origin: (origin, callback) => {
     if (!origin) {
@@ -101,12 +104,8 @@ const corsMiddleware = cors({
       return callback(null, true);
     }
     
-    // Desktop mode: backend runs locally on the same machine as the
-    // frontend (Tauri webview). The Origin header varies across platforms
-    // and Tauri versions — it can be tauri://, https://tauri.localhost,
-    // file://, or even null. There is no cross-origin risk when both
-    // frontend and backend are on the same local machine. Docker on SQLite
-    // is a server, so it gets the same origin checks as PostgreSQL.
+    // Desktop and CLI: onlyOwnPages has already refused every other origin. Docker on SQLite is a server, so it gets
+    // the same origin checks as PostgreSQL.
     if (isDesktopInstall()) {
       return callback(null, true);
     }

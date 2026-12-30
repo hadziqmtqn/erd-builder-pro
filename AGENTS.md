@@ -268,6 +268,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 
 ### Security (Phase 1-4)
 - CORS allowlist via `CORS_ORIGINS` env var
+- In Desktop and CLI, `onlyOwnPages` (`server/lib/own-pages.ts`, BUG-218) runs before every route and accepts the app's own page: the Desktop window (`tauri://localhost`, on Windows `http://tauri.localhost`), the server's own `localhost`/`127.0.0.1` address, and `CORS_ORIGINS`. Keep it first, and add a path to its `Sec-Fetch-Site` exception only when the Desktop window loads it without an `Origin` (an `<img>`). Programs without an `Origin` (curl, the CLI) stay allowed. If `useHttpsScheme` in `tauri.conf.json` changes, the Windows address changes too.
 - Rate limiting: global 200/min, auth 10/min, AI proxy 30/min, upload 20/min
 - Zod validation on critical endpoints
 - Helmet middleware
