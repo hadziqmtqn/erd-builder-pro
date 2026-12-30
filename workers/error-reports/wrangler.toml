@@ -1,4 +1,4 @@
-# Desktop error reports (OPS-010). Separate from the root wrangler.toml, which deploys the app itself.
+# Desktop error reports (OPS-010) and weekly device counts (OPS-018). Separate from the root wrangler.toml, which deploys the app itself.
 name = "erdbpro-error-reports"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
@@ -16,9 +16,16 @@ name = "LIMITER"
 namespace_id = "1010"
 simple = { limit = 5, period = 60 }
 
+# Device counts have their own limit, so they never use up the one above. It is higher, because every
+# computer of an office can send its weekly count from one address on the same morning.
+[[ratelimits]]
+name = "USAGE_LIMITER"
+namespace_id = "1018"
+simple = { limit = 20, period = 60 }
+
 # The app has this address built in, so keep it on our own domain.
 [[routes]]
 pattern = "reports.erdbuilderpro.com"
 custom_domain = true
 
-# TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are secrets: `wrangler secret put <NAME>`.
+# TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID and USAGE_READ_TOKEN are secrets: `wrangler secret put <NAME>`.

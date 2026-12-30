@@ -2,7 +2,7 @@
   "name": "erdbpro-error-reports",
   "private": true,
   "type": "module",
-  "description": "Cloudflare Worker that receives Desktop error reports (OPS-010)",
+  "description": "Cloudflare Worker that receives Desktop error reports (OPS-010) and weekly device counts (OPS-018)",
   "scripts": {
     "dev": "wrangler dev",
     "db:init": "wrangler d1 execute erdbpro-error-reports --remote --file=schema.sql",
