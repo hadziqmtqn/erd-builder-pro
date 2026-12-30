@@ -1,7 +1,4 @@
-import { mkdir, access, stat as fsStat, unlink } from "fs/promises";
-import { createReadStream, createWriteStream, renameSync } from "fs";
-import { createGunzip, createGzip } from "zlib";
-import { pipeline } from "stream/promises";
+import { mkdir, access } from "fs/promises";
 import path from "path";
 import os from "os";
 import { randomUUID } from "crypto";
@@ -9,8 +6,9 @@ import { logger } from "./logger.js";
 import { isDesktopMode, isLocalPostgres } from "./config.js";
 import { prisma } from "./prisma.js";
 import { BackupError } from "./backup-error.js";
-import { dumpPostgres, finishPostgresRestore, restorePostgres, writeRestoreScript } from "./postgres-backup.js";
-import Database from "better-sqlite3";
+import { dumpPostgres, restorePostgres, writeRestoreScript } from "./postgres-backup.js";
+import { finishRestore } from "./restore-finish.js";
+import { dumpSqlite, removeSqliteFile, restoreSqlite, unpackSqliteBackup } from "./sqlite-backup.js";
 
 /**
  * App-specific folder name (display name) appended to user's home directory
@@ -101,56 +99,13 @@ export async function createLocalBackup(
 async function backupSQLite(
   outputPath: string
 ): Promise<{ filePath: string; fileSize: number; fullPath: string }> {
-  const dbUrl = process.env.DATABASE_URL || "";
-
-  // Extract file path from DATABASE_URL (e.g., "file:./data.db")
-  let dbPath = dbUrl.replace(/^file:/, "").trim();
-  if (!dbPath.endsWith(".db")) {
-    throw new Error("Invalid SQLite DATABASE_URL format");
-  }
-
-  // Resolve relative path
-  dbPath = path.resolve(process.cwd(), dbPath);
-
-  logger.info({ dbPath, outputPath }, "Starting SQLite backup");
-
+  logger.info({ outputPath }, "Starting SQLite backup");
   try {
-    // Check if database file exists
-    await access(dbPath);
-
-    // Create temporary backup using better-sqlite3 (no CLI required)
-    const tempPath = outputPath.replace(".gz", "");
-
-    const db = new Database(dbPath, { readonly: true });
-    try {
-      // Use SQLite backup API via better-sqlite3
-      await db.backup(tempPath);
-    } finally {
-      db.close();
-    }
-
-    // Compress the backup
-    await pipeline(
-      createReadStream(tempPath),
-      createGzip(),
-      createWriteStream(outputPath)
-    );
-
-    // Delete temporary uncompressed file
-    await unlink(tempPath);
-
-    // Get file size
-    const { size } = await fsStat(outputPath);
-
+    const size = await dumpSqlite(outputPath);
     logger.info({ outputPath, size }, "SQLite backup completed");
-
-    return {
-      filePath: outputPath,
-      fileSize: size,
-      fullPath: outputPath,
-    };
+    return { filePath: outputPath, fileSize: size, fullPath: outputPath };
   } catch (error: any) {
-    logger.error({ err: error, dbPath }, "SQLite backup failed");
+    logger.error({ err: error }, "SQLite backup failed");
     throw new Error(`SQLite backup failed: ${error.message}`);
   }
 }
@@ -197,7 +152,7 @@ export async function getBackupFilePath(
  * Phases (in order):
  *   - "pre-restore" : creating the safety backup of current state (0–25%)
  *   - "decompress"  : gunzip the backup file (25–40%)
- *   - "replace"     : overwrite the live DB (40–95%, with sub-progress for SQLite)
+ *   - "replace"     : overwrite the live DB (40–95%)
  *   - "cleanup"     : remove temp .decompressed file (95–100%)
  */
 export type RestoreProgressPhase =
@@ -210,9 +165,6 @@ export interface RestoreProgressEvent {
   phase: RestoreProgressPhase;
   percent: number;        // 0–100
   message: string;
-  // Optional sub-progress (e.g. SQLite page copy). Only set during 'replace'.
-  current?: number;
-  total?: number;
 }
 
 /**
@@ -226,8 +178,7 @@ export interface RestoreProgressEvent {
  * client can surface it in the UI.
  *
  * If `onProgress` is provided, it is called at each phase milestone with a
- * `RestoreProgressEvent`. The `replace` phase for SQLite uses
- * better-sqlite3's native progress callback for page-level sub-progress.
+ * `RestoreProgressEvent`.
  *
  * WARNING: This is destructive. The current database is replaced with
  * the backup contents. The user's session might be invalidated if the
@@ -321,18 +272,6 @@ export async function restoreLocalBackup(
   //    for a valid backup if the restore is interrupted.
   const tempDbPath = `${backupAbsolutePath}.decompressed`;
 
-  // Resolve the live SQLite db path at function scope so the finally
-  // block (cleanup of atomic temp file + Prisma reconnect) can access it.
-  let dbPath: string | null = null;
-  if (isDesktopMode()) {
-    const dbUrl = process.env.DATABASE_URL || "";
-    const rawPath = dbUrl.replace(/^file:/, "").trim();
-    if (!rawPath.endsWith(".db")) {
-      throw new BackupError("Invalid SQLite DATABASE_URL format");
-    }
-    dbPath = path.resolve(process.cwd(), rawPath);
-  }
-
   // Wrap the full destructive path (decompress + replace) in one try/catch
   // so any failure — corrupt gzip, bad SQL, locked DB file — is attributed
   // to the pre-restore safety backup, which the user can roll back to.
@@ -343,11 +282,7 @@ export async function restoreLocalBackup(
       message: "Decompressing backup file...",
     });
     if (isDesktopMode()) {
-      await pipeline(
-        createReadStream(backupAbsolutePath),
-        createGunzip(),
-        createWriteStream(tempDbPath)
-      );
+      await unpackSqliteBackup(backupAbsolutePath, tempDbPath);
     } else {
       await writeRestoreScript(backupAbsolutePath, tempDbPath);
     }
@@ -357,133 +292,35 @@ export async function restoreLocalBackup(
       message: "Decompression complete",
     });
 
-    const backupList = isDesktopMode() ? [] : (await prisma?.backup.findMany()) ?? [];
+    const backupList = (await prisma?.backup.findMany()) ?? [];
 
-    // 4. Disconnect Prisma. The current connection points at the file
-    //    we're about to overwrite, so it must be released.
-    //    Prisma's better-sqlite3 / pg adapter will lazy-reconnect on
-    //    the next query after the restore completes.
-    await prisma?.$disconnect();
-
+    // 4. Replace the content of the live database. Both ways are one
+    //    transaction: after an error the database is as it was before.
+    logger.info({ tempDbPath }, "Replacing the content of the database");
+    onProgress?.({
+      phase: "replace",
+      percent: 45,
+      message: "Replacing database (this may take a while)...",
+    });
     if (isDesktopMode()) {
-      // ── SQLite: use better-sqlite3 backup API (safe, atomic copy) ──
-      //    The `progress` callback fires periodically as pages are copied —
-      //    we use it to emit real progress (45–95%) for the replace phase.
-      logger.info(
-        { tempDbPath, targetDb: dbPath },
-        "Restoring SQLite database via atomic temp+rename"
-      );
-
-      onProgress?.({
-        phase: "replace",
-        percent: 45,
-        message: "Replacing database...",
-      });
-
-      // Open the decompressed file as readonly, copy INTO a temp file
-      // FIRST, then atomically rename to the live db path. This way,
-      // if the process is killed mid-restore, the live db is NEVER
-      // touched — the worst case is a partial `data.db.restore.new`
-      // that the next restore will overwrite.
-      const atomicTempPath = `${dbPath}.restore.new`;
-      logger.info(
-        { tempDbPath, atomicTempPath, targetDb: dbPath },
-        "Restoring SQLite database via atomic temp+rename"
-      );
-
-      // Remove any leftover temp file from a previous interrupted restore
-      try {
-        await unlink(atomicTempPath);
-      } catch {
-        // doesn't exist — fine
-      }
-
-      const sourceDb = new Database(tempDbPath, { readonly: true });
-      try {
-        await sourceDb.backup(atomicTempPath, {
-          progress: ({ totalPages, remainingPages }) => {
-            // totalPages - remainingPages = pages already copied
-            const done = Math.max(0, totalPages - remainingPages);
-            const subPercent =
-              totalPages > 0
-                ? Math.min(100, Math.round((done / totalPages) * 100))
-                : 0;
-            // Map 0–100% sub-progress to 45–95% of overall restore
-            const overall = 45 + Math.round(subPercent * 0.5);
-            onProgress?.({
-              phase: "replace",
-              percent: overall,
-              message: `Replacing database... ${done}/${totalPages} pages`,
-              current: done,
-              total: totalPages,
-            });
-            // Return 100 (= better-sqlite3's default rate, pages per
-            // chunk). CRITICAL: returning 0 would set `rate = 0`, which
-            // makes `sqlite3_backup_step(p, 0)` a no-op and stalls the
-            // backup forever (this was the cause of the "stuck at 45%"
-            // bug — the callback was returning 0).
-            return 100;
-          },
-        });
-      } finally {
-        sourceDb.close();
-      }
-
-      // Sanity check: verify the new file is a valid SQLite db before
-      // we swap it in. Catches corrupt/empty backups early.
-      try {
-        const verifyDb = new Database(atomicTempPath, { readonly: true });
-        try {
-          // Touch the file — if it's corrupt, this throws
-          verifyDb.pragma("schema_version");
-        } finally {
-          verifyDb.close();
-        }
-      } catch (verifyErr: any) {
-        // Clean up the bad temp file
-        try {
-          await unlink(atomicTempPath);
-        } catch {}
-        throw new Error(
-          `Restored database appears to be corrupt: ${verifyErr.message}`
-        );
-      }
-
-      onProgress?.({
-        phase: "replace",
-        percent: 95,
-        message: "Activating restored database...",
-      });
-
-      // Atomic rename — on POSIX this is guaranteed atomic; on Windows
-      // it's atomic if both paths are on the same volume (which they are).
-      // renameSync will overwrite the destination if it exists.
-      renameSync(atomicTempPath, dbPath!);
-      logger.info(
-        { dbPath },
-        "SQLite restore: atomic rename complete, live db updated"
-      );
-    } else if (isLocalPostgres()) {
-      // ── PostgreSQL: run the SQL dump via psql, in one transaction ──
-      //    psql doesn't expose progress; we emit phase start/end only
-      //    (45% → 95%) so the bar moves but percentage is approximate.
-      logger.info({ tempDbPath }, "Restoring PostgreSQL via psql");
-      onProgress?.({
-        phase: "replace",
-        percent: 45,
-        message: "Replacing database (this may take a while)...",
-      });
+      // Prisma keeps its connection, like every other program that has
+      // the database open: SQLite shows them all the new content.
+      await restoreSqlite(tempDbPath);
+    } else {
+      // The tables are dropped, so no connection of the app may hold one.
+      // Prisma reconnects on the next query.
+      await prisma?.$disconnect();
       await restorePostgres(tempDbPath);
-      // The content is back and stays, so a failure from here on is no failed Restore.
-      await finishPostgresRestore(backupList).catch((err) => {
-        logger.error({ err }, "Restored database could not be updated — restart the server");
-      });
-      onProgress?.({
-        phase: "replace",
-        percent: 95,
-        message: "Database replaced",
-      });
     }
+    // The content is back and stays, so a failure from here on is no failed Restore.
+    await finishRestore(backupList).catch((err) => {
+      logger.error({ err }, "Restored database could not be updated — restart the server");
+    });
+    onProgress?.({
+      phase: "replace",
+      percent: 95,
+      message: "Database replaced",
+    });
   } catch (destructiveErr: any) {
     // The pre-restore safety backup is already on disk + DB at this point.
     // Surface its identity to the caller so the client can tell the user
@@ -503,31 +340,19 @@ export async function restoreLocalBackup(
   } finally {
     // 5. Cleanup the decompressed temp file (best-effort)
     try {
-      await unlink(tempDbPath);
+      await removeSqliteFile(tempDbPath);
     } catch (err) {
       logger.warn({ err, tempDbPath }, "Failed to cleanup temp restore file");
     }
-    // Also clean up any partial atomic temp file from a failed replace
-    if (dbPath) {
-      try {
-        await unlink(`${dbPath}.restore.new`);
-      } catch {
-        // doesn't exist — fine
-      }
-    }
-    // Re-establish Prisma connection. We called $disconnect() before
-    // the replace so the SQLite file lock was released; the better-sqlite3
-    // adapter should lazy-reconnect on the next query, but calling
-    // $connect() explicitly is more reliable and surfaces errors early
-    // (rather than failing on the user's first post-restore query).
+    // Re-establish the Prisma connection that was closed for PostgreSQL.
+    // It would reconnect on the next query, but calling $connect() here
+    // surfaces errors early (rather than on the user's first query).
     try {
       await prisma?.$connect();
       logger.info("Prisma reconnected after restore");
 
-      // After the database was replaced, the backup record used for
-      // restoration may now have a stale status from the backup snapshot
-      // (e.g. "pending" instead of "completed"). Restore it back to
-      // "completed" so the list reflects the correct state.
+      // finishRestore() keeps the list of backups. If it failed, the record
+      // of this backup is the one from inside the backup, which says "pending".
       if (originalBackupId) {
         try {
           await prisma?.backup.update({

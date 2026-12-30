@@ -4,6 +4,10 @@ import { logger } from "./logger.js";
 
 const SESSION_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
+/** Desktop default credentials — embedded in the bundled app, not a secret. */
+export const DESKTOP_DEFAULT_EMAIL = "admin@local.dev";
+export const DESKTOP_DEFAULT_PASSWORD = "admin123";
+
 export function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
   const hash = scryptSync(password, salt, 64).toString("hex");
@@ -14,6 +18,14 @@ export function verifyPassword(password: string, stored: string): boolean {
   const [salt, key] = stored.split(":");
   const hash = scryptSync(password, salt, 64).toString("hex");
   return key === hash;
+}
+
+/** The account that Desktop and CLI sign in, made when the database has none. */
+export async function findOrCreateDesktopUser() {
+  return await prisma!.user.findFirst({ where: { email: DESKTOP_DEFAULT_EMAIL } })
+    ?? await prisma!.user.create({
+      data: { email: DESKTOP_DEFAULT_EMAIL, name: "Admin", password: hashPassword(DESKTOP_DEFAULT_PASSWORD) },
+    });
 }
 
 export async function createSession(userId: string, email: string, name: string | null): Promise<string> {

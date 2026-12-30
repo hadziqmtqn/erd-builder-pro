@@ -344,8 +344,16 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - Restore is one `psql` transaction that empties `public` first and stops at the first error. `EMPTY_SCHEMA` drops the objects and keeps the schema, because the role of the app often does not own it. Objects in other schemas stay, so a backup that also holds another schema is refused as a whole.
 - psql takes the end of a file for the end of the rows. `writeRestoreScript` therefore refuses a file without the last line of `pg_dump`; it also leaves out the lines that only the owner of the schema may run, and settings that an older server does not know. A line about an owner or a right may fail without the rest (`ifRoleAllows`), because the role of a backup can be gone or be another one than the app has now. Lines are changed only between statements, never inside a text or a function body (`openQuote`).
 - The log names the row that PostgreSQL refused, never its text (`readReason`).
-- After the Restore, `finishPostgresRestore` updates the tables of an older version as the server does at its start, and puts the list of backups back. Tables that are new since that version come with the next restart (`prisma db push` in the Docker entrypoint).
+- After the Restore, `finishRestore` updates the tables of an older version as the server does at its start, and puts the list of backups back. Tables that are new since that version come with the next restart (`prisma db push` in the Docker entrypoint).
 - `server/lib/local-backup.integration.test.ts` needs a real server and `pg_dump`; it is part of `npm run test:db-client:integration`. Run it also on a server older than 17 after a change to the Restore.
+
+## Backup and Restore on SQLite (BUG-213)
+
+- Restore and Import Database replace the content of the database that is open, never the file: `erdbpro mcp` keeps the old file open, and in WAL mode the changes in its `-wal` file would become part of the new one. `restoreSqlite` (`server/lib/sqlite-backup.ts`) copies all pages in one transaction, so a Restore that fails or is killed changes nothing, and a program that is already open reads the new content at once.
+- `backup()` of better-sqlite3 also reports success when a lock kept it from copying. `restoreSqlite` therefore looks for its mark (`user_version`) in the database and tries again for 30 seconds. SQLite does not copy pages of another size into a WAL database, so `unpackSqliteBackup` gives the copy the page size of the database first.
+- `finishRestore` (`server/lib/restore-finish.ts`) does the rest for both databases. `updateDatabase` is what the server also runs at its start, so a backup of an older version can be used at once: put every new repair of old tables there, not in `run.ts`.
+- The list of backups describes files on the disk, so it stays as it was before the Restore. The one inside a backup is older than its own file. Desktop and CLI also add the entries that only an imported database knows, when the file is still there and has a name the app gave it, because Auto Backup deletes the files of old entries.
+- `server/lib/sqlite-restore.test.ts` runs the real server code while another process has the database open; it is part of `npm run test:sqlite`.
 
 ## Account Update — Mode-Aware
 

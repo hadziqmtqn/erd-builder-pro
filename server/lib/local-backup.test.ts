@@ -2,11 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import os from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // BUG-212: Restore on PostgreSQL. pg_dump and psql are small scripts here that write down how they were called; the same
-// steps with a real server are in local-backup.integration.test.ts.
+// steps with a real server are in local-backup.integration.test.ts, and SQLite is in sqlite-restore.test.ts.
 
 const db = vi.hoisted(() => ({
   records: new Map<string, any>(),
@@ -20,7 +19,8 @@ vi.mock("./logger.js", () => {
   };
   return { logger: { info: log, warn: log, error: log } };
 });
-vi.mock("./startup-migration.js", () => ({ applySchemaMigrations: vi.fn(), backfillUids: vi.fn() }));
+vi.mock("./startup-migration.js", () => ({ backfillUids: vi.fn() }));
+vi.mock("./database-update.js", () => ({ updateDatabase: vi.fn() }));
 vi.mock("./prisma.js", () => ({
   prisma: {
     $connect: async () => {}, $disconnect: async () => {},
@@ -256,22 +256,5 @@ describe.skipIf(process.platform === "win32")("BUG-212 PostgreSQL Restore", () =
     expectNoSecret(error.message);
     expectNoSecret(db.logged.join("\n"));
     expect(called("psql", "args")).toBeNull();
-  });
-});
-
-describe("SQLite backup and Restore stay as they were", () => {
-  it("brings the rows back, and names the safety backup when the file is damaged", async () => {
-    const file = path.join(home, "data.db");
-    vi.stubEnv("DATABASE_URL", `file:${file}`);
-    const run = (sql: string) => { const sqlite = new Database(file); try { return sqlite.exec(sql).prepare("SELECT t FROM notes ORDER BY t").pluck().all(); } finally { sqlite.close(); } };
-    run("CREATE TABLE notes (t TEXT); INSERT INTO notes VALUES ('one')");
-    const { filePath } = await createLocalBackup("b1", "u1");
-    run("UPDATE notes SET t = 'two'; INSERT INTO notes VALUES ('three')");
-    await restoreLocalBackup(filePath, "u1", undefined, "b1");
-    expect(run("")).toEqual(["one"]);
-
-    writeFileSync(filePath, "no database");
-    await expect(restoreLocalBackup(filePath, "u1")).rejects.toThrow(/incorrect header check\. Your current data is preserved in pre-restore backup "PreRestore_/);
-    expect(run("")).toEqual(["one"]);
   });
 });
