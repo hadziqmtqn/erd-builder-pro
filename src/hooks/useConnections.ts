@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
+import { forgetDatabases } from '@/hooks/useDataViewerHelpers';
 import { toast } from 'sonner';
 
 export type DbType = 'postgresql' | 'mysql' | 'sqlite';
@@ -319,8 +320,9 @@ export function useDbAccounts() {
         const err = await res.json();
         throw new Error(err.error || 'Failed to update account');
       }
-      const account: DbAccount = await res.json();
+      const { movedCatalogIds, ...account }: DbAccount & { movedCatalogIds: number[] } = await res.json();
       setAccounts(prev => prev.map(a => a.id === id ? { ...a, ...account } : a));
+      forgetDatabases(movedCatalogIds);
       toast.success('Account updated');
       return account;
     } catch (e: any) {

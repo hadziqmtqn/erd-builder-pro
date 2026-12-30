@@ -11,7 +11,7 @@ export async function findAllAccounts(userId: number | string) {
 export async function findAccountById(id: number | string, userId: number | string) {
   return (prisma as any)?.dbAccount.findFirst({
     where: { id: Number(id), userId: String(userId) },
-    include: { catalogs: { select: { id: true } } },
+    include: { catalogs: { select: { id: true, databaseName: true } } },
   });
 }
 

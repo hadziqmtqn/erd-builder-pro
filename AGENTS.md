@@ -310,6 +310,11 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - Every `getPublic` controller uses `isShareOwner` (`server/lib/share-access.ts`): only the creator who can still open the file's Team skips the access token and expiry. Read the visitor with `resolveRequestUserId`, never with `supabase.auth` directly (it is null outside Supabase mode).
 - A 401 from `/api/<feature>/public/` asks for the access token, so the global 401 interceptor ignores it.
 
+## DB Client SQLite File (BUG-224)
+
+- A SQLite account names its file twice: in `DbAccount.host` and in `DbCatalog.databaseName`. DB Clients, imports and Test open the one in the catalog, so `updateAccount` moves it with the account (`catalogsToMove` in `server/routes/connections/sqlite-account-file.ts`) and answers with `movedCatalogIds`.
+- The browser keeps the schema and rows of a database until Refresh, so `forgetDatabases` drops them after a move. Otherwise the DB Client shows rows of the old file, and an edit of one is written to the new file.
+
 ## DB Client Values (BUG-193)
 
 - The DB Client reads rows only through `readRows` (`server/lib/db-connectors/exact-rows.ts`). It takes every value as the database writes it, before the driver makes a Date, a Buffer or a rounded number of it. A value that is more than text, a number or a boolean travels as a small object (`DbCell` in `src/lib/db-cell.ts`: `hex`, `number`, `json`, `array`).
