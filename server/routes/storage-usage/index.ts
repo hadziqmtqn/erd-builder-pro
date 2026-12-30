@@ -8,7 +8,7 @@ import { normalizeStorageKey } from "../../lib/storage-access.js";
 import {
   StorageQuotaError,
   listScopeObjects,
-  objectReferences,
+  objectUsage,
   requestObjectDeletion,
   requestScope,
   restoreDeletedObject,
@@ -126,14 +126,15 @@ async function scopedKey(req: Request): Promise<string | null> {
 router.get("/library/usage", authenticate, async (req: Request, res: Response) => {
   const key = await scopedKey(req);
   if (!key) return notFound(res);
-  res.json({ documents: await objectReferences(key) });
+  res.json(await objectUsage((req as any).user.id, key));
 });
 
 router.delete("/library", authenticate, async (req: Request, res: Response) => {
   const key = await scopedKey(req);
   if (!key) return notFound(res);
-  const outcome = await requestObjectDeletion((req as any).user.id, key);
-  if (outcome === "in_use") return res.status(409).json({ error: "This file is still used by a document.", code: "STORAGE_OBJECT_IN_USE", documents: await objectReferences(key) });
+  const userId = (req as any).user.id;
+  const outcome = await requestObjectDeletion(userId, key);
+  if (outcome === "in_use") return res.status(409).json({ error: "This file is still used by a document.", code: "STORAGE_OBJECT_IN_USE", documents: (await objectUsage(userId, key)).documents });
   if (outcome !== "deleted") return notFound(res);
   res.json({ success: true });
 });
