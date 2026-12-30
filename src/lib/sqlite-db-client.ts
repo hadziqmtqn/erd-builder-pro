@@ -17,3 +17,25 @@ export function missingForAccount(form: AccountForm, isEditing: boolean): boolea
   if (!form.host.trim()) return true;
   return !isEditing && (!form.erdName?.trim() || !form.projectId || form.projectId === 'none');
 }
+
+/** The open Project, or `none` when the form does not offer it (still loading, or in the Trash). */
+export function preselectedProject(defaultProjectId: string | null | undefined, projects: { id: number | string }[]): string {
+  return defaultProjectId && projects.some(project => String(project.id) === defaultProjectId) ? defaultProjectId : 'none';
+}
+
+interface DbClientSteps {
+  createCatalog: () => Promise<{ id: number } | null>;
+  importCatalog: (catalogId: number) => Promise<{ dbClient?: { uid?: string } } | null>;
+  /** Whether the account is really gone. */
+  deleteAccount: () => Promise<boolean>;
+}
+
+/**
+ * Makes the DB Client of a SQLite account that was created a moment ago. When that fails, the account goes again:
+ * Edit changes only the account, not the file its database points to, so nobody could repair it (BUG-137).
+ */
+export async function addSqliteDbClient(steps: DbClientSteps): Promise<{ uid: string } | { accountRemoved: boolean }> {
+  const catalog = await steps.createCatalog();
+  const uid = catalog && (await steps.importCatalog(catalog.id))?.dbClient?.uid;
+  return uid ? { uid } : { accountRemoved: await steps.deleteAccount() };
+}

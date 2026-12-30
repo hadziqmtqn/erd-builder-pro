@@ -25,6 +25,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Plus, Database, Search, Loader2, HardDrive, Trash2, Unplug } from 'lucide-react';
+import { addSqliteDbClient } from '@/lib/sqlite-db-client';
 import { ConnectionCard } from './ConnectionCard';
 import { ConnectionForm } from './ConnectionForm';
 import { SearchableSelect } from '@/components/SearchableSelect';
@@ -125,17 +126,21 @@ export function DBConnectPanel({
     if (account && !editingAcc) {
       if (data.type === 'sqlite') {
         const databaseName = data.database?.trim() || data.host.trim();
-        const catalog = await createCatalog(account.id, databaseName, account.name);
-        if (catalog) {
-          fetchCatalogs();
-          fetchAccounts();
-          const result = await importAsDbClient(catalog.id, data.erdName?.trim() || account.name, data.projectId);
-          if (result?.dbClient?.uid) {
-            onOpenChange(false);
-            onImportComplete?.(result.dbClient.uid);
-          } else {
-            toast.info(`The account "${account.name}" is saved, but it has no DB Client yet. Check its file with Edit, then use Import as ERD.`, { duration: 10000 });
-          }
+        const result = await addSqliteDbClient({
+          createCatalog: () => createCatalog(account.id, databaseName, account.name),
+          importCatalog: catalogId => importAsDbClient(catalogId, data.erdName?.trim() || account.name, data.projectId),
+          deleteAccount: () => deleteAccount(account.id),
+        });
+        fetchCatalogs();
+        fetchAccounts();
+        if ('uid' in result) {
+          onOpenChange(false);
+          onImportComplete?.(result.uid);
+        } else if (result.accountRemoved) {
+          toast.info(`No DB Client was created, so the account "${account.name}" was removed again. Check the file, then click Create again.`, { duration: 10000 });
+          return null; // Keeps the form open with what was typed.
+        } else {
+          toast.info(`The account "${account.name}" is saved without a DB Client. Delete it, then create it again.`, { duration: 10000 });
         }
       } else {
         setTimeout(() => handleAddDatabase(account, 'import'), 0);

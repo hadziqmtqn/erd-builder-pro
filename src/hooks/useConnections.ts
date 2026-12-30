@@ -104,6 +104,9 @@ const DEFAULT_PORTS: Record<DbType, number> = {
   sqlite: 0,
 };
 
+/** One function for every render: the account form starts again, empty, when it gets another one (BUG-222). */
+const getDefaultPort = (type: DbType) => DEFAULT_PORTS[type];
+
 // ══════════════════════════════════════════
 // Old hook (backward compat — wraps catalogs as flat connections)
 // ══════════════════════════════════════════
@@ -237,8 +240,6 @@ export function useConnections() {
     }
   };
 
-  const getDefaultPort = (type: DbType) => DEFAULT_PORTS[type];
-
   return {
     connections,
     isLoading,
@@ -326,14 +327,16 @@ export function useDbAccounts() {
     }
   };
 
-  const deleteAccount = async (id: number) => {
+  const deleteAccount = async (id: number): Promise<boolean> => {
     try {
       const res = await apiFetch(`/api/accounts/${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete account');
       setAccounts(prev => prev.filter(a => a.id !== id));
       toast.success('Account deleted');
+      return true;
     } catch (e: any) {
       toast.error(e.message || 'Failed to delete account');
+      return false;
     }
   };
 
@@ -384,8 +387,6 @@ export function useDbAccounts() {
       return { success: false, message: e.message || 'Failed to test connection' };
     }
   };
-
-  const getDefaultPort = (type: DbType) => DEFAULT_PORTS[type];
 
   return {
     accounts,

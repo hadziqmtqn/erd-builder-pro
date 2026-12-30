@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/select';
 import { FileUp, Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import type { DbAccountFormData, DbEnvironment, DbSafeMode, DbSslMode, DbType, TestResult, DbAccount } from '@/hooks/useConnections';
-import { missingForAccount } from '@/lib/sqlite-db-client';
+import { missingForAccount, preselectedProject } from '@/lib/sqlite-db-client';
 import { ConnectionSecurityFields } from './ConnectionSecurityFields';
 
 const DB_OPTIONS: { value: DbType; label: string; defaultPort: number }[] = [
@@ -66,7 +66,9 @@ export function ConnectionForm({
   const [sslKey, setSslKey] = useState(editing?.sslKey || '');
   const [queryTimeoutMs, setQueryTimeoutMs] = useState(String(editing?.queryTimeoutMs || 30000));
   const [erdName, setErdName] = useState('');
-  const [selectedProjectId, setSelectedProjectId] = useState('none');
+  // Not set when the form opens: the Projects can load later, and that must not empty the form.
+  const [chosenProjectId, setChosenProjectId] = useState<string | null>(null);
+  const selectedProjectId = chosenProjectId ?? preselectedProject(defaultProjectId, projects);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -75,6 +77,7 @@ export function ConnectionForm({
 
   useEffect(() => {
     if (open) {
+      setChosenProjectId(null);
       if (editing) {
         setType(editing.type);
         setName(editing.name);
@@ -90,7 +93,6 @@ export function ConnectionForm({
         setSslKey(editing.sslKey || '');
         setQueryTimeoutMs(String(editing.queryTimeoutMs || 30000));
         setErdName('');
-        setSelectedProjectId('none');
       } else {
         setType('postgresql');
         setName('');
@@ -103,11 +105,10 @@ export function ConnectionForm({
         setSslMode('disable');
         setSslCa(''); setSslCert(''); setSslKey(''); setQueryTimeoutMs('30000');
         setErdName('');
-        setSelectedProjectId(defaultProjectId ?? 'none');
       }
       setTestResult(null);
     }
-  }, [open, editing, getDefaultPort, defaultProjectId]);
+  }, [open, editing, getDefaultPort]);
 
   const handleTypeChange = (val: string | null) => {
     if (!val) return;
@@ -318,7 +319,7 @@ export function ConnectionForm({
                 </FieldLabel>
                 <SearchableSelect
                   value={selectedProjectId}
-                  onChange={setSelectedProjectId}
+                  onChange={setChosenProjectId}
                   items={projects}
                   placeholder="Select project"
                   searchPlaceholder="Search project..."
