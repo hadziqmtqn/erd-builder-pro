@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select';
 import { FileUp, Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import type { DbAccountFormData, DbEnvironment, DbSafeMode, DbSslMode, DbType, TestResult, DbAccount } from '@/hooks/useConnections';
+import { missingForAccount } from '@/lib/sqlite-db-client';
 import { ConnectionSecurityFields } from './ConnectionSecurityFields';
 
 const DB_OPTIONS: { value: DbType; label: string; defaultPort: number }[] = [
@@ -37,6 +38,8 @@ interface ConnectionFormProps {
   onTest: (data: DbAccountFormData) => Promise<TestResult>;
   getDefaultPort: (type: DbType) => number;
   projects?: any[];
+  /** Project preselected for a new SQLite DB Client. */
+  defaultProjectId?: string | null;
 }
 
 export function ConnectionForm({
@@ -47,6 +50,7 @@ export function ConnectionForm({
   onTest,
   getDefaultPort,
   projects = [],
+  defaultProjectId,
 }: ConnectionFormProps) {
   const [type, setType] = useState<DbType>(editing?.type || 'postgresql');
   const [name, setName] = useState(editing?.name || '');
@@ -99,11 +103,11 @@ export function ConnectionForm({
         setSslMode('disable');
         setSslCa(''); setSslCert(''); setSslKey(''); setQueryTimeoutMs('30000');
         setErdName('');
-        setSelectedProjectId('none');
+        setSelectedProjectId(defaultProjectId ?? 'none');
       }
       setTestResult(null);
     }
-  }, [open, editing, getDefaultPort]);
+  }, [open, editing, getDefaultPort, defaultProjectId]);
 
   const handleTypeChange = (val: string | null) => {
     if (!val) return;
@@ -310,15 +314,15 @@ export function ConnectionForm({
               </Field>
               <Field>
                 <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
-                  Workspace
+                  Project
                 </FieldLabel>
                 <SearchableSelect
                   value={selectedProjectId}
                   onChange={setSelectedProjectId}
-                  items={[{ id: 'none', name: 'Uncategorized' }, ...projects]}
-                  placeholder="Workspace (optional)"
-                  searchPlaceholder="Search workspace..."
-                  emptyMessage="No workspace found"
+                  items={projects}
+                  placeholder="Select project"
+                  searchPlaceholder="Search project..."
+                  emptyMessage="No project found"
                   getItemValue={(project) => String(project.id)}
                   getItemLabel={(project) => project.name}
                   filterItem={(project, q) => project.name.toLowerCase().includes(q.toLowerCase())}
@@ -356,7 +360,7 @@ export function ConnectionForm({
           </DialogClose>
           <Button
             className="h-9 px-6"
-            disabled={!name.trim() || (isSqlite && (!host.trim() || (!isEditing && !erdName.trim()))) || isSaving}
+            disabled={missingForAccount({ type, name, host, erdName, projectId: selectedProjectId }, isEditing) || isSaving}
             onClick={handleSave}
           >
             {isSaving ? (

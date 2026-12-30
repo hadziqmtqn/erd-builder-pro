@@ -129,11 +129,12 @@ export function DBConnectPanel({
         if (catalog) {
           fetchCatalogs();
           fetchAccounts();
-          const targetProjectId = data.projectId === 'none' ? null : data.projectId;
-          const result = await importAsDbClient(catalog.id, data.erdName?.trim() || account.name, targetProjectId);
+          const result = await importAsDbClient(catalog.id, data.erdName?.trim() || account.name, data.projectId);
           if (result?.dbClient?.uid) {
             onOpenChange(false);
             onImportComplete?.(result.dbClient.uid);
+          } else {
+            toast.info(`The account "${account.name}" is saved, but it has no DB Client yet. Check its file with Edit, then use Import as ERD.`, { duration: 10000 });
           }
         }
       } else {
@@ -364,6 +365,7 @@ export function DBConnectPanel({
         onTest={handleTest}
         getDefaultPort={getDefaultPort}
         projects={projects}
+        defaultProjectId={defaultProjectId}
       />
 
       {/* Delete account confirmation */}
