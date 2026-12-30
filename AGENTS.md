@@ -335,7 +335,8 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 
 - `pg_dump` and `psql` run only through `startPostgresTool` (`server/lib/postgres-tools.ts`): without a shell, with the password in `PGPASSWORD`. What the user sees is a `BackupError`; any other message stays on the server.
 - Restore is one `psql` transaction that empties `public` first and stops at the first error. `EMPTY_SCHEMA` drops the objects and keeps the schema, because the role of the app often does not own it. Objects in other schemas stay, so a backup that also holds another schema is refused as a whole.
-- psql takes the end of a file for the end of the rows. `writeRestoreScript` therefore refuses a file without the last line of `pg_dump`; it also leaves out the lines that only the owner of the schema may run, and settings that an older server does not know.
+- psql takes the end of a file for the end of the rows. `writeRestoreScript` therefore refuses a file without the last line of `pg_dump`; it also leaves out the lines that only the owner of the schema may run, and settings that an older server does not know. A line about an owner or a right may fail without the rest (`ifRoleAllows`), because the role of a backup can be gone or be another one than the app has now.
+- The log names the row that PostgreSQL refused, never its text (`readReason`).
 - After the Restore, `finishPostgresRestore` updates the tables of an older version as the server does at its start, and puts the list of backups back. Tables that are new since that version come with the next restart (`prisma db push` in the Docker entrypoint).
 - `server/lib/local-backup.integration.test.ts` needs a real server and `pg_dump`; it is part of `npm run test:db-client:integration`. Run it also on a server older than 17 after a change to the Restore.
 

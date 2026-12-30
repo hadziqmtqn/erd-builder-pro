@@ -62,7 +62,7 @@ suite("BUG-212 backup and Restore on PostgreSQL", () => {
   afterAll(async () => {
     await prisma?.$disconnect();
     await admin(`DROP DATABASE IF EXISTS ${NAME}`);
-    await admin(`DROP ROLE IF EXISTS ${NAME}`);
+    for (const role of [NAME, `${NAME}_reader`, `${NAME}_group`]) await admin(`DROP ROLE IF EXISTS ${role}`);
     vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
   });
@@ -146,5 +146,40 @@ suite("BUG-212 backup and Restore on PostgreSQL", () => {
     await backup.restoreLocalBackup(file, "u1", undefined, "first");
     expect(await admin("SELECT to_regtype('public.citext')::text, has_schema_privilege('pg_monitor', 'public', 'USAGE')", NAME)).toEqual([["citext", true]]);
     expect(await titles()).toEqual(["A: first", "B: first"]);
+  }, 60_000);
+
+  const owners = () => admin("SELECT DISTINCT tableowner::text FROM pg_tables WHERE schemaname = 'public'", NAME);
+
+  it.each([["that is still there", "pg_monitor"], ["that is gone", "erdbpro_no_such_role"]])("restores a backup made with another role %s", async (_name, role) => {
+    const file = await create("first");
+    const sql = gunzipSync(readFileSync(file)).toString();
+    const other = sql.replaceAll(` OWNER TO ${NAME};`, ` OWNER TO ${role};`);
+    expect(other).not.toBe(sql);
+    writeFileSync(file, gzipSync(other));
+    await prisma.note.updateMany({ where: { title: "A" }, data: { content: "changed" } });
+    await backup.restoreLocalBackup(file, "u1", undefined, "first");
+    expect(await titles()).toEqual(["A: first", "B: first"]);
+    expect(await owners()).toEqual([[NAME]]);
+    await addNote("C");
+  }, 60_000);
+
+  it("gives the rights on tables back, except those of a role that is gone", async () => {
+    await admin(`CREATE ROLE ${NAME}_reader; GRANT SELECT ON notes TO ${NAME}_reader, pg_monitor`, NAME);
+    const file = await create("first");
+    await admin(`DROP OWNED BY ${NAME}_reader; DROP ROLE ${NAME}_reader`, NAME);
+    await prisma.note.deleteMany();
+    await backup.restoreLocalBackup(file, "u1", undefined, "first");
+    expect(await titles()).toEqual(["A: first", "B: first"]);
+    expect(await admin("SELECT has_table_privilege('pg_monitor', 'notes', 'SELECT')", NAME)).toEqual([[true]]);
+  }, 60_000);
+
+  it("keeps an owner that the role of the app may set", async () => {
+    await admin(`CREATE ROLE ${NAME}_group; GRANT ${NAME}_group TO ${NAME}; GRANT ALL ON SCHEMA public TO ${NAME}_group; ALTER TABLE notes OWNER TO ${NAME}_group`, NAME);
+    const file = await create("first");
+    await prisma.note.deleteMany();
+    await backup.restoreLocalBackup(file, "u1", undefined, "first");
+    expect(await titles()).toEqual(["A: first", "B: first"]);
+    expect(await admin("SELECT tableowner::text FROM pg_tables WHERE tablename = 'notes'", NAME)).toEqual([[`${NAME}_group`]]);
+    await admin(`ALTER TABLE notes OWNER TO ${NAME}; DROP OWNED BY ${NAME}_group`, NAME);
   }, 60_000);
 });
