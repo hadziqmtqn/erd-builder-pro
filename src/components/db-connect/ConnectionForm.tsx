@@ -269,7 +269,7 @@ export function ConnectionForm({
 
           {/* User + Password (hidden for SQLite) */}
           {!isSqlite && (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 items-start gap-3">
               <Field>
                 <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
                   User
