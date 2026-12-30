@@ -39,6 +39,9 @@ function readConnection() {
 function readReason(output: string, { secrets, host }: ReturnType<typeof readConnection>): string {
   const line = output.split(/\r?\n/).find((text) => /(?:ERROR|FATAL|PANIC|error): /.test(text)) ?? "";
   let reason = /(?:ERROR|FATAL|PANIC): .*/.exec(line)?.[0] ?? line.replace(/^.*?error: /, "").replace(/^connection to server .* failed: /, "");
+  // About a row, PostgreSQL quotes its text. The place of the row says enough.
+  const [, row] = /^(?:CONTEXT: +)?(COPY [^,]+, line \d+(?:, column [^:]+)?)/m.exec(output) ?? [];
+  if (row) reason = `${reason.replace(/".*$/, HIDDEN)} (${row})`;
   for (const secret of secrets) reason = reason.replaceAll(secret, HIDDEN);
   if (host) reason = reason.split(new RegExp(`(?<![\\w.-])${host.replace(/[^\w]/g, "\\$&")}(?![\\w-])`)).join(HIDDEN);
   return reason.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, HIDDEN).slice(0, 300);

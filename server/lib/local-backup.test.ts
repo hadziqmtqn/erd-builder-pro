@@ -56,7 +56,10 @@ CREATE TABLE public.notes (
 COPY public.notes (id, title) FROM stdin;
 1	é first
 2	ALTER SCHEMA public OWNER TO postgres;
+3	GRANT SELECT ON TABLE public.notes TO reader;
 \\.
+ALTER TABLE public.notes OWNER TO erd_old;
+GRANT SELECT ON TABLE public.notes TO reader;
 --
 -- PostgreSQL database dump complete
 --
@@ -177,14 +180,33 @@ describe.skipIf(process.platform === "win32")("BUG-212 PostgreSQL Restore", () =
   it("leaves out only the lines about the schema itself, and no text of a row", async () => {
     await restore();
     const sql = called("psql", "file")!;
-    expect(sql).toContain("1\té first\n2\tALTER SCHEMA public OWNER TO postgres;\n\\.\n");
+    expect(sql).toContain("1\té first\n2\tALTER SCHEMA public OWNER TO postgres;\n3\tGRANT SELECT ON TABLE public.notes TO reader;\n\\.\n");
     expect(sql.match(/ALTER SCHEMA/g)).toHaveLength(1);
     // PostgreSQL 16 and older do not know this setting and would refuse the whole file.
     expect(sql).not.toMatch(/^SET transaction_timeout/m);
     expect(sql).toContain("CREATE TABLE public.notes (\n    id integer NOT NULL,\n    title text\n);\n");
   });
 
+  it("lets an owner or a right fail without the rest", async () => {
+    await restore();
+    for (const statement of ["ALTER TABLE public.notes OWNER TO erd_old;", "GRANT SELECT ON TABLE public.notes TO reader;"]) {
+      expect(called("psql", "file")).toMatch(new RegExp(`^DO .* BEGIN ${statement} EXCEPTION WHEN .*;$`, "m"));
+    }
+  });
+
   it.each([
+    ["a function", "CREATE FUNCTION public.f() RETURNS void\n    LANGUAGE plpgsql\n    AS $_$\nBEGIN\n-- it's\nGRANT SELECT ON TABLE public.notes TO reader;\nEND $_$;"],
+    ["a text", "COMMENT ON TABLE public.notes IS 'It''s -- $$\nALTER TABLE public.notes OWNER TO erd_old;\n-- PostgreSQL database dump complete\n';"],
+    ["a name", 'COMMENT ON COLUMN public.notes."a\'b\nGRANT x TO y;\n" IS \'x\';'],
+  ])("changes no line inside %s", async (_name, statement) => {
+    await restore(gzipSync(DUMP.replace("COPY public.notes", () => `${statement}\nCOPY public.notes`)));
+    const sql = called("psql", "file")!;
+    expect(sql).toContain(`${statement}\nCOPY public.notes`);
+    expect(sql).toMatch(/^DO .* BEGIN GRANT SELECT ON TABLE public\.notes TO reader; /m);
+  });
+
+  it.each([
+    ["ends inside a text", () => gzipSync("COMMENT ON TABLE public.notes IS '\n-- PostgreSQL database dump complete\n")],
     ["ends in the middle of the rows", () => gzipSync(DUMP.slice(0, DUMP.indexOf("first") + 5))],
     ["ends between two statements", () => gzipSync(DUMP.slice(0, DUMP.indexOf("COPY")))],
     ["has a damaged compressed part", () => { const file = gzipSync(DUMP); return file.subarray(0, file.length - 40); }],
@@ -207,6 +229,24 @@ describe.skipIf(process.platform === "win32")("BUG-212 PostgreSQL Restore", () =
     expectNoSecret(db.logged.join("\n"));
     expect(db.logged.join("\n")).toContain("invalid input for");
     expect(db.logged.join("\n")).not.toContain("secret row");
+  });
+
+  it.each([
+    [`invalid input syntax for type integer: "secret "row""`, "invalid input syntax for type integer: [REDACTED]"],
+    [`value "secret row" is out of range for type integer`, "value [REDACTED]"],
+    [`invalid input syntax for type integer: "secret`, "invalid input syntax for type integer: [REDACTED]"],
+  ])("logs which row was refused, but not its text: %s", async (reason, logged) => {
+    fakeTool("psql", `echo 'psql:/x/old.sql:9: ERROR:  ${reason}' >&2; echo 'CONTEXT:  COPY notes, line 2, column id: "secret row"' >&2; exit 3`);
+    await failure();
+    const log = db.logged.join("\n");
+    expect(log).toContain(`${logged} (COPY notes, line 2, column id)`);
+    expect(log).not.toContain("secret");
+  });
+
+  it("logs the name of what the database refused outside the rows", async () => {
+    fakeTool("psql", `echo 'psql:/x/old.sql:9: ERROR:  relation "public.orders" already exists' >&2; exit 3`);
+    await failure();
+    expect(db.logged.join("\n")).toContain('relation \\"public.orders\\" already exists');
   });
 
   it("does not start when the safety backup fails, and keeps the secrets out of that message too", async () => {

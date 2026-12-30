@@ -68,13 +68,44 @@ END $$;`;
 /** Lines about what EMPTY_SCHEMA keeps. They would change nothing, and only the owner may run them. */
 const ABOUT_KEPT = /^(?:ALTER SCHEMA public OWNER TO |COMMENT ON SCHEMA public IS |(?:GRANT|REVOKE) .* ON SCHEMA public |COMMENT ON EXTENSION |ALTER DEFAULT PRIVILEGES )/;
 
+/** Lines about the owner of an object and the rights of a role. */
+const ABOUT_ROLES = /^(?:ALTER .+ OWNER TO |GRANT .+ TO |REVOKE .+ FROM |SET SESSION AUTHORIZATION ).+;$/;
+
 /**
- * Copies a pg_dump file line by line, except the lines about the schema itself. Rows go through untouched. It fails when
- * the end is missing: psql takes the end of a file for the end of the rows, so it would save half of them without an error.
+ * The role of a backup can be gone, or be one that the app may not act for since DATABASE_URL has another user. The
+ * object then belongs to the role of the app, which can use it, so this is no reason to refuse the content.
+ */
+const ifRoleAllows = (line: string) =>
+  `DO $erdbpro$ BEGIN ${line} EXCEPTION WHEN undefined_object OR insufficient_privilege OR invalid_parameter_value THEN NULL; END $erdbpro$;`;
+
+const OPENING = /--|['"]|(?<![\w$])\$(?:[^\W\d]\w*)?\$/g;
+
+/** The mark that ends the text, name or function body in which a line stops, or "" between them. `open` is that of the line before. */
+function openQuote(line: string, open: string): string {
+  let at = 0;
+  while (true) {
+    if (open) {
+      const end = line.indexOf(open, at);
+      if (end === -1) return open;
+      at = end + open.length;
+    }
+    OPENING.lastIndex = at;
+    const next = OPENING.exec(line);
+    if (!next || next[0] === "--") return "";
+    open = next[0];
+    at = OPENING.lastIndex;
+  }
+}
+
+/**
+ * Copies a pg_dump file line by line, except the lines about the schema itself. Rows, texts and function bodies go
+ * through untouched, whatever their lines look like. It fails when the end is missing: psql takes the end of a file for
+ * the end of the rows, so it would save half of them without an error.
  */
 async function* restorableLines(chunks: AsyncIterable<string>) {
   let unfinished = "";
   let inRows = false;
+  let quote = "";
   let complete = false;
 
   const convert = (line: string): string => {
@@ -82,9 +113,13 @@ async function* restorableLines(chunks: AsyncIterable<string>) {
       inRows = line !== "\\.";
       return line;
     }
+    const inside = quote !== "";
+    quote = openQuote(line, quote);
+    if (inside) return line;
     if (line.startsWith("COPY ") && line.endsWith(" FROM stdin;")) inRows = true;
     else if (line === "-- PostgreSQL database dump complete") complete = true;
     else if (ABOUT_KEPT.test(line)) return "";
+    else if (ABOUT_ROLES.test(line)) return ifRoleAllows(line);
     // pg_dump writes the timeouts it knows itself; an older server refuses the ones it does not know.
     return line.replace(/^SET (\w+_timeout) = 0;$/, "SELECT pg_catalog.set_config(name, '0', false) FROM pg_catalog.pg_settings WHERE name = '$1';");
   };
