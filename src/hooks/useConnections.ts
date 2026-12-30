@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, isInstalledApp } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
@@ -117,11 +117,10 @@ export function useConnections() {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  const isDesktop = typeof window !== 'undefined' &&
-    !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__);
+  const isInstalled = isInstalledApp();
 
   const fetchConnections = useCallback(async () => {
-    if (!user || isGuest || !isDesktop) return;
+    if (!user || isGuest || !isInstalled) return;
     setIsLoading(true);
     try {
       const res = await apiFetch('/api/connections');
@@ -133,7 +132,7 @@ export function useConnections() {
     } finally {
       setIsLoading(false);
     }
-  }, [user, isGuest, isDesktop]);
+  }, [user, isGuest, isInstalled]);
 
   useEffect(() => {
     fetchConnections();
@@ -265,11 +264,10 @@ export function useDbAccounts() {
   const [accounts, setAccounts] = useState<DbAccount[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  const isDesktop = typeof window !== 'undefined' &&
-    !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__);
+  const isInstalled = isInstalledApp();
 
   const fetchAccounts = useCallback(async () => {
-    if (!user || isGuest || !isDesktop) return;
+    if (!user || isGuest || !isInstalled) return;
     setIsLoading(true);
     try {
       const res = await apiFetch('/api/accounts');
@@ -281,7 +279,7 @@ export function useDbAccounts() {
     } finally {
       setIsLoading(false);
     }
-  }, [user, isGuest, isDesktop]);
+  }, [user, isGuest, isInstalled]);
 
   useEffect(() => {
     fetchAccounts();
@@ -409,12 +407,11 @@ export function useDbCatalogs(accountId?: number) {
   const [catalogs, setCatalogs] = useState<DbCatalog[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  const isDesktop = typeof window !== 'undefined' &&
-    !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__);
+  const isInstalled = isInstalledApp();
 
   const fetchCatalogs = useCallback(async () => {
-    // Skip fetch in web mode — DB Connect is desktop-only
-    if (!isDesktop || !user || isGuest) return;
+    // Skip fetch in web mode — only Desktop and the CLI have DB Connect
+    if (!isInstalled || !user || isGuest) return;
     setIsLoading(true);
     try {
       const params = accountId ? `?accountId=${accountId}` : '';
@@ -427,7 +424,7 @@ export function useDbCatalogs(accountId?: number) {
     } finally {
       setIsLoading(false);
     }
-  }, [user, isGuest, isDesktop, accountId]);
+  }, [user, isGuest, isInstalled, accountId]);
 
   useEffect(() => {
     fetchCatalogs();
