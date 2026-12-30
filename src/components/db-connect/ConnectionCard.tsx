@@ -36,6 +36,7 @@ import {
   Unplug,
 } from 'lucide-react';
 import type { DbAccount, DbCatalog, DatabaseEntry, DbType } from '@/hooks/useConnections';
+import { dbClientDeletionWarning } from '@/lib/db-client-deletion';
 
 const DB_TYPE_LABELS: Record<DbType, string> = {
   postgresql: 'PostgreSQL',
@@ -234,7 +235,8 @@ export function ConnectionCard({
           <AlertDialogBody>
             <AlertDialogDescription>
               Disconnect <strong>{deletingCatalog?.label || deletingCatalog?.databaseName}</strong>?
-              ERD Builder files created from this database will also be deleted.
+              {dbClientDeletionWarning(deletingCatalog?._count?.dbClients ?? null)}{' '}
+              Nothing in the database itself is changed.
             </AlertDialogDescription>
           </AlertDialogBody>
           <AlertDialogFooter>
