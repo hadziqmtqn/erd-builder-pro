@@ -74,12 +74,13 @@ A save must send the version of the content its own editor shows, or the server 
 - Save drafts of an open file with `shown.save(...)`, not `localPersistence.saveDraft(...)`: the draft then keeps its `base_version`, and an edit made during an upload continues from the uploaded version (`src/lib/draft-lineage.ts`).
 - The version cache in localStorage (`diagram_versions`) is shared by all tabs and moves on every read. It only stands in for drafts without a base, and records this browser's own renames.
 
-### A file that cannot be loaded (BUG-202, BUG-204)
+### A file that cannot be loaded (BUG-202, BUG-204, BUG-227)
 - Read a file with `loadFile` (`src/lib/file-load.ts`). A failure is never an empty file: an empty canvas that can be edited is saved over the real one. When opening fails, no file is active, `<kind>LoadFailure` in the workspace says why, and the route shows `FileLoadFailed` with "Try again", or "not found" for a 404 and a file in the Trash.
 - A draft that was not sent yet still opens, for a Drawing, a Flowchart and a listed Note. An ERD shows the message and keeps its draft: the draft has no name, Project or role, so it opens when the file loads.
 - A silent reload that fails changes nothing on screen and sets no failure. Only the load of the file opened last may end `isItemLoading` or change the active file; a late answer for a file that was left does neither.
 - `FileWorkspace` keeps the same elements around the route whether or not a file is open. Another element tree would mount the route again each time a load closes the file, and the new route would load it again without end.
 - `handleFlowchartChange` ignores the canvas while the flowchart's `data` is `undefined`: the canvas also reports itself before the file is loaded.
+- A DB Client is not in the workspace: `DbClientEditorRoute` loads it and keeps its own failure, and `AppLayout` loads a second copy for the AI Assistant. "Try again" has to load both. After a change of user a failed load closes the DB Client, because what is on screen gives no access.
 
 ### A save that fails (BUG-200)
 - **The browser refuses to store an edit** (full storage, for example): the edit is only in this tab. Every save of a file goes through `failedSaves.run` (`src/lib/failed-saves.ts`) in `WorkspaceProvider`, which shows one red message per file, tries again after 5 s, 10 s and then every 30 s, and warns before the tab closes. A save function answers `false` or throws when it failed; never sync, broadcast, cache or clear `waiting` after such an answer. Only the newest save of a file counts.
