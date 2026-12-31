@@ -20,8 +20,8 @@ import { NOTE_HISTORY_PREVIEW_EVENT } from '@/lib/note-history-diff';
 import { useWorkspace } from '@/providers/WorkspaceContext';
 import type { CompanionPane } from '@/components/notes/NotesCompanionWorkspace';
 import { NOTES_COMPANION_EVENT, type NotesCompanionEventDetail } from '@/components/editor/extensions/CompanionReference';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CompanionPickerDialog, type CompanionRequest } from '@/components/notes/CompanionPickerDialog';
+import { inMemoryCompanionFiles } from '@/lib/companion-files';
 import { useNavigate } from 'react-router-dom';
 import { useNoteCommentPersistence } from '@/hooks/useNoteCommentPersistence';
 
@@ -57,8 +57,7 @@ export const NotesView = React.memo(({
   const [isSaving, setIsSaving] = useState(false);
   const [historyPreview, setHistoryPreview] = useState<{ content: string; version: number } | null>(null);
   const preAiContentRef = useRef<string | null>(null);
-  const [companionRequest, setCompanionRequest] = useState<{ type: CompanionPane['type']; editor: any; range: { from: number; to: number } } | null>(null);
-  const [selectedCompanionUid, setSelectedCompanionUid] = useState('');
+  const [companionRequest, setCompanionRequest] = useState<CompanionRequest | null>(null);
 
   const handleCommentRequest = useNoteCommentPersistence({
     noteUid: activeNoteUid,
@@ -68,26 +67,18 @@ export const NotesView = React.memo(({
     saveNote,
   });
 
-  const companionFiles = React.useMemo(() => {
-    const projectId = activeNote?.project_id ?? activeNote?.projectId ?? activeProjectId;
-    const belongsToActiveProject = (file: any) => String(file.project_id ?? file.projectId) === String(projectId);
-    return {
-      erd: diagrams.filter(belongsToActiveProject).map(file => ({ uid: String(file.uid ?? file.id), title: file.name || 'Untitled' })),
-      flowchart: flowcharts.filter(belongsToActiveProject).map(file => ({ uid: String(file.uid ?? file.id), title: file.title || 'Untitled' })),
-      drawing: drawings.filter(belongsToActiveProject).map(file => ({ uid: String(file.uid ?? file.id), title: file.title || 'Untitled' })),
-    };
-  }, [activeNote, activeProjectId, diagrams, drawings, flowcharts]);
+  const companionProjectId = activeNote?.project_id ?? activeNote?.projectId ?? activeProjectId;
 
   const openCompanion = React.useCallback((type: CompanionPane['type'], uid: string, title?: string, previewSchema?: string) => {
-    const files = companionFiles[type];
-    const file = files.find(item => item.uid === String(uid));
+    const inMemory = inMemoryCompanionFiles(type, companionProjectId, type === 'erd' ? diagrams : type === 'flowchart' ? flowcharts : drawings);
+    const file = inMemory.find(item => item.uid === String(uid));
     const desktop = window.matchMedia('(min-width: 1024px)').matches;
     if (desktop || previewSchema) {
-      requestFilePane({ type: type === 'drawing' ? 'drawings' : type, uid: String(uid), title: title || file?.title || 'Untitled', projectId: String(activeNote?.project_id ?? activeNote?.projectId ?? activeProjectId), previewSchema });
+      requestFilePane({ type: type === 'drawing' ? 'drawings' : type, uid: String(uid), title: title || file?.title || 'Untitled', projectId: String(companionProjectId), previewSchema });
       return;
     }
     navigate(`/${type === 'erd' ? 'diagrams' : type === 'flowchart' ? 'flowcharts' : 'drawings'}/${encodeURIComponent(uid)}`);
-  }, [companionFiles, activeNote, activeProjectId, navigate]);
+  }, [companionProjectId, diagrams, flowcharts, drawings, navigate]);
 
   useEffect(() => {
     setCompanionRequest(null);
@@ -301,7 +292,6 @@ export const NotesView = React.memo(({
             onRequestComment={handleCommentRequest}
             commentFile={commentFile}
             onRequestCompanion={(type, editor, range) => {
-              setSelectedCompanionUid('');
               setCompanionRequest({ type, editor, range });
             }}
           />
@@ -318,42 +308,12 @@ export const NotesView = React.memo(({
       )}
 
       {companionRequest && (
-        <Dialog open onOpenChange={open => { if (!open) setCompanionRequest(null); }}>
-          <DialogContent size="sm">
-            <DialogHeader><DialogTitle>Open {companionRequest.type === 'erd' ? 'ERD' : companionRequest.type === 'flowchart' ? 'Flowchart' : 'Drawing'} preview</DialogTitle></DialogHeader>
-            <DialogBody className="space-y-4">
-              <Select value={selectedCompanionUid} onValueChange={value => setSelectedCompanionUid(value || '')}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Choose a file from this project">
-                    {companionFiles[companionRequest.type].find(file => file.uid === selectedCompanionUid)?.title}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {companionFiles[companionRequest.type].map(file => <SelectItem key={file.uid} value={file.uid}>{file.title}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <button
-                type="button"
-                className="h-9 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50"
-                disabled={!selectedCompanionUid}
-                onClick={() => {
-                  const file = companionFiles[companionRequest.type].find(item => item.uid === selectedCompanionUid);
-                  if (!file) return;
-                  const inserted = companionRequest.editor.chain().focus().insertContentAt(companionRequest.range, [
-                    { type: 'companionReference', attrs: { targetType: companionRequest.type, targetUid: file.uid, title: file.title } },
-                    { type: 'paragraph' },
-                  ]).run();
-                  if (!inserted) {
-                    toast.error('Could not insert preview card');
-                    return;
-                  }
-                  openCompanion(companionRequest.type, file.uid, file.title);
-                  setCompanionRequest(null);
-                }}
-              >Open preview</button>
-            </DialogBody>
-          </DialogContent>
-        </Dialog>
+        <CompanionPickerDialog
+          request={companionRequest}
+          projectId={companionProjectId}
+          onClose={() => setCompanionRequest(null)}
+          onOpen={openCompanion}
+        />
       )}
       
       {pendingChange && (() => {
