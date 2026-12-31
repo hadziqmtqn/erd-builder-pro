@@ -401,6 +401,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - `cleanIdentifier()` strips backticks/quotes/brackets from SQL identifiers
 - DB Client: a MySQL foreign key to another database has `ref_schema`, and its `ref_table` is `database.table`. The schema holds only the open database, so follow a key (ERD line, parent rows) only when `foreignKeysWithinDatabase()` gives it, and never look its table up by the bare name: saving would move the key (BUG-192)
 - `sortOrder` column → handle rebuild via `updateNodeInternals`
+- Dashboard (BUG-158): `useRecentFiles` (`src/hooks/useRecentFiles.ts`) asks for the recent files again when `ctx.projects` is a new array. Code that creates, deletes or restores a file or Project therefore calls `fetchProjects()`. Do not make the first request wait for `isProjectsLoading`, and do not hide the content while the Projects reload
 - Library (BUG-225): name the files that use an image only through `objectUsage` (`server/lib/storage-usage.ts`), which adds `fileScopeWhere`. A file of another workspace can hold the same image key: it blocks the deletion, but the answer says only that the image is in use, the same as for an older version of a file
 - Global 401 interceptor in `main.tsx` — respects `API_BASE_URL` prefix
 - `res.on("close")` (not `req.on("close")`) for AI proxy — req fires too early
