@@ -48,11 +48,28 @@ const ORDERS = file(1, 'Orders', SHOP);
 const POSTS = file(2, 'Posts', BLOG);
 const answerWith = (...files: object[]) => () => Response.json({ data: files });
 
-let root: Root;
+let root: Root | undefined;
 const show = (changes: Record<string, unknown> = {}) => act(async () => {
   app.workspace = { ...app.workspace, ...changes };
-  root.render(createElement(Dashboard));
+  root!.render(createElement(Dashboard));
 });
+
+/** Opens the Dashboard again, as a page load does. */
+const open = async (changes: Record<string, unknown> = {}) => {
+  await act(async () => root?.unmount());
+  const noElement = { nodeType: 1, tagName: 'DIV', addEventListener() {}, removeEventListener() {}, ownerDocument: document };
+  root = createRoot(noElement as unknown as HTMLElement);
+  app.recentRequests = 0;
+  await show(changes);
+};
+/** Holds every answer back, so a test decides when each one arrives. */
+const holdAnswers = () => {
+  const answers: ((...files: object[]) => Promise<void>)[] = [];
+  app.recent = () => new Promise(resolve => {
+    answers.push((...files) => act(async () => resolve(answerWith(...files)())));
+  });
+  return answers;
+};
 
 beforeEach(async () => {
   Object.assign(app, {
@@ -66,12 +83,11 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('document', new EventTarget());
   vi.stubGlobal('window', Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }));
-  const noElement = { nodeType: 1, tagName: 'DIV', addEventListener() {}, removeEventListener() {}, ownerDocument: document };
-  root = createRoot(noElement as unknown as HTMLElement);
-  await show();
+  await open();
 });
 afterEach(async () => {
-  await act(async () => root.unmount());
+  await act(async () => root?.unmount());
+  root = undefined;
   vi.unstubAllGlobals();
 });
 
@@ -117,6 +133,42 @@ describe('BUG-158 Recent files and Continue working on an open Dashboard', () =>
     expect(app.recentRequests).toBe(1);
     await show({ isProjectsLoading: false, projects: [SHOP, BLOG] });
     expect(app.recentRequests).toBe(2);
+  });
+
+  it('are requested at once and shown when the Projects are there, without waiting for a second answer', async () => {
+    const answers = holdAnswers();
+    await open({ isProjectsLoading: true, projects: [] });
+    expect(app.recentRequests).toBe(1);
+
+    await show({ isProjectsLoading: false, projects: [SHOP, BLOG] });
+    await answers[0](ORDERS, POSTS);
+    expect(recentFiles()).toEqual(['Orders', 'Posts']);
+  });
+
+  it('stay on screen while the Projects reload', async () => {
+    await show({ isProjectsLoading: true });
+    expect(recentFiles()).toEqual(['Orders', 'Posts']);
+    expect(continueWorking()).toEqual(['Orders']);
+  });
+
+  it('ignore an older answer that arrives after a newer one', async () => {
+    const answers = holdAnswers();
+    await show({ projects: [SHOP, BLOG] });
+    await show({ projects: [BLOG] });
+    await answers[1](POSTS);
+    await answers[0](ORDERS, POSTS);
+    expect(recentFiles()).toEqual(['Posts']);
+  });
+
+  it('ignore an answer for the Team that was left', async () => {
+    const answers = holdAnswers();
+    await show({ projects: [SHOP, BLOG] });
+    await show({ teamScopeVersion: 1, projects: [] });
+    await answers[0](ORDERS, POSTS);
+    expect(recentFiles()).toEqual([]);
+
+    await answers[1](file(9, 'Plans', BLOG));
+    expect(recentFiles()).toEqual(['Plans']);
   });
 
   it('never show the files of the Team that was left', async () => {

@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
   FileText,
@@ -155,35 +155,44 @@ export function DashboardRoute() {
   const userName = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || '';
   const [serverRecentDocs, setServerRecentDocs] = useState<any[] | null>(null);
   const [recentReady, setRecentReady] = useState(false);
+  // Requests are numbered: an answer is used only when it is newer than `settled`.
+  const recentRequests = useRef({ sent: 0, settled: 0 });
 
-  // Only another user or Team clears the list; a refresh keeps it on screen until the new one arrives.
-  useEffect(() => {
+  // Only another user or Team clears the lists, before the screen is painted, and drops the answers still on their way.
+  useLayoutEffect(() => {
     if (ctx.isGuest) return;
     setServerRecentDocs(null);
     setRecentReady(!user);
+    const requests = recentRequests.current;
+    return () => { requests.settled = requests.sent; };
   }, [ctx.isGuest, ctx.teamScopeVersion, user]);
 
-  // Creating, deleting or restoring a file or Project, by an AI agent too, reloads the Projects (BUG-158).
+  // Creating, deleting or restoring a file or Project, or applying an approved AI agent change, reloads the Projects
+  // (BUG-158). The first request does not wait for them, and their arrival does not drop its answer.
   useEffect(() => {
-    if (ctx.isGuest || !user || ctx.isProjectsLoading) return;
+    if (ctx.isGuest || !user) return;
 
-    let cancelled = false;
+    const requests = recentRequests.current;
+    const request = ++requests.sent;
     const fetchRecentFiles = async () => {
       try {
         const response = await apiFetch('/api/search/recent');
         if (!response.ok) return;
         const body = await response.json();
-        if (!cancelled) setServerRecentDocs(Array.isArray(body.data) ? body.data : []);
+        if (request <= requests.settled) return;
+        requests.settled = request;
+        setServerRecentDocs(Array.isArray(body.data) ? body.data : []);
+        setRecentReady(true);
       } catch {
         // Keep local dashboard data as a fallback if the API is unavailable.
       } finally {
-        if (!cancelled) setRecentReady(true);
+        // A failed request only ends the wait when no newer one can still answer.
+        if (request > requests.settled && request === requests.sent) setRecentReady(true);
       }
     };
 
     void fetchRecentFiles();
-    return () => { cancelled = true; };
-  }, [ctx.isGuest, ctx.isProjectsLoading, ctx.projects, ctx.teamScopeVersion, user]);
+  }, [ctx.isGuest, ctx.projects, ctx.teamScopeVersion, user]);
 
   // 10 most recently edited items across all types
   const recentDocs = useMemo(() => {
@@ -315,7 +324,8 @@ export function DashboardRoute() {
 
   // Show empty state as soon as projects are loaded and empty —
   // don't wait for documents to finish loading
-  const dashboardReady = !isLoading && recentReady;
+  // After the first load a reload of the Projects keeps the content on screen (BUG-158).
+  const dashboardReady = recentReady && (initialLoadDone || !isLoading);
   const isEmpty = dashboardReady && totalDocs === 0 && !serverRecentDocs?.length;
 
   // Show dashboard content as soon as we have projects or documents
