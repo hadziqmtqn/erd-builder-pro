@@ -6,7 +6,7 @@ import {
   Quote, Code, DatabaseZap, Table as TableIcon,
   Image as ImageIcon, Smile, 
   Minus, Type, Search, ChevronRight,
-  ChevronLeft, Undo, Redo, Columns,
+  ChevronLeft, Columns,
   Layout, Trash2, ChevronDown, Tag,
   Calendar as CalendarIcon, Database, GitBranch, PenTool, PanelRightOpen} from 'lucide-react';
 import * as LucideIcons from 'lucide-react';
@@ -15,7 +15,7 @@ import { isInstalledApp } from '@/lib/api';
 import { shortcutLabel } from '@/lib/shortcuts';
 import { motion } from 'framer-motion';
 
-interface SlashMenuItem {
+export interface SlashMenuItem {
   title: string;
   icon: React.ReactNode;
   shortcut?: string;
@@ -36,9 +36,9 @@ interface SlashMenuProps {
   onRequestCompanion?: (type: 'erd' | 'flowchart' | 'drawing', editor: any, range: { from: number; to: number }) => void;
 }
 
-const CATEGORIES = ["Basic blocks", "Lists", "Media", "Organization", "Advanced", "History"];
+const CATEGORIES = ["Basic blocks", "Lists", "Media", "Organization", "Advanced"];
 
-const MAIN_ITEMS: SlashMenuItem[] = [
+export const MAIN_ITEMS: SlashMenuItem[] = [
   // Basic blocks
   { title: 'Text', icon: <Type className="w-4 h-4" />, shortcut: '⌥⌘0', category: 'Basic blocks', command: (editor, range) => editor.chain().focus().deleteRange(range).setParagraph().run() },
   { title: 'Heading 1', icon: <Heading1 className="w-4 h-4" />, shortcut: '⌥⌘1', category: 'Basic blocks', command: (editor, range) => editor.chain().focus().deleteRange(range).setNode('heading', { level: 1 }).run() },
@@ -85,11 +85,11 @@ const MAIN_ITEMS: SlashMenuItem[] = [
     category: 'Advanced',
     children: [
       { title: 'Insert Table', icon: <Layout className="w-4 h-4" />, shortcut: '⌥⌘T', command: (editor, range) => editor.chain().focus().deleteRange(range).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
-      { title: 'Add Column', icon: <Columns className="w-4 h-4" />, command: (editor) => editor.chain().focus().addColumnAfter().run() },
-      { title: 'Delete Column', icon: <Columns className="w-4 h-4 text-destructive" />, command: (editor) => editor.chain().focus().deleteColumn().run() },
-      { title: 'Add Row', icon: <Layout className="w-4 h-4" />, command: (editor) => editor.chain().focus().addRowAfter().run() },
-      { title: 'Delete Row', icon: <Layout className="w-4 h-4 text-destructive" />, command: (editor) => editor.chain().focus().deleteRow().run() },
-      { title: 'Delete Table', icon: <Trash2 className="w-4 h-4 text-destructive" />, command: (editor) => editor.chain().focus().deleteTable().run() },
+      { title: 'Add Column', icon: <Columns className="w-4 h-4" />, command: (editor, range) => editor.chain().focus().deleteRange(range).addColumnAfter().run() },
+      { title: 'Delete Column', icon: <Columns className="w-4 h-4 text-destructive" />, command: (editor, range) => editor.chain().focus().deleteRange(range).deleteColumn().run() },
+      { title: 'Add Row', icon: <Layout className="w-4 h-4" />, command: (editor, range) => editor.chain().focus().deleteRange(range).addRowAfter().run() },
+      { title: 'Delete Row', icon: <Layout className="w-4 h-4 text-destructive" />, command: (editor, range) => editor.chain().focus().deleteRange(range).deleteRow().run() },
+      { title: 'Delete Table', icon: <Trash2 className="w-4 h-4 text-destructive" />, command: (editor, range) => editor.chain().focus().deleteRange(range).deleteTable().run() },
     ]
   },
 
@@ -99,10 +99,6 @@ const MAIN_ITEMS: SlashMenuItem[] = [
     category: 'Advanced',
     command: (editor, range) => editor.chain().focus().deleteRange(range).insertContent({ type: 'calendar', attrs: { date: new Date().toISOString(), autoOpen: true } }).run()
   },
-
-  // History
-  { title: 'Undo', icon: <Undo className="w-4 h-4" />, shortcut: '⌘Z', category: 'History', command: (editor, range) => { editor.chain().focus().deleteRange(range).run(); editor.commands.undo(); } },
-  { title: 'Redo', icon: <Redo className="w-4 h-4" />, shortcut: '⌘Y', category: 'History', command: (editor, range) => { editor.chain().focus().deleteRange(range).run(); editor.commands.redo(); } },
 ];
 
 export const SlashMenu: React.FC<SlashMenuProps> = ({ 
