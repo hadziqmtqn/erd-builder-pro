@@ -87,6 +87,8 @@ COPY --from=build /app/dist ./dist
 # Copy server files
 COPY --from=build /app/server ./server
 COPY --from=build /app/scripts/reset-password.ts ./scripts/reset-password.ts
+# A Restore of an older SQLite backup creates the tables and indexes added since from this file (BUG-213)
+COPY --from=build /app/scripts/schema.sql ./scripts/schema.sql
 # Copy shared types (used by server indirectly via type resolution)
 COPY --from=build /app/shared ./shared
 # The server imports parsers and diagram helpers from src/ at runtime (MCP changes, schema check/diff); tsx loads them from source

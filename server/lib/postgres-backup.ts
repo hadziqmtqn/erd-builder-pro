@@ -1,4 +1,3 @@
-import type { Backup } from "@prisma/client";
 import { createReadStream, createWriteStream } from "node:fs";
 import { stat, unlink } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
@@ -6,8 +5,6 @@ import { createGunzip, createGzip } from "node:zlib";
 import { BackupError } from "./backup-error.js";
 import { logger } from "./logger.js";
 import { startPostgresTool } from "./postgres-tools.js";
-import { prisma } from "./prisma.js";
-import { applySchemaMigrations, backfillUids } from "./startup-migration.js";
 
 /** Writes the whole database to a gzipped SQL file and returns its size. A failed backup leaves no file. */
 export async function dumpPostgres(outputPath: string): Promise<number> {
@@ -152,21 +149,4 @@ export async function restorePostgres(scriptPath: string): Promise<void> {
   ]);
   psql.stdout.resume();
   await psql.finished;
-}
-
-/**
- * A backup of an older version brings its older tables back, so they get the same update as at the start of the server.
- * The list of backups describes files on the disk and not the content of the database: it stays as it was before the
- * Restore, or the safety backup would be missing from it.
- */
-export async function finishPostgresRestore(backups: Backup[]): Promise<void> {
-  await applySchemaMigrations();
-  await backfillUids();
-  if (!prisma) return;
-  const users = new Set((await prisma.user.findMany({ select: { id: true } })).map((user) => user.id));
-  const kept = backups.filter((backup) => !backup.userId || users.has(backup.userId));
-  await prisma.$transaction([prisma.backup.deleteMany(), prisma.backup.createMany({ data: kept })]);
-  if (kept.length < backups.length) {
-    logger.warn({ count: backups.length - kept.length }, "Backups of users that are not in the restored database left the list; their files are still on the disk");
-  }
 }

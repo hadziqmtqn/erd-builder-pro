@@ -1,6 +1,9 @@
 import { supabase, isDesktopInstall, isDesktopMode, isGuestAiEnabled, isLocalPostgres, isPlaygroundMode, useLocalAuth, getInstallMode, getSsoConfig, isSsoAuthMode } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
 import {
+  DESKTOP_DEFAULT_EMAIL,
+  DESKTOP_DEFAULT_PASSWORD,
+  findOrCreateDesktopUser,
   hashPassword,
   verifyPassword,
   createSession,
@@ -11,10 +14,6 @@ import { isDbReady } from "../../lib/db-state.js";
 import { loginLockoutDurationMs } from "../../lib/auth-rate-limit.js";
 import { canUserLogin } from "../teams/service.js";
 import { logger } from "../../lib/logger.js";
-
-/** Desktop default credentials — embedded in the bundled app, not a secret. */
-const DESKTOP_DEFAULT_EMAIL = "admin@local.dev";
-const DESKTOP_DEFAULT_PASSWORD = "admin123";
 
 // ── Auth Config ──
 
@@ -242,19 +241,7 @@ export async function ensureDesktopUser(): Promise<{
   if (!prisma || !isDesktopInstall()) return null;
 
   try {
-    let user = await prisma.user.findFirst({
-      where: { email: DESKTOP_DEFAULT_EMAIL } as any,
-    });
-
-    if (!user) {
-      user = await prisma.user.create({
-        data: {
-          email: DESKTOP_DEFAULT_EMAIL,
-          name: "Admin",
-          password: hashPassword(DESKTOP_DEFAULT_PASSWORD),
-        } as any,
-      });
-    }
+    const user = await findOrCreateDesktopUser();
 
     const token = await createSession(
       (user as any).id,
