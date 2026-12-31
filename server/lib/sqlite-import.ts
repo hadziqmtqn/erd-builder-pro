@@ -38,7 +38,7 @@ function isSqliteFile(buffer: Buffer): boolean {
   return buffer.length > SQLITE_MAGIC.length && buffer.subarray(0, SQLITE_MAGIC.length).equals(SQLITE_MAGIC);
 }
 
-function assertApplicationDatabase(db: Database.Database): void {
+export function assertApplicationDatabase(db: Database.Database): void {
   const integrity = db.pragma("integrity_check", { simple: true });
   if (integrity !== "ok") throw new Error("SQLite integrity check failed");
 

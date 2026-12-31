@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiFetch, getApiBaseUrl } from "@/lib/api";
+import { libraryUsageMessage } from "@/lib/library-usage";
 
 type LibraryItem = {
   key: string;
@@ -70,11 +71,8 @@ export function LibraryRoute() {
     if (selected.length === 1) {
       const response = await apiFetch(`/api/library/usage?key=${encodeURIComponent(selected[0].key)}`);
       const body = await response.json().catch(() => ({ documents: [] }));
-      if (body.documents?.length) {
-        const names = body.documents.map((doc: { title: string; isDeleted: boolean }) => doc.title + (doc.isDeleted ? " (in Trash)" : "")).join(", ");
-        toast.error(`This image is still used by: ${names}. Remove it from those documents first.`);
-        return;
-      }
+      const inUse = libraryUsageMessage(body);
+      if (inUse) { toast.error(inUse); return; }
     }
     setPending({
       items: selected,

@@ -31,8 +31,8 @@ interface DbClientSteps {
 }
 
 /**
- * Makes the DB Client of a SQLite account that was created a moment ago. When that fails, the account goes again:
- * Edit changes only the account, not the file its database points to, so nobody could repair it (BUG-137).
+ * Makes the DB Client of a SQLite account that was created a moment ago. When that fails, the account goes again, so
+ * that the file can be corrected in the same form and Create does not make a second account (BUG-137).
  */
 export async function addSqliteDbClient(steps: DbClientSteps): Promise<{ uid: string } | { accountRemoved: boolean }> {
   const catalog = await steps.createCatalog();

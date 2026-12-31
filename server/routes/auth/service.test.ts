@@ -28,6 +28,8 @@ vi.mock("../../lib/prisma.js", () => ({
   },
 }));
 vi.mock("../../lib/desktop-auth.js", () => ({
+  DESKTOP_DEFAULT_EMAIL: "admin@local.dev",
+  DESKTOP_DEFAULT_PASSWORD: "admin",
   hashPassword: vi.fn(),
   verifyPassword: mocks.verifyPassword,
   createSession: mocks.createSession,

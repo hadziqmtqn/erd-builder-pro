@@ -1,7 +1,7 @@
 {
   "name": "erd-builder-pro",
   "private": true,
-  "version": "3.5.12-rc.3",
+  "version": "3.5.12",
   "type": "module",
   "scripts": {
     "dev": "npm run db:generate:pg && cross-env NODE_ENV=development NODE_USE_SYSTEM_CA=1 tsx watch server/dev.ts",
@@ -22,7 +22,7 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test": "npm run test:pg && npm run test:sqlite",
-    "test:pg": "npm run db:generate:pg:local && vitest run --exclude server/lib/db-client-migration.test.ts --exclude server/routes/entity-changes/service.test.ts --exclude server/mcp/proposals.test.ts --exclude server/routes/lost-save-answer.test.ts",
+    "test:pg": "npm run db:generate:pg:local && vitest run --exclude server/lib/db-client-migration.test.ts --exclude server/routes/entity-changes/service.test.ts --exclude server/mcp/proposals.test.ts --exclude server/routes/lost-save-answer.test.ts --exclude server/lib/sqlite-restore.test.ts",
     "test:sqlite": "node scripts/test-sqlite.mjs",
     "test:db-client:integration": "cross-env DB_CLIENT_INTEGRATION=1 vitest run --no-file-parallelism server/lib/db-connectors/integration.test.ts server/lib/db-connectors/postgresql-default.integration.test.ts server/lib/db-connectors/index-definition.integration.test.ts server/lib/db-connectors/postgresql-foreign-key.integration.test.ts server/lib/db-connectors/exact-values.integration.test.ts server/lib/db-connectors/import-sql.integration.test.ts server/lib/db-connectors/postgresql-dump.integration.test.ts server/mcp/query-values.integration.test.ts server/lib/local-backup.integration.test.ts",
     "test:watch": "vitest",
@@ -148,7 +148,7 @@
     "tsx": "^4.23.13",
     "turndown": "^7.2.4",
     "tw-animate-css": "^1.4.0",
-    "ws": "^8.23.1",
+    "ws": "^8.23.4",
     "yjs": "^13.6.32",
     "zod": "^4.4.3"
   },
@@ -206,7 +206,7 @@
     "shadcn": {
       "postcss-selector-parser": "^7.1.8"
     },
-    "ws": "^8.23.1",
+    "ws": "^8.23.4",
     "@prisma/adapter-better-sqlite3": {
       "better-sqlite3": "$better-sqlite3"
     },
