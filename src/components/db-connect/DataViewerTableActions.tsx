@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Copy, Download, MoreHorizontal, Scissors, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiFetch } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -27,7 +26,8 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ContextMenuItem } from '@/components/ui/context-menu';
 import { DestructiveConfirmationField } from './DestructiveConfirmationField';
-import { csvCell, EXPORT_TIME_ZONE, insertColumns, insertFrame, insertStatement, jsonRow, quoteName as q } from '@/lib/db-row-export';
+import { exportRequest } from '@/lib/db-export-request';
+import { csvCell, EXPORT_TIME_ZONE, foreignKeysSql, identityOverride, insertColumns, insertFrame, insertStatement, jsonRow, quoteName as q, type ForeignKeySql } from '@/lib/db-row-export';
 import { quoteTableName, sqlExportFrame } from './data-viewer-utils';
 
 type Props = {
@@ -54,7 +54,6 @@ const isMysql = (dbType: string | null) => dbType === 'mysql';
 const isPg = (dbType: string | null) => dbType === 'postgresql';
 const downloadName = (name: string) => name.replace(/[^A-Za-z0-9_.-]+/g, '_');
 const EXPORT_PAGE_SIZE = 200;
-const MAX_RATE_LIMIT_RETRIES = 20;
 const delimiterLabel = (value: string) => value === 'tab' ? 'Tab' : value === ';' ? 'Semicolon (;)' : 'Comma (,)';
 const decimalLabel = (value: string) => value === ',' ? 'Comma decimal (,)' : 'Dot decimal (.)';
 
@@ -99,6 +98,17 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
   const exportAbortRef = useRef<AbortController | null>(null);
   const [exportProgress, setExportProgress] = useState<string | null>(null);
 
+  const request = (path: string, body: object, signal: AbortSignal, progress: string) =>
+    exportRequest(`/api/catalogs/${connectionId}/${path}`, body, signal, seconds => setExportProgress(`${progress} (rate limited, retrying in ${seconds}s)`));
+
+  // The SQL of a table, or what the server adds to it after the rows.
+  const fetchTableSql = async (path: string, table: string, signal: AbortSignal) => {
+    const res = await request(path, { table }, signal, table);
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'Failed to fetch table SQL');
+    return body;
+  };
+
   // Reads one table page by page (stable PK order from the server) and hands each page to onPage, so rows are
   // turned into output text immediately instead of being collected for every table at once.
   const forEachPage = async (item: any, signal: AbortSignal, onPage: (cols: string[], rows: RowData[]) => void) => {
@@ -110,26 +120,9 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
     let page = 1;
     let done = 0;
     let total = 0;
-    let rateLimited = 0;
     while (true) {
-      const res = await apiFetch(`/api/catalogs/${connectionId}/records`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ table: name, page, pageSize: EXPORT_PAGE_SIZE, withTotal: page === 1, timeZone: format === 'sql' ? EXPORT_TIME_ZONE : undefined }),
-        signal,
-      });
-      // The API allows 200 requests per minute per IP and a page is 200 rows, so big tables hit 429 mid-export:
-      // wait for the window to reopen and retry the same page instead of losing the whole export.
-      if (res.status === 429 && rateLimited < MAX_RATE_LIMIT_RETRIES) {
-        rateLimited += 1;
-        const seconds = Math.min(Math.max(Number(res.headers.get('Retry-After')) || 10, 1), 60);
-        setExportProgress(`${name}: ${done.toLocaleString()} of ${total.toLocaleString()} rows (rate limited, retrying in ${seconds}s)`);
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(resolve, seconds * 1000);
-          signal.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); }, { once: true });
-        });
-        continue;
-      }
+      const res = await request('records', { table: name, page, pageSize: EXPORT_PAGE_SIZE, withTotal: page === 1, timeZone: format === 'sql' ? EXPORT_TIME_ZONE : undefined }, signal,
+        `${name}: ${done.toLocaleString()} of ${total.toLocaleString()} rows`);
       const data = await res.json();
       if (!res.ok) throw new Error(`${name}: ${data.error || 'Failed to fetch records'} after ${done} rows`);
       if (page === 1) total = Number(data.total || 0);
@@ -142,41 +135,40 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
     }
   };
 
-  const exportTable = async (item: any, signal: AbortSignal, parts: string[]) => {
+  const exportTable = async (item: any, signal: AbortSignal, parts: string[], foreignKeys: ForeignKeySql[]) => {
     const name = item.table_name;
     const picked: string[] = singleExport ? selectedColumns : (item.columns || []).map((col: any) => String(col.name || '')).filter(Boolean);
     const csvDelimiter = delimiter === 'tab' ? '\t' : delimiter;
     if (format === 'sql' && includeStructure) {
-      const res = await apiFetch(`/api/catalogs/${connectionId}/structure/sql`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ table: name }),
-        signal,
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || 'Failed to fetch table SQL');
+      const body = await fetchTableSql('structure/sql', name, signal);
       parts.push(body.sql, '\n');
+      foreignKeys.push(...(body.foreign_keys || []));
     }
     if (format === 'sql' && !includeContents) return;
     let wroteHeader = false;
     let rowCount = 0;
     // Rows from the records table were read in the time zone of the server, which only the server knows.
     const frame = insertFrame(dbType, rowsOverride ? null : EXPORT_TIME_ZONE);
-    // Until BUG-168, CREATE TABLE of PostgreSQL makes a generated column a plain one, which then needs its value.
-    const skipsGenerated = !(isPg(dbType) && includeStructure);
+    let written: string[] = [];
     await forEachPage(item, signal, (pageCols, rows) => {
       const cols = picked.length ? picked : pageCols;
-      const written = skipsGenerated ? insertColumns(item, cols) : cols;
+      written = insertColumns(item, cols);
+      const override = identityOverride(item, written);
       if (format === 'sql' && !written.length) return;
       if (format === 'csv' && !wroteHeader) { parts.push(cols.join(csvDelimiter)); wroteHeader = true; }
       for (const row of rows) {
         if (format === 'json') parts.push(rowCount ? ',\n' : '\n', jsonRow(cols, row, singleExport ? '  ' : '    '));
         else if (format === 'csv') parts.push('\n', cols.map(col => csvCell(row[col], csvDelimiter, decimal)).join(csvDelimiter));
-        else parts.push(rowCount ? '' : frame.start, insertStatement(dbType, quoteTableName(dbType, item), written, row), '\n');
+        else parts.push(rowCount ? '' : frame.start, insertStatement(dbType, quoteTableName(dbType, item), written, row, override), '\n');
         rowCount += 1;
       }
     });
     if (format === 'sql' && rowCount) parts.push(frame.end);
+    // Asked after the rows, so that a row added in the meantime counts too.
+    if (format === 'sql' && includeStructure && isPg(dbType)) {
+      const { sequences } = await fetchTableSql('structure/sequences', name, signal);
+      for (const { column, sql } of sequences) if (written.includes(column)) parts.push(sql, '\n');
+    }
     if (format === 'csv' && !wroteHeader) parts.push(picked.join(csvDelimiter));
     if (format === 'json') return rowCount;
   };
@@ -196,21 +188,23 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
       // Tables run one after another; the file is assembled from text parts, never from all rows held at once.
       const frame = format === 'sql' ? sqlExportFrame(dbType) : { start: '', end: '' };
       const parts: string[] = [frame.start];
+      const foreignKeys: ForeignKeySql[] = [];
       const multiJson = format === 'json' && !singleExport;
       if (multiJson) parts.push('{');
       for (const [index, item] of targetTables.entries()) {
         if (format === 'json') {
           if (multiJson) parts.push(index ? ',\n  ' : '\n  ', JSON.stringify(item.table_name), ': ');
           parts.push('[');
-          const rows = await exportTable(item, controller.signal, parts);
+          const rows = await exportTable(item, controller.signal, parts, foreignKeys);
           parts.push(rows ? `\n${multiJson ? '  ' : ''}]` : ']');
         } else {
           if (index) parts.push('\n\n');
-          await exportTable(item, controller.signal, parts);
+          await exportTable(item, controller.signal, parts, foreignKeys);
         }
       }
       if (multiJson) parts.push(targetTables.length ? '\n}' : '}');
-      parts.push(frame.end);
+      // Chosen rows can point to rows of the same table that are not in the file.
+      parts.push(foreignKeysSql(foreignKeys, rowsOverride && includeContents ? [] : targetTables.map(item => item.table_name)), frame.end);
       const ext = format === 'sql' ? 'sql' : format;
       let blob = new Blob(parts, { type: format === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8' });
       if (format === 'sql' && gzip) blob = await gzipBlob(blob);

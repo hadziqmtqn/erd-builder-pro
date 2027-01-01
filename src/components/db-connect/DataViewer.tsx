@@ -23,6 +23,7 @@ import ConfirmModal from '@/components/ConfirmModal';
 import { useSetActionContextData } from '@/contexts/AIActionContext';
 import { buildDbClientTableContext } from '@/lib/db-client-ai-context';
 import { foreignKeysWithinDatabase } from '@/lib/db-client-schema';
+import type { ForeignKeySql } from '@/lib/db-row-export';
 import { uniqueIndexesDroppedWithColumn } from '../../../shared/db-client-indexes';
 
 interface DataViewerProps { connectionId: number; stateKey?: string; onDbTypeChange?: (dbType: string | null) => void; /** False while Query/ERD is shown: hidden Data must not react to shortcuts or toolbar events. */ active?: boolean; } type DataViewerView = 'data' | 'structure';
@@ -201,7 +202,7 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load table SQL');
-      setStructureSql(data.sql || '');
+      setStructureSql([data.sql, ...(data.foreign_keys || []).map((key: ForeignKeySql) => key.sql)].filter(Boolean).join('\n\n'));
     } catch (err: any) {
       toast.error(err.message || 'Failed to load table SQL');
       setStructureSql('');

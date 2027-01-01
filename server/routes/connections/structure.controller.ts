@@ -7,7 +7,7 @@ import { buildCatalogConnectionInfo } from "./middleware.js";
 import { assertDestructiveAllowed, assertWritable } from "../../lib/db-connectors/security.js";
 import * as catalogsService from "./catalogs.service.js";
 import { quoteIdentifier, tableSqlFor } from "./record-helpers.js";
-import { buildConstraintStatements, buildCreateTableSql, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
+import { buildConstraintStatements, buildStructureStatements, removedEnumValues } from "./structure-helpers.js";
 import { buildIndexStatements } from "./structure-index.js";
 import { isPlainUtf8, sendCharsets, unreadableFile, type MySqlCharset } from "./mysql-import-charset.js";
 import { settingsToRun } from "./mysql-settings.js";
@@ -275,50 +275,6 @@ export async function updateStructure(req: ExpressRequest, res: ExpressResponse)
     logger.error({ err }, "Error updating structure");
     const status = /Safe Mode|Type ".*" to confirm/.test(err.message) ? 403 : 500;
     res.status(status).json({ error: `Failed to update structure: ${err.message}` });
-  }
-}
-
-export async function getStructureSql(req: ExpressRequest, res: ExpressResponse) {
-  const userId = (req as any).user.id;
-  const { id } = req.params;
-  const { table } = req.body;
-
-  if (!table?.trim()) return res.status(400).json({ error: "table name is required" });
-
-  try {
-    const catalog = await catalogsService.findCatalogById(id, userId);
-    if (!catalog) return res.status(404).json({ error: "Catalog not found" });
-
-    const info = buildCatalogConnectionInfo(catalog);
-    const connector = getConnector(info.type);
-    const { client, release } = await connector.connect(info);
-
-    try {
-      const schema = await fetchSchemaForClient(client, info);
-      const tableSchema = schema.find((item: any) => item.table_name === table);
-      if (!tableSchema) return res.status(400).json({ error: "Invalid table name" });
-
-      if (info.type === "mysql") {
-        const [rows] = await (client as any).execute(`SHOW CREATE TABLE \`${String(table).replace(/`/g, "``")}\``);
-        const createTable = rows?.[0]?.["Create Table"];
-        return res.json({ sql: createTable ? `${createTable};` : buildCreateTableSql(info.type, tableSchema) });
-      }
-
-      if (info.type === "sqlite") {
-        // The index of a UNIQUE or PRIMARY KEY rule has no statement of its own: it is in that of the table.
-        const rows = (client as any).exec("SELECT sql FROM sqlite_master WHERE type IN ('table', 'index') AND tbl_name = ? AND sql IS NOT NULL ORDER BY type DESC, rowid", [String(table)]);
-        // SQLite keeps a comment at the end of a statement, which would hide the semicolon.
-        const statements: string[] = (rows[0]?.values || []).map(([sql]: [string]) => /--.*$/.test(sql) ? `${sql}\n;` : `${sql};`);
-        return res.json({ sql: statements.join("\n\n") || buildCreateTableSql(info.type, tableSchema) });
-      }
-
-      res.json({ sql: buildCreateTableSql(info.type, tableSchema) });
-    } finally {
-      release();
-    }
-  } catch (err: any) {
-    logger.error({ err }, "Error fetching structure SQL");
-    res.status(500).json({ error: `Failed to fetch structure SQL: ${err.message}` });
   }
 }
 

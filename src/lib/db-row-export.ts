@@ -1,7 +1,9 @@
 import { cellJson, cellText } from './db-cell.js';
 
 type Row = Record<string, any>;
-type TableColumns = { columns?: { name: string; is_generated?: boolean; extra?: string | null }[] };
+type TableColumns = { columns?: { name: string; is_generated?: boolean; extra?: string | null; generated_sql?: string | null }[] };
+/** A foreign key as its own statement. `ref_table` is the `table_name` of the parent. */
+export type ForeignKeySql = { ref_table: string; sql: string };
 
 export const quoteName = (dbType: string | null, name: string) =>
   dbType === 'mysql' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
@@ -30,8 +32,12 @@ export function insertColumns(table: TableColumns | undefined, columns: string[]
   return columns.filter(name => writable.has(name));
 }
 
-export const insertStatement = (dbType: string | null, quotedTable: string, columns: string[], row: Row) =>
-  `INSERT INTO ${quotedTable} (${columns.map(name => quoteName(dbType, name)).join(', ')}) VALUES (${columns.map(name => sqlLiteral(dbType, row[name])).join(', ')});`;
+/** What an INSERT needs before VALUES: PostgreSQL refuses an id for a column that is GENERATED ALWAYS AS IDENTITY without it. */
+export const identityOverride = (table: TableColumns | undefined, columns: string[]) =>
+  table?.columns?.some(column => column.generated_sql === 'GENERATED ALWAYS AS IDENTITY' && columns.includes(column.name)) ? ' OVERRIDING SYSTEM VALUE' : '';
+
+export const insertStatement = (dbType: string | null, quotedTable: string, columns: string[], row: Row, override = '') =>
+  `INSERT INTO ${quotedTable} (${columns.map(name => quoteName(dbType, name)).join(', ')})${override} VALUES (${columns.map(name => sqlLiteral(dbType, row[name])).join(', ')});`;
 
 /** The time zone that a SQL export reads MySQL rows in, and that its file sets before it writes them again. */
 export const EXPORT_TIME_ZONE = '+00:00';
@@ -49,6 +55,19 @@ export function insertFrame(dbType: string | null, timeZone: string | null) {
     start: `SET sql_mode='STRICT_ALL_TABLES,NO_AUTO_VALUE_ON_ZERO,ALLOW_INVALID_DATES'${timeZone ? `, time_zone='${timeZone}'` : ''};\n`,
     end: timeZone ? 'SET time_zone=DEFAULT;\n' : '',
   };
+}
+
+/**
+ * The foreign keys of a PostgreSQL file, for its end: a key can point to a later table, and two tables to each other.
+ * `tables` are the ones that the file has with all their rows. A key to another table would stop the file in an empty
+ * database, so it is only there as a comment.
+ */
+export function foreignKeysSql(keys: ForeignKeySql[], tables: string[]): string {
+  const added = keys.filter(key => tables.includes(key.ref_table)).map(key => `${key.sql}\n`);
+  // A name can have a line end, which would end the comment.
+  const left = keys.filter(key => !tables.includes(key.ref_table)).map(key => `-- ${key.sql.replace(/[\r\n]+/g, ' ')}\n`);
+  if (left.length) left.unshift('-- Foreign keys that are left out, because this file does not have all the rows they point to:\n');
+  return [...added, ...left].map((line, index) => index ? line : `\n${line}`).join('');
 }
 
 /** One row of a JSON export, a column on each line, indented to sit inside the array around it. */
