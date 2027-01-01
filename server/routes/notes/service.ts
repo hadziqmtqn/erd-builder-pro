@@ -6,6 +6,7 @@ import { isDesktopMode, isLocalPostgres } from "../../lib/config.js";
 import { createPersonalFile } from "../../lib/personal-file-quota.js";
 import { commentableFileIdentifierWhere, currentTeamScope, ownFileIdentifierWhere, editableFileIdentifierWhere, fileIdentifierWhere, fileScopeWhere, projectScopeWhere } from "../../lib/team-scope.js";
 import { isForeignProjectMove } from "../../lib/project-access.js";
+import { PUBLICLY_SHARED } from "../../lib/share-access.js";
 import { replacePrivateStorageUrls } from "../../lib/storage-access.js";
 import { versionedWhere } from "../../lib/versioned-write.js";
 import { compareWithLastSave, lastSave, versionAndLastSave, type SaveId } from "../../lib/last-save.js";
@@ -338,7 +339,7 @@ export async function permanentDeleteNote(id: number) {
 
 export async function getPublicNote(uid: string) {
   return prisma?.note.findUnique({
-    where: { uid },
+    where: { uid, ...PUBLICLY_SHARED },
     include: { project: { select: { name: true, isDeleted: true } } },
   });
 }

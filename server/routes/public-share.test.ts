@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // PostgreSQL installs have no Supabase client, so the owner check must read the local session (BUG-142).
 const mocks = vi.hoisted(() => ({
-  file: {} as Record<string, unknown>,
+  file: {} as Record<string, unknown> | null,
   teamId: null as string | null,
   getSession: vi.fn(),
   canAccessTeam: vi.fn(),
@@ -46,17 +46,21 @@ import { getPublic as getNote } from "./notes/controller.js";
 
 const yesterday = new Date(Date.now() - 86_400_000);
 
-async function open(getPublic: typeof getNote, session?: string, shareToken?: string) {
+/** Everything a visitor can see of the answer: its status, its body and the headers the route sets. */
+async function answer(getPublic: typeof getNote, session?: string, shareToken?: string) {
   const res: any = {
     code: 200,
-    setHeader: vi.fn(),
+    headers: {} as Record<string, string>,
+    setHeader(name: string, value: string) { this.headers[name] = value; },
     status(code: number) { this.code = code; return this; },
     json(body: unknown) { this.body = body; return this; },
   };
   const headers = shareToken ? { "x-share-token": shareToken } : {};
   await getPublic({ params: { uid: "file-1" }, cookies: session ? { token: session } : {}, headers, query: {} } as any, res);
-  return res.code;
+  return { code: res.code, body: res.body, headers: res.headers };
 }
+
+const open = async (...visit: Parameters<typeof answer>) => (await answer(...visit)).code;
 
 beforeEach(() => {
   mocks.file = { id: 1, uid: "file-1", userId: "owner", projectId: null, project: null, isDeleted: false, isPublic: true, expiryDate: null, shareToken: null };
@@ -79,7 +83,7 @@ describe.each([
   });
 
   it("asks everyone but the owner for the access token", async () => {
-    mocks.file.shareToken = "secret";
+    mocks.file!.shareToken = "secret";
     expect(await open(getPublic, "someone")).toBe(401);
     expect(await open(getPublic, "someone", "wrong")).toBe(401);
     expect(await open(getPublic, "someone", "secret")).toBe(200);
@@ -88,14 +92,14 @@ describe.each([
   });
 
   it("closes an expired link for everyone but the owner", async () => {
-    mocks.file.expiryDate = yesterday;
+    mocks.file!.expiryDate = yesterday;
     expect(await open(getPublic)).toBe(403);
     expect(await open(getPublic, "someone")).toBe(403);
     expect(await open(getPublic, "owner")).toBe(200);
   });
 
   it("treats a creator who can no longer open the Team as any other visitor", async () => {
-    Object.assign(mocks.file, { expiryDate: yesterday, projectId: 7 });
+    Object.assign(mocks.file!, { expiryDate: yesterday, projectId: 7 });
     mocks.teamId = "team-1";
     expect(await open(getPublic, "owner")).toBe(200);
     mocks.canAccessTeam.mockResolvedValue(false);
@@ -104,8 +108,26 @@ describe.each([
   });
 
   it("keeps a private file closed, for its owner too", async () => {
-    mocks.file.isPublic = false;
-    expect(await open(getPublic)).toBe(403);
-    expect(await open(getPublic, "owner")).toBe(403);
+    mocks.file!.isPublic = false;
+    expect(await open(getPublic)).toBe(404);
+    expect(await open(getPublic, "owner")).toBe(404);
+  });
+
+  // Anything that differs from a wrong address tells an outsider that the file exists (BUG-228).
+  it.each([
+    ["a wrong address", null],
+    ["a private file", { isPublic: false }],
+    ["a private file that never had the setting", { isPublic: null }],
+    ["a link that was switched off", { isPublic: false, shareToken: "secret", expiryDate: yesterday }],
+    ["a file in the Trash", { isDeleted: true }],
+    ["a locked file in the Trash", { isDeleted: true, shareToken: "secret" }],
+    ["an expired link to a file in the Trash", { isDeleted: true, expiryDate: yesterday }],
+    ["a file whose Project was deleted", { projectId: 7, project: { name: "Shop", isDeleted: true } }],
+    ["a locked file whose Project was deleted", { projectId: 7, project: { name: "Shop", isDeleted: true }, shareToken: "secret" }],
+  ])("gives the same answer for %s", async (_case, change) => {
+    mocks.file = change && { ...mocks.file, ...change };
+    for (const visitor of [[], ["someone"], ["owner"], ["someone", "secret"]]) {
+      expect(await answer(getPublic, ...visitor)).toEqual({ code: 404, body: { error: "Document not found" }, headers: {} });
+    }
   });
 });

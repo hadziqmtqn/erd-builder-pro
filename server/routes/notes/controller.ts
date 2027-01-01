@@ -13,7 +13,7 @@ import { generateSignedUrl } from "../../lib/storage.js";
 import { privateStorageKeysFromMarkup, replacePrivateStorageUrls } from "../../lib/storage-access.js";
 import { resolveStorage } from "../common/controller.js";
 import { fileAccessRole } from "../../lib/project-access.js";
-import { isShareOwner } from "../../lib/share-access.js";
+import { isPubliclyShared, isShareOwner, publicFileNotFound } from "../../lib/share-access.js";
 
 async function signNoteAssets(note: any): Promise<any> {
   if (!note.content || !note.userId) return note;
@@ -164,17 +164,7 @@ export async function permanentDelete(req: ExpressRequest, res: ExpressResponse)
 export async function getPublic(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
     const note = await notesService.getPublicNote(req.params.uid);
-    if (!note) { res.status(404).json({ error: "Note not found" }); return; }
-
-    if (note.project?.isDeleted) {
-      res.status(404).json({ error: "Note not found (associated project deleted)" }); return;
-    }
-    if (note.isDeleted) {
-      res.status(404).json({ error: "Note not found" }); return;
-    }
-    if (!note.isPublic) {
-      res.status(403).json({ error: "This document is private" }); return;
-    }
+    if (!isPubliclyShared(note)) { publicFileNotFound(res); return; }
 
     if (!(await isShareOwner(req, note))) {
       if (note.expiryDate && new Date(note.expiryDate) < new Date()) {
