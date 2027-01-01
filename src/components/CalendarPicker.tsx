@@ -12,12 +12,10 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { datePickerEndMonth, datePickerStartMonth } from "@/lib/date-picker-range"
 
 // The month and year pickers are react-day-picker's native selects, as in the shadcn Date of Birth example: the browser
 // draws their lists above every layer, so they can never open behind the popover that holds the calendar (BUG-131).
-const thisYear = new Date().getFullYear()
-const startMonth = new Date(thisYear - 50, 0)
-const endMonth = new Date(thisYear + 49, 11)
 
 interface CalendarPickerProps {
   date?: string;
@@ -63,8 +61,8 @@ export function CalendarPicker({
           month={currentMonth}
           onMonthChange={setCurrentMonth}
           captionLayout="dropdown"
-          startMonth={startMonth}
-          endMonth={endMonth}
+          startMonth={datePickerStartMonth}
+          endMonth={datePickerEndMonth}
         />
       </CardContent>
       {!allDay && (
