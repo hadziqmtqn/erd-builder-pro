@@ -1,6 +1,6 @@
 # Build Stage
 # The base is pinned by digest so Dependabot (docker ecosystem) can propose updates (OPS-014).
-FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 
 # Build args for Vite env vars (required)
 ARG VITE_SUPABASE_URL
@@ -38,7 +38,7 @@ COPY . .
 RUN npm run build
 
 # Production Stage
-FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
 RUN node -e 'const [a,b,c]=process.versions.node.split(".").map(Number); if (a*1e6+b*1e3+c < 26012001) { console.error("Node 26.12.1+ is required (SEC-001)."); process.exit(1); }'
 
