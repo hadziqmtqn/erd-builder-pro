@@ -140,10 +140,27 @@ The CLI stores its system database at `~/.erdbpro/data.db`. Updating the npm pac
 
 ## Before You Code
 
-- **Read [`AGENTS.md`](./AGENTS.md)** — contains agent memory about architecture, patterns, bug fixes, and technical decisions. Must be read before making changes.
+- **Read [`AGENTS.md`](./AGENTS.md)** first. It holds the rules that apply to every change, and its table names the file in [`docs/agents/`](./docs/agents/) to read for the part you touch.
 - **Understand Guest Mode**: All data hooks (`useNotes`, `useDiagrams`, `useFlowcharts`, `useDrawings`, `useTrash`, `useProjects`, `useAIChat`) use the `isGuestCheck()` pattern — `isGuestRef.current || sessionStorage.getItem('auth_mode') === 'guest'`. Never use raw `if (isGuest)` — it causes stale closures on initial render.
-- **Database and auth modes**: pure PostgreSQL is the main database. It uses local auth (`useLocalAuth()`), like Desktop/SQLite. Supabase mode (`SUPABASE_URL` is set) is discontinued (DATA-007): it gets no new features, fixes or tests, and its code will be removed in a later release. Official Cloud uses SSO (`AUTH_MODE=sso`). The server reads the session from the `token` cookie in every mode. Do not add `JWT_SECRET` or custom credential env var assumptions.
-- **Keep AGENTS.md updated**: After completing a feature/fix, update `AGENTS.md` with any relevant new patterns.
+- **Database and auth modes**: pure PostgreSQL is the main database. It uses local auth (`useLocalAuth()`), like Desktop/SQLite. Supabase mode (`SUPABASE_URL` is set) is discontinued: it gets no new features, fixes or tests, and its code will be removed in a later release. Official Cloud uses SSO (`AUTH_MODE=sso`). The server reads the session from the `token` cookie in every mode. Do not add `JWT_SECRET` or custom credential env var assumptions.
+- **Most fixes do not change these files.** See [Agent documentation](#agent-documentation).
+
+## Agent documentation
+
+`AGENTS.md` is loaded in every agent session, so each line there costs attention in all other work. Before you add a rule, ask whether someone would break something without it, and whether the code, a test or an error message already says it.
+
+| What you learned | Where it goes |
+|------------------|---------------|
+| A rule for almost every change: security, user data, commands, conventions | `AGENTS.md`. Keep the file under 200 lines |
+| A rule for one feature that the code does not show and that someone could break from another file | The matching file in `docs/agents/`. For a new file, add a row to the table in `AGENTS.md` |
+| Why one function or line is written the way it is | A comment next to that code |
+| Behavior that must stay as it is | A test |
+| What was wrong, how you found it, what you changed | The pull request description |
+
+- Write a rule as an instruction, with a short reason when the reason is not obvious. Name the function or file to use.
+- Leave out roadmap IDs, issue numbers, dates, phases and the story of the bug. Git history has them.
+- Change or remove a rule in the same pull request that makes it untrue. Edit the existing rule instead of adding a second one.
+- Do not load topic files with `@` imports: an import puts the whole file into every session.
 
 ## Code Style
 
