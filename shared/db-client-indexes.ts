@@ -16,3 +16,15 @@ export function uniqueIndexesDroppedWithColumn(dbType: string | null, table: any
     })
     .map((index: any) => index.name);
 }
+/**
+ * The columns MySQL leaves in a composite primary key when it removes one of them. MySQL keeps the primary key on the
+ * remaining columns, making it stricter; PostgreSQL drops the whole primary key instead.
+ */
+export function primaryKeyColumnsAfterColumnDelete(dbType: string | null, table: any, columnName: string): string[] {
+  if (dbType !== 'mysql') return [];
+  const primary = (table?.indexes || []).find((index: any) => index.is_primary);
+  if (!primary) return [];
+  const columns = splitIndexColumns(primary.columns ?? primary.column_name);
+  if (columns.length <= 1 || !columns.includes(columnName)) return [];
+  return columns.filter((column: string) => column !== columnName);
+}

@@ -24,7 +24,7 @@ import { useSetActionContextData } from '@/contexts/AIActionContext';
 import { buildDbClientTableContext } from '@/lib/db-client-ai-context';
 import { foreignKeysWithinDatabase } from '@/lib/db-client-schema';
 import type { ForeignKeySql } from '@/lib/db-row-export';
-import { uniqueIndexesDroppedWithColumn } from '../../../shared/db-client-indexes';
+import { primaryKeyColumnsAfterColumnDelete, uniqueIndexesDroppedWithColumn } from '../../../shared/db-client-indexes';
 
 interface DataViewerProps { connectionId: number; stateKey?: string; onDbTypeChange?: (dbType: string | null) => void; /** False while Query/ERD is shown: hidden Data must not react to shortcuts or toolbar events. */ active?: boolean; } type DataViewerView = 'data' | 'structure';
 export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onDbTypeChange, active = true }: DataViewerProps) {
@@ -552,6 +552,7 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
         recordCount={recordEditor.selectedRowKeys.size}
         tableName={activeTable}
         droppedIndexes={structureEditor.target?.kind === 'column' ? uniqueIndexesDroppedWithColumn(dbType, activeTableSchema, structureEditor.target.columnName) : []}
+        remainingPrimaryKey={structureEditor.target?.kind === 'column' ? primaryKeyColumnsAfterColumnDelete(dbType, activeTableSchema, structureEditor.target.columnName) : []}
       />
       <ConfirmModal
         isOpen={discardRefreshOpen}

@@ -15,17 +15,22 @@ type DataViewerConfirmModalProps = {
   tableName?: string | null;
   /** The indexes that are deleted together with the column. */
   droppedIndexes?: string[];
+  /** The columns MySQL leaves in a composite primary key after the column is deleted. */
+  remainingPrimaryKey?: string[];
 };
 
-function deleteColumnMessage(droppedIndexes: string[]) {
+function deleteColumnMessage(droppedIndexes: string[], remainingPrimaryKey: string[]) {
   const message = 'This column and its data will be permanently deleted';
-  if (droppedIndexes.length === 0) return `${message}.`;
-  return droppedIndexes.length === 1
-    ? `${message}, together with the UNIQUE index ${droppedIndexes[0]} that uses it.`
-    : `${message}, together with the UNIQUE indexes ${droppedIndexes.join(', ')} that use it.`;
+  const indexMessage = droppedIndexes.length === 0
+    ? `${message}.`
+    : droppedIndexes.length === 1
+      ? `${message}, together with the UNIQUE index ${droppedIndexes[0]} that uses it.`
+      : `${message}, together with the UNIQUE indexes ${droppedIndexes.join(', ')} that use it.`;
+  if (remainingPrimaryKey.length === 0) return indexMessage;
+  return `${indexMessage} The primary key of this table becomes (${remainingPrimaryKey.join(', ')}).`;
 }
 
-export function DataViewerConfirmModal({ action, onCancel, onDeleteRecords, onDeleteStructure, confirmationTarget, recordCount = 0, tableName, droppedIndexes = [] }: DataViewerConfirmModalProps) {
+export function DataViewerConfirmModal({ action, onCancel, onDeleteRecords, onDeleteStructure, confirmationTarget, recordCount = 0, tableName, droppedIndexes = [], remainingPrimaryKey = [] }: DataViewerConfirmModalProps) {
   const [confirmation, setConfirmation] = useState('');
   const recordLabel = `${recordCount} record${recordCount === 1 ? '' : 's'}`;
   const recordsMessage = `${recordLabel} selected in ${tableName || 'this table'} will be permanently deleted.`;
@@ -45,7 +50,7 @@ export function DataViewerConfirmModal({ action, onCancel, onDeleteRecords, onDe
       message={action === 'records'
         ? recordsMessage
         : action === 'column'
-          ? deleteColumnMessage(droppedIndexes)
+          ? deleteColumnMessage(droppedIndexes, remainingPrimaryKey)
           : action === 'check'
             ? 'This check constraint will be permanently deleted.'
             : 'This index will be permanently deleted.'}
