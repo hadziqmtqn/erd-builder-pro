@@ -287,7 +287,7 @@
 }
 
 .react-flow__attribution a {
-  color: inherit;
+  color: inherit !important;
 }
 
 .react-flow__attribution {
@@ -317,7 +317,8 @@
 
 /* Inline Code Badge Styling */
 code:not(pre code) {
-  @apply bg-muted text-primary px-1.5 py-0.5 rounded-md font-mono text-[0.85em] border border-border/50;
+  @apply bg-muted text-primary px-1.5 py-0.5 rounded-md font-mono border border-border;
+  font-size: max(0.75rem, 0.85em);
   vertical-align: baseline;
 }
 

@@ -465,7 +465,7 @@ export const AIChatPanel = ({
                     placeholder="Search conversations..."
                     value={sessionSearch}
                     onChange={e => setSessionSearch(e.target.value)}
-                    className="w-full h-8 pl-7 pr-2 text-xs rounded-md border border-border bg-card outline-none focus:border-primary/30 transition-colors"
+                    className="w-full h-8 pl-7 pr-2 text-xs rounded-md border border-border bg-card pointer-coarse:h-11 pointer-coarse:text-base outline-none focus:border-primary/30 transition-colors"
                   />
                 </div>
               )}

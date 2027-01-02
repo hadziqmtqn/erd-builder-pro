@@ -430,7 +430,7 @@ export function DashboardRoute() {
                     onChange={(event) => setRecentQuery(event.target.value)}
                     placeholder="Search files"
                     aria-label="Search recent files"
-                    className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50"
+                    className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-xs outline-none pointer-coarse:h-11 pointer-coarse:text-base placeholder:text-muted-foreground focus:border-primary/50"
                   />
                 </div>
               </div>
