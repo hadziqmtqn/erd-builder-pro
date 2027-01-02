@@ -4,13 +4,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ProjectTabsContext } from '@/contexts/ProjectTabsContext'
 import { useFilePanes } from '@/contexts/FilePanesContext'
 import { projectPath } from '@/hooks/useFileActions'
+import { usePinAction } from '@/hooks/usePinAction'
 import { createdPaneFile, createInFilePane, paneKey } from '@/lib/file-panes'
 import { isTrashed, trashVersion, useTrashVersion } from '@/lib/trashed-files'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { apiFetch } from '@/lib/api'
-import { copyText } from '@/lib/clipboard'
 import { splitBlockedReason } from '@/lib/file-tabs'
 import { rememberFiles } from '@/lib/known-files'
+import { copyFilePath, FILE_ROUTES } from '@/lib/listed-file'
 import { localPersistence } from '@/lib/localPersistence'
 import { notify } from '@/lib/notify'
 import { markFileUsed } from '@/lib/recent-files'
@@ -19,9 +20,6 @@ import { ProjectFileSheets } from './file-tabs/ProjectFileSheets'
 import { NEW_FILE_NAME, type NewFileType, type ProjectTab } from './file-tabs/types'
 
 type FeatureTab = 'notes' | 'erd' | 'flowchart' | 'drawings' | 'db-client'
-
-const ROUTES: Record<FeatureTab, string> = { notes: '/notes', erd: '/diagrams', 'db-client': '/db-client', flowchart: '/flowcharts', drawings: '/drawings' }
-const PATH_LABELS: Record<FeatureTab, string> = { notes: 'Notes', erd: 'ERD Builder', 'db-client': 'DB Client', flowchart: 'Flowcharts', drawings: 'Drawings' }
 
 const getFileName = (file: any) => file.title || file.name || 'Untitled'
 const getFileUid = (file: any) => file.uid || file.id
@@ -113,6 +111,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
   const [searchParams] = useSearchParams()
 
   const trashCount = useTrashVersion()
+  const pinAction = usePinAction()
   const workspace = useWorkspace()
   const {
     user, isGuest, isPublicView, isOnline, projects,
@@ -224,7 +223,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
       void handleDiagramSelect(file.uid)
       return
     }
-    navigate(`${ROUTES[file.type]}/${file.uid}?${new URLSearchParams({ pid: String(projectId) })}`)
+    navigate(`${FILE_ROUTES[file.type]}/${file.uid}?${new URLSearchParams({ pid: String(projectId) })}`)
   }
 
   const create = useCallback(async (type: NewFileType) => {
@@ -262,10 +261,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
     else if (currentView === 'drawings') void updateDrawing(activeFile.uid ?? activeFile.id, name)
   }
   const canRename = currentView !== 'db-client' && isOnline && activeFile?.id != null && !workspace.isReadOnlyFile(activeFile)
-  const copyPath = async (file: ProjectTab) => {
-    if (await copyText(`${PATH_LABELS[file.type]} > ${projectName} > ${file.title}`)) notify.success('File path copied')
-    else notify.error('The path was not copied', { description: 'Your browser did not allow it.' })
-  }
+  const pinOf = ({ type, uid, title }: ProjectTab) => pinAction({ type, uid, title, projectId: String(projectId), projectName: project?.name ?? null })
   const onCreate = isOnline ? (type: NewFileType) => void create(type) : undefined
   const seeAll = () => navigate(projectPath(project))
   const isOpen = (file: ProjectTab) => open.includes(file.key)
@@ -273,7 +269,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
   return <>
     {tabsTarget && createPortal(
       <FileTabBar files={projectFiles} open={open} active={activeKey} projectName={projectName} splitBlocked={splitBlocked} isCreating={isCreating}
-        onSelect={select} onSplit={split} onRename={canRename ? rename : undefined} onCopyPath={file => void copyPath(file)} onCreate={onCreate} onSeeAll={seeAll} />,
+        onSelect={select} onSplit={split} onRename={canRename ? rename : undefined} onCopyPath={file => void copyFilePath(file.type, projectName, file.title)} pinOf={pinOf} onCreate={onCreate} onSeeAll={seeAll} />,
       tabsTarget,
     )}
     <ProjectFileSheets projectName={projectName} files={projectFiles} isOpen={isOpen} onPick={select} onSeeAll={seeAll} onCreate={onCreate} />

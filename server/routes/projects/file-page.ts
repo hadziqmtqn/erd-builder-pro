@@ -81,25 +81,32 @@ export async function listProjectFilePage(userId: string, params: {
   };
 }
 
+export interface ProjectFileCount { files: number; updatedAt: Date | null }
+
 /**
- * How many files each Project in the active workspace has, by Project id, with "null" for the files without one. It
- * counts what the Project page lists, so both show the same number.
+ * How many files each Project in the active workspace has and when the last one changed, by Project id, with "null" for
+ * the files without one. It counts what the Project page lists, so both show the same number.
  */
-export async function countProjectFiles(userId: string): Promise<Record<string, number>> {
+export async function countProjectFiles(userId: string): Promise<Record<string, ProjectFileCount>> {
   if (!prisma) throw new Error("Database connection not available");
   const db = prisma as any;
   const where = { AND: [fileScopeWhere(userId), { isDeleted: false }, { OR: [{ projectId: null }, { project: { isDeleted: false } }] }] };
-  const blankOnly = { AND: [...where.AND, { OR: [{ sourceType: null }, { sourceType: { not: "production_db" } }] }] };
-  const queries: Record<ProjectFileType, () => Promise<Array<{ projectId: number | null; _count: { _all: number } }>>> = {
-    notes: () => db.note.groupBy({ by: ["projectId"], where, _count: { _all: true } }),
-    erd: () => db.diagram.groupBy({ by: ["projectId"], where: blankOnly, _count: { _all: true } }),
-    flowchart: () => db.flowchart.groupBy({ by: ["projectId"], where, _count: { _all: true } }),
-    drawings: () => db.drawing.groupBy({ by: ["projectId"], where, _count: { _all: true } }),
-    "db-client": async () => (isDesktopInstall() ? db.dbClient.groupBy({ by: ["projectId"], where, _count: { _all: true } }) : []),
+  const ownErds = { AND: [...where.AND, { OR: [{ sourceType: null }, { sourceType: { not: "production_db" } }] }] };
+  const count = (model: any, filter: object = where) => model.groupBy({ by: ["projectId"], where: filter, _count: { _all: true }, _max: { updatedAt: true } });
+  const queries: Record<ProjectFileType, () => Promise<Array<{ projectId: number | null; _count: { _all: number }; _max: { updatedAt: Date | null } }>>> = {
+    notes: () => count(db.note),
+    erd: () => count(db.diagram, ownErds),
+    flowchart: () => count(db.flowchart),
+    drawings: () => count(db.drawing),
+    "db-client": async () => (isDesktopInstall() ? count(db.dbClient) : []),
   };
   const allowed = await Promise.all(PROJECT_FILE_TYPES.map(hasFileType));
   const groups = await Promise.all(PROJECT_FILE_TYPES.filter((_, index) => allowed[index]).map(fileType => queries[fileType]()));
-  const counts: Record<string, number> = {};
-  for (const { projectId, _count } of groups.flat()) counts[String(projectId)] = (counts[String(projectId)] ?? 0) + _count._all;
+  const counts: Record<string, ProjectFileCount> = {};
+  for (const { projectId, _count, _max } of groups.flat()) {
+    const count = counts[String(projectId)] ??= { files: 0, updatedAt: null };
+    count.files += _count._all;
+    if (_max.updatedAt && (!count.updatedAt || _max.updatedAt > count.updatedAt)) count.updatedAt = _max.updatedAt;
+  }
   return counts;
 }

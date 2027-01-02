@@ -44,6 +44,7 @@ const fileSelect = (type: PinType) => ({
 
 const present = (type: PinType, file: any) => ({
   type,
+  id: file.id,
   uid: String(file.uid ?? file.id),
   title: file[KINDS[type].name],
   userId: file.userId,

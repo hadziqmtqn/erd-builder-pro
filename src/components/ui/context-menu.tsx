@@ -13,6 +13,16 @@ function ContextMenuGroup({ ...props }: ContextMenuPrimitive.Group.Props) {
   return <ContextMenuPrimitive.Group data-slot="context-menu-group" {...props} />
 }
 
+function ContextMenuLabel({ className, ...props }: ContextMenuPrimitive.GroupLabel.Props) {
+  return (
+    <ContextMenuPrimitive.GroupLabel
+      data-slot="context-menu-label"
+      className={cn("px-2.5 pt-1.5 pb-0.75 text-xs font-semibold text-muted-foreground", className)}
+      {...props}
+    />
+  )
+}
+
 const ContextMenuTrigger = React.forwardRef<
   HTMLDivElement,
   ContextMenuPrimitive.Trigger.Props
@@ -122,6 +132,7 @@ function ContextMenuSeparator({ className, ...props }: ContextMenuPrimitive.Sepa
 export {
   ContextMenu,
   ContextMenuGroup,
+  ContextMenuLabel,
   ContextMenuTrigger,
   ContextMenuContent,
   ContextMenuItem,

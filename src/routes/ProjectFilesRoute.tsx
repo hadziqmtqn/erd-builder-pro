@@ -1,109 +1,83 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import {
-  ArrowUpRight, ChevronLeft, ChevronRight, Columns3, DatabaseZap, FolderClosed, FolderOpen,
-  Lock, MoreHorizontal, Pencil, Plus, Search, Trash2,
-} from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Loader2, Lock, Plus } from 'lucide-react';
 
 import { DBConnectPanel } from '@/components/db-connect/DBConnectPanel';
-import { useMoveToTrash } from '@/hooks/useMoveToTrash';
-import { useTrashVersion } from '@/lib/trashed-files';
-import { RenameDocumentDialog } from '@/components/modals/RenameDocumentDialog';
+import { NewFileMenu } from '@/components/file-tabs/NewFileMenu';
+import { NEW_FILE_NAME, type NewFileType } from '@/components/file-tabs/types';
+import { EditFileDialog } from '@/components/modals/EditFileDialog';
+import { fileColumns } from '@/components/project-files/columns';
+import { FILES_OF_TYPE, toProjectFile } from '@/components/project-files/project-file';
+import { ProjectFileCards } from '@/components/project-files/ProjectFileCards';
+import { ProjectFileLines } from '@/components/project-files/ProjectFileLines';
+import { FilesFailed, NoFiles, NoFilesFound } from '@/components/project-files/ProjectFilesMessage';
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES, ProjectFilesPagination } from '@/components/project-files/ProjectFilesPagination';
+import { ProjectFilesTable } from '@/components/project-files/ProjectFilesTable';
+import { ProjectFilesToolbar } from '@/components/project-files/ProjectFilesToolbar';
+import { ProjectHeader } from '@/components/project-files/ProjectHeader';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useAuth } from '@/hooks/useAuth';
-import { useColumnVisibility, type ColumnDef } from '@/hooks/useColumnVisibility';
-import { useProjectFilePage, type ProjectFileRow } from '@/hooks/useProjectFilePage';
-import { apiFetch, isInstalledApp } from '@/lib/api';
-import { FileTypeIcon } from '@/components/FileTypeIcon';
-import { FileRowsSkeleton } from '@/components/FileListSkeleton';
-import { rememberFiles } from '@/lib/known-files';
+import { useColumnVisibility } from '@/hooks/useColumnVisibility';
+import { useFilesView } from '@/hooks/useFilesView';
+import { isLimitedCreator, useListedFileActions } from '@/hooks/useListedFileActions';
+import { useProjectFilePage } from '@/hooks/useProjectFilePage';
+import { isInstalledApp } from '@/lib/api';
+import { useFileEdits } from '@/lib/file-edits';
 import { FILE_TYPES, UNASSIGNED_PROJECT, openCloudPricing, type FileTypeKey } from '@/lib/file-types';
-import { isFileCreator } from '@/lib/fileOwnership';
+import { rememberFiles } from '@/lib/known-files';
+import { FILE_GROUP, filePath, type ListedFile } from '@/lib/listed-file';
+import { countOf, useProjectCounts } from '@/lib/project-counts';
+import { useTrashVersion } from '@/lib/trashed-files';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 
-const PAGE_SIZES = [10, 20, 50, 100];
-
-const FILE_ROUTES: Record<FileTypeKey, string> = {
-  notes: '/notes',
-  erd: '/diagrams',
-  flowchart: '/flowcharts',
-  'db-client': '/db-client',
-  drawings: '/drawings',
-};
-
-// Same wording as the Dashboard's create buttons.
-const CREATE_LABELS: Record<FileTypeKey, string> = {
-  notes: 'New Note', erd: 'New ERD Builder', flowchart: 'New Flowchart', 'db-client': 'New DB Client', drawings: 'New Drawing',
-};
-
-const COLUMNS: ColumnDef[] = [
-  { id: 'name', label: 'Name', defaultVisible: true, hideable: false, width: 'w-[40%]' },
-  { id: 'type', label: 'Type', defaultVisible: true, hideable: true, width: 'w-[12%]' },
-  { id: 'creator', label: 'Creator', defaultVisible: true, hideable: true, width: 'w-[12%]' },
-  { id: 'updated', label: 'Updated', defaultVisible: false, hideable: true, width: 'w-[13%]' },
-  { id: 'status', label: 'Status', defaultVisible: true, hideable: true, width: 'w-[8%]' },
-  { id: 'created', label: 'Created', defaultVisible: true, hideable: true, width: 'w-[13%]' },
-  { id: 'expires', label: 'Expires', defaultVisible: false, hideable: true, width: 'w-[12%]' },
-  { id: 'actions', label: 'Actions', defaultVisible: true, hideable: false, width: 'w-[6%]' },
-];
-
-function formatDate(value?: string, dateOnly = false) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('id-ID', dateOnly ? { dateStyle: 'long' } : { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-}
-
-/** A Project's files: one table, one URL, type tabs with counts and server pagination (COL-008). */
+/** A Project's files, the latest change first: a table or cards, type tabs with counts, and server pagination (COL-008, ERD-014.5). */
 export function ProjectFilesRoute() {
   const { projectKey = '' } = useParams<{ projectKey: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, isGuest } = useAuth();
   const {
-    projects, isProjectsLoading, handleOpenCreateDocument, setBreadcrumbLabel,
-    updateNote, updateDiagram, updateDrawing, updateFlowchart,
-    moveNoteToProject, moveDiagramToProject, moveDrawingToProject, moveFlowchartToProject,
+    projects, isProjectsLoading, isOnline, setBreadcrumbLabel,
+    handleSidebarNoteCreate, handleSidebarDiagramCreate, handleSidebarFlowchartCreate, handleSidebarDrawingCreate,
   } = useWorkspace();
-  const moveToTrash = useMoveToTrash();
+  const isPhone = useIsMobile();
+  const [view, setView] = useFilesView();
   const trashVersion = useTrashVersion();
-  const { toggle, visibleCols } = useColumnVisibility('project-files-column-visibility', COLUMNS);
-  const cols = visibleCols();
+  const fileEdits = useFileEdits();
+  const projectCounts = useProjectCounts();
 
   const isUnassigned = projectKey === UNASSIGNED_PROJECT;
   const project = isUnassigned ? null : projects.find((item: any) => item.uid === projectKey || String(item.id) === projectKey) ?? null;
   const projectId = isUnassigned ? 'null' : project ? String(project.id) : null;
-  // A Manager limited this Project's creator to Viewer or Commenter, which also covers the files they created (COL-007).
-  const creatorLimited = isFileCreator(project, user?.id, isGuest) && ['viewer', 'commenter'].includes(project?.accessRole ?? project?.access_role);
-  const types = FILE_TYPES.filter((type) => type.value !== 'db-client' || isInstalledApp());
+  const role = project?.access_role ?? project?.accessRole;
+  const isTeam = !isGuest && (project?.team_id ?? project?.teamId) != null;
+  const columns = fileColumns(isTeam);
+  const { toggle, visible } = useColumnVisibility('project-files-columns', columns);
+  const shownColumns = columns.filter(column => !column.hideable || (visible[column.id] ?? column.defaultVisible));
+
+  const types = FILE_TYPES.filter(type => type.value !== 'db-client' || isInstalledApp());
   const typeParam = searchParams.get('type');
-  const type = types.some((item) => item.value === typeParam) ? typeParam as FileTypeKey : 'all';
+  const type = types.some(item => item.value === typeParam) ? typeParam as FileTypeKey : 'all';
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
-  const perPage = PAGE_SIZES.includes(Number(searchParams.get('per_page'))) ? Number(searchParams.get('per_page')) : 10;
+  const perPage = PAGE_SIZES.includes(Number(searchParams.get('per_page'))) ? Number(searchParams.get('per_page')) : DEFAULT_PAGE_SIZE;
   const q = searchParams.get('q') ?? '';
 
   const [search, setSearch] = useState(q);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [editing, setEditing] = useState<ProjectFileRow | null>(null);
-  const [newName, setNewName] = useState('');
-  const [renameProjectId, setRenameProjectId] = useState('none');
+  const [attempt, setAttempt] = useState(0);
+  const [editing, setEditing] = useState<ListedFile | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
   const [isDbPanelOpen, setIsDbPanelOpen] = useState(false);
-  const reload = () => setRefreshKey((key) => key + 1);
+  const actionsOf = useListedFileActions(setEditing);
 
-  const { data, total, counts, locked, isFirstLoad, hasFailed } = useProjectFilePage({ projectId, type, page, perPage, q }, refreshKey + trashVersion);
-  const totalPages = Math.max(1, Math.ceil(total / perPage));
+  const { data, total, counts, locked, isFirstLoad, hasFailed } = useProjectFilePage({ projectId, type, page, perPage, q }, `${attempt}:${trashVersion}:${fileEdits}`);
+  const projectName = isUnassigned ? 'Unassigned' : project?.name ?? null;
+  const files = useMemo(() => data.map(row => toProjectFile(row, { userId: user?.id, projectName: isUnassigned ? null : projectName })), [data, user?.id, isUnassigned, projectName]);
 
   const updateParams = (changes: Record<string, string | null>) => {
-    setSearchParams((previous) => {
+    setSearchParams(previous => {
       const next = new URLSearchParams(previous);
       for (const [key, value] of Object.entries(changes)) {
         if (value === null) next.delete(key); else next.set(key, value);
@@ -114,17 +88,15 @@ export function ProjectFilesRoute() {
 
   useEffect(() => { setSearch(q); }, [projectKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Browser tab title: "<project name> | ERD Builder Pro".
-  const projectTitle = isUnassigned ? 'Unassigned' : project?.name ?? null;
   useEffect(() => {
-    setBreadcrumbLabel(projectTitle);
+    setBreadcrumbLabel(projectName);
     return () => setBreadcrumbLabel(null);
-  }, [projectTitle, setBreadcrumbLabel]);
+  }, [projectName, setBreadcrumbLabel]);
   useEffect(() => {
     if (search === q) return;
     const timer = window.setTimeout(() => updateParams({ q: search.trim() || null, page: null }), 300);
     return () => window.clearTimeout(timer);
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // The name of a file shows at once when it opens from here (ERD-014.2).
   useEffect(() => { for (const row of data) if (row.type !== 'db-client') rememberFiles(row.type, [row as { uid?: string }]); }, [data]);
 
@@ -132,277 +104,85 @@ export function ProjectFilesRoute() {
     return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Project not found.</div>;
   }
 
+  const create = async (fileType: NewFileType) => {
+    if (isCreating || !projectId) return;
+    setIsCreating(true);
+    const createFile = { notes: handleSidebarNoteCreate, erd: handleSidebarDiagramCreate, flowchart: handleSidebarFlowchartCreate, drawings: handleSidebarDrawingCreate }[fileType];
+    try { await createFile(NEW_FILE_NAME[fileType], projectId); } finally { setIsCreating(false); }
+  };
+  const newFileMenu = (trigger: ReactElement) =>
+    <NewFileMenu projectName={projectName ?? 'this project'} isCreating={isCreating} locked={locked} onCreate={fileType => void create(fileType)} trigger={trigger} />;
+  // The server refuses a new file from a Viewer, and from a creator that a Manager limited (BUG-056).
+  const canAdd = !isUnassigned && project !== null && (project.can_add_files ?? project.canAddFiles) !== false;
+  const newFileButton = (className: string) => newFileMenu(
+    <Button size="lg" disabled={!isOnline} className={cn('text-sm', className)}>
+      {isCreating ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}New file<ChevronDown className="size-4" aria-hidden="true" />
+    </Button>);
+
   const allTotal = types.reduce((sum, item) => sum + counts[item.value], 0);
   const tabs = [
     { value: 'all', label: 'All', count: allTotal, isLocked: false },
-    ...types.map((item) => ({ value: item.value, label: item.label, count: counts[item.value], isLocked: locked.includes(item.value) })),
+    ...types.map(item => ({ value: item.value, label: FILE_GROUP[item.value], count: counts[item.value], isLocked: locked.includes(item.value) })),
   ];
   const isTypeLocked = type !== 'all' && locked.includes(type);
-  const createType: FileTypeKey = type !== 'all' ? type : 'notes';
-  const ProjectIcon = isUnassigned ? FolderOpen : FolderClosed;
   const ssoPortalUrl = user?.isSso ? (user.ssoPortalUrl ?? user.sso_portal_url) : null;
+  const openConnections = isInstalledApp() && !isUnassigned ? () => setIsDbPanelOpen(true) : undefined;
+  const list = { files, isLoading: isFirstLoad, actionsOf, onOpen: (file: ListedFile) => navigate(filePath(file)) };
 
-  const openFile = (row: ProjectFileRow) => navigate(`${FILE_ROUTES[row.type]}/${row.uid ?? row.id}`);
-  const startEdit = (row: ProjectFileRow) => {
-    setEditing(row);
-    setNewName(row.title || row.name || '');
+  const emptyAction = () => {
+    if (type === 'db-client') return openConnections && <Button onClick={openConnections}>Database connections</Button>;
+    if (!canAdd) return null;
+    return type === 'all' ? newFileMenu(<Button disabled={!isOnline}><Plus aria-hidden="true" />New file</Button>)
+      : <Button disabled={!isOnline || isCreating} onClick={() => void create(type)}><Plus aria-hidden="true" />New {FILES_OF_TYPE[type].one}</Button>;
   };
-  const renameDbClient = async (uid: string, name: string) => {
-    const response = await apiFetch(`/api/db-clients/${encodeURIComponent(uid)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
-    });
-    if (!response.ok) throw new Error('Failed to rename DB Client');
-    reload();
+  const content = () => {
+    if (hasFailed) return <FilesFailed onRetry={() => setAttempt(count => count + 1)} />;
+    if (!isFirstLoad && files.length === 0) {
+      if (q) return <NoFilesFound />;
+      if (total === 0) return <NoFiles title={`No ${FILES_OF_TYPE[type].many} ${isUnassigned ? 'without a project' : 'in this project yet'}`} action={emptyAction()} />;
+    }
+    if (view === 'cards') return <ProjectFileCards {...list} />;
+    return isPhone ? <ProjectFileLines {...list} /> : <ProjectFilesTable {...list} columns={shownColumns} />;
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
-      <div className="flex shrink-0 items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted">
-            <ProjectIcon className="size-5" aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            {projectTitle ? <h1 className="truncate text-lg font-semibold">{projectTitle}</h1> : <Skeleton className="my-1 h-5 w-40" />}
-            <div className="text-xs text-muted-foreground">
-              {isUnassigned ? 'Files without a project. Edit a file to move it into a project.'
-                : isFirstLoad ? <Skeleton className="my-0.5 h-3 w-28 rounded-full" />
-                : hasFailed ? null : `${allTotal} ${allTotal === 1 ? 'file' : 'files'}`}
-            </div>
-          </div>
-        </div>
-        {!isUnassigned && (
-          <Button size="sm" onClick={() => handleOpenCreateDocument(createType)}>
-            <Plus className="size-4" aria-hidden="true" />
-            New file
-          </Button>
-        )}
+    <div className="-mx-3 -mt-1 -mb-3 flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto p-4 max-md:px-3 max-md:pb-24">
+        <ProjectHeader name={projectName} isUnassigned={isUnassigned} count={projectId ? countOf(projectCounts, projectId) : null}
+          role={isTeam && (role === 'viewer' || role === 'commenter') ? role : null} isLimitedCreator={isLimitedCreator(project, user?.id, isGuest)}
+          action={canAdd && !isPhone && newFileButton('shrink-0')} />
+
+        <Tabs value={type} onValueChange={value => updateParams({ type: value === 'all' ? null : String(value), page: null })} className="-mx-3 shrink-0 overflow-x-auto overflow-y-hidden px-3">
+          <TabsList variant="line" aria-label="File types">
+            {tabs.map(tab => (
+              <TabsTrigger key={tab.value} value={tab.value} className="flex-none">
+                {tab.label}
+                {tab.isLocked ? <Lock className="size-3.5" aria-label="Not in your plan" />
+                  : !isFirstLoad && !hasFailed && <span className="text-xs font-medium text-muted-foreground tabular-nums">{tab.count}</span>}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+
+        {isTypeLocked ? (
+          <NoFiles title={`${FILE_GROUP[type]} ${type === 'erd' ? 'needs' : 'need'} a paid Cloud plan`}
+            action={ssoPortalUrl && <Button onClick={() => openCloudPricing(ssoPortalUrl)}>View Cloud plans<ArrowUpRight aria-hidden="true" /></Button>}>
+            Files of this type stay saved and come back after an upgrade.
+          </NoFiles>
+        ) : <>
+          <ProjectFilesToolbar search={search} onSearch={setSearch} view={view} onView={setView} onOpenConnections={openConnections}
+            columns={view === 'list' && !isPhone ? { all: columns, shown: shownColumns, onToggle: id => toggle(id) } : null} />
+          {isFirstLoad && <p role="status" className="sr-only">Loading the files</p>}
+          {content()}
+          {!isFirstLoad && !hasFailed && <ProjectFilesPagination page={page} perPage={perPage} total={total}
+            onPage={next => updateParams({ page: next > 1 ? String(next) : null })} onPerPage={next => updateParams({ per_page: next === DEFAULT_PAGE_SIZE ? null : String(next), page: null })} />}
+        </>}
       </div>
+      {canAdd && isPhone && <div data-bottom-bar className="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20">{newFileButton('shadow-float')}</div>}
 
-      <Tabs value={type} onValueChange={(value) => updateParams({ type: value === 'all' ? null : String(value), page: null })} className="-mx-3 shrink-0 overflow-x-auto overflow-y-hidden px-3">
-        <TabsList variant="line" aria-label="File types">
-          {tabs.map((tab) => (
-            <TabsTrigger key={tab.value} value={tab.value} className="flex-none">
-              {tab.label}
-              {tab.isLocked ? <Lock className="size-3.5" aria-label="Not in your plan" />
-                : !isFirstLoad && !hasFailed && <span className="text-xs font-normal text-muted-foreground tabular-nums">{tab.count}</span>}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-
-      {isTypeLocked ? (
-        <section className="max-w-md rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm">
-          <p className="font-medium">{types.find((item) => item.value === type)?.label} needs a paid Cloud plan</p>
-          <p className="mt-1 text-muted-foreground">Files of this type stay saved and come back after an upgrade.</p>
-          {ssoPortalUrl && (
-            <Button size="sm" className="mt-3" onClick={() => openCloudPricing(ssoPortalUrl)}>
-              View Cloud plans
-              <ArrowUpRight className="size-4" />
-            </Button>
-          )}
-        </section>
-      ) : (
-        <>
-          <div className="flex shrink-0 items-center justify-between gap-2">
-            <div className="relative w-full max-w-64">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input
-                type="search"
-                aria-label="Search files"
-                placeholder="Search files..."
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className="h-8 pl-8 text-xs"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              {isInstalledApp() && !isUnassigned && (
-                <Button variant="outline" size="sm" onClick={() => setIsDbPanelOpen(true)}>
-                  <DatabaseZap className="size-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Database connections</span>
-                </Button>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger render={
-                  <Button variant="outline" size="icon-sm" aria-label="Columns" title="Columns">
-                    <Columns3 className="size-4" />
-                  </Button>
-                } />
-                <DropdownMenuContent align="end" className="w-44">
-                  {COLUMNS.filter((col) => col.hideable).map((col) => (
-                    <DropdownMenuCheckboxItem key={col.id} checked={cols.some((item) => item.id === col.id)} onCheckedChange={() => toggle(col.id)}>
-                      {col.label}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
-            <div className="min-h-0 overflow-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    {cols.map((col) => <TableHead key={col.id} className={col.width}>{col.label}</TableHead>)}
-                  </TableRow>
-                </TableHeader>
-                <TableBody aria-busy={isFirstLoad || undefined}>
-                  {isFirstLoad ? <FileRowsSkeleton rows={Math.min(perPage, 8)} columns={cols.length} /> : data.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={cols.length} className="h-32 text-center text-muted-foreground">
-                        {hasFailed ? 'The files could not be loaded.' : q ? 'No files match your search.' : 'No files here yet.'}
-                        {hasFailed && <div className="mt-3"><Button size="sm" variant="outline" onClick={reload}>Try again</Button></div>}
-                        {!hasFailed && !q && !isUnassigned && (
-                          <div className="mt-3">
-                            <Button size="sm" variant="outline" onClick={() => handleOpenCreateDocument(createType)}>
-                              <Plus className="size-4" aria-hidden="true" />
-                              {type === 'all' ? 'New file' : CREATE_LABELS[type]}
-                            </Button>
-                          </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ) : data.map((row) => {
-                    const fileType = FILE_TYPES.find((item) => item.value === row.type)!;
-                    const canDelete = row.type === 'db-client' || (isFileCreator(row, user?.id, isGuest) && !creatorLimited);
-                    return (
-                      <TableRow key={`${row.type}:${row.uid ?? row.id}`} className="group cursor-pointer" onClick={() => openFile(row)}>
-                        {cols.map((col) => {
-                          switch (col.id) {
-                            case 'name':
-                              return <TableCell key="name" className="font-medium"><span className="block max-w-70 truncate">{row.title || row.name || 'Untitled'}</span></TableCell>;
-                            case 'type':
-                              return (
-                                <TableCell key="type">
-                                  <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-                                    <FileTypeIcon type={row.type} />
-                                    {fileType.label}
-                                  </span>
-                                </TableCell>
-                              );
-                            case 'creator':
-                              return (
-                                <TableCell key="creator" className="text-xs text-muted-foreground">
-                                  {row.user?.name || row.user?.email || (row.type === 'db-client' ? user?.name || user?.email : null) || '—'}
-                                </TableCell>
-                              );
-                            case 'updated':
-                              return <TableCell key="updated" className="text-xs text-muted-foreground">{formatDate(row.updated_at)}</TableCell>;
-                            case 'status':
-                              return (
-                                <TableCell key="status">
-                                  <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs', row.is_public ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground')}>
-                                    {row.is_public ? 'Public' : 'Private'}
-                                  </span>
-                                </TableCell>
-                              );
-                            case 'created':
-                              return <TableCell key="created" className="text-xs text-muted-foreground">{formatDate(row.created_at)}</TableCell>;
-                            case 'expires': {
-                              const isExpired = row.expiry_date && new Date(row.expiry_date) < new Date();
-                              return <TableCell key="expires" className={cn('text-xs text-muted-foreground', isExpired && 'font-medium text-destructive')}>{formatDate(row.expiry_date, true)}</TableCell>;
-                            }
-                            case 'actions':
-                              return (
-                                <TableCell key="actions" className="text-right" onClick={(event) => event.stopPropagation()}>
-                                  <DropdownMenu>
-                                    <DropdownMenuTrigger render={
-                                      <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${row.title || row.name || 'file'}`}>
-                                        <MoreHorizontal className="size-4" />
-                                      </Button>
-                                    } />
-                                    <DropdownMenuContent align="end" className="w-44">
-                                      <DropdownMenuItem onClick={() => startEdit(row)}>
-                                        <Pencil className="mr-2 size-4" />
-                                        Edit
-                                      </DropdownMenuItem>
-                                      {canDelete && (
-                                        <>
-                                          <DropdownMenuSeparator />
-                                          <DropdownMenuItem variant="destructive" onClick={() => void moveToTrash({ type: row.type, uid: String(row.uid ?? row.id), name: row.title || 'Untitled' })}>
-                                            <Trash2 className="mr-2 size-4" />
-                                            Move to Trash
-                                          </DropdownMenuItem>
-                                        </>
-                                      )}
-                                    </DropdownMenuContent>
-                                  </DropdownMenu>
-                                </TableCell>
-                              );
-                            default:
-                              return null;
-                          }
-                        })}
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <span id="rows-per-page-label">Rows per page</span>
-                <Select value={String(perPage)} onValueChange={(value) => value && updateParams({ per_page: value === '10' ? null : value, page: null })}>
-                  <SelectTrigger size="sm" aria-labelledby="rows-per-page-label" className="h-7 w-18">
-                    <SelectValue>{perPage}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PAGE_SIZES.map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex items-center gap-2">
-                <span>Page {Math.min(page, totalPages)} of {totalPages}</span>
-                <Button variant="outline" size="icon-xs" aria-label="Previous page" disabled={page <= 1} onClick={() => updateParams({ page: page - 1 > 1 ? String(page - 1) : null })}>
-                  <ChevronLeft className="size-4" />
-                </Button>
-                <Button variant="outline" size="icon-xs" aria-label="Next page" disabled={page >= totalPages} onClick={() => updateParams({ page: String(page + 1) })}>
-                  <ChevronRight className="size-4" />
-                </Button>
-              </div>
-            </div>
-          </div>
-        </>
-      )}
-
-      <RenameDocumentDialog
-        isOpen={editing !== null}
-        onOpenChange={(open) => { if (!open) setEditing(null); }}
-        view={editing?.type ?? 'notes'}
-        activeDocument={editing}
-        canMoveProject={editing ? isFileCreator(editing, user?.id, isGuest) : false}
-        newName={newName}
-        setNewName={setNewName}
-        projects={projects}
-        requireProject
-        selectedProjectId={renameProjectId}
-        setSelectedProjectId={setRenameProjectId}
-        updateDiagram={updateDiagram}
-        updateNote={updateNote}
-        updateDrawing={updateDrawing}
-        updateFlowchart={updateFlowchart}
-        updateDbClient={renameDbClient}
-        onMoveDiagramToProject={moveDiagramToProject}
-        onMoveNoteToProject={moveNoteToProject}
-        onMoveDrawingToProject={moveDrawingToProject}
-        onMoveFlowchartToProject={moveFlowchartToProject}
-        onRenameSuccess={async () => reload()}
-      />
-
-      {isInstalledApp() && !isUnassigned && (
-        <DBConnectPanel
-          open={isDbPanelOpen}
-          onOpenChange={setIsDbPanelOpen}
-          projects={projects}
-          defaultProjectId={project ? String(project.id) : null}
-          onImportComplete={(uid) => navigate(`/db-client/${uid}`)}
-        />
-      )}
+      <EditFileDialog file={editing} onClose={() => setEditing(null)} />
+      {openConnections && <DBConnectPanel open={isDbPanelOpen} onOpenChange={setIsDbPanelOpen} projects={projects} defaultProjectId={project ? String(project.id) : null}
+        onImportComplete={uid => navigate(`/db-client/${uid}`)} />}
     </div>
   );
 }

@@ -1,12 +1,9 @@
-import { Fragment } from 'react';
 import { Ellipsis } from 'lucide-react';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut,
-  DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { CapsuleButton } from '@/components/ui/capsule';
 import { textStats, type TextStats } from '@/lib/text-stats';
 import type { FileAction } from '@/hooks/useFileActions';
+import { FileActionItems } from './FileActionItems';
 
 /** The rest of what the user can do with a file, after the name in its row. */
 export function FileMenu({ name, actions, noteContent }: { name: string; actions: FileAction[]; noteContent?: string }) {
@@ -16,20 +13,7 @@ export function FileMenu({ name, actions, noteContent }: { name: string; actions
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-52">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="truncate">{name}</DropdownMenuLabel>
-          {actions.map((action, index) => (
-            <Fragment key={action.key}>
-              {action.startsGroup && index > 0 && <DropdownMenuSeparator />}
-              {action.key === 'stats'
-                ? <TextStatsMenu action={action} content={noteContent} />
-                : <DropdownMenuItem variant={action.isDestructive ? 'destructive' : 'default'} disabled={action.disabled} onClick={action.onSelect}>
-                  <action.icon /><span>{action.label}</span>
-                  {action.shortcut && <DropdownMenuShortcut>{action.shortcut}</DropdownMenuShortcut>}
-                </DropdownMenuItem>}
-            </Fragment>
-          ))}
-        </DropdownMenuGroup>
+        <FileActionItems menu="dropdown" name={name} actions={actions} renderAction={action => action.key === 'stats' ? <TextStatsMenu action={action} content={noteContent} /> : null} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

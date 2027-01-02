@@ -110,14 +110,15 @@ describe.skipIf(!enabled)("ERD-014.5 pins across workspaces in an isolated Postg
     fixture.lacks = "erd_builder";
     expect(titles(await inTeam(teamA, () => pins.listPins(ana)))).toEqual(["In Team A"]);
     expect(await inTeam(teamA, () => pins.pinFile("erd", "erd-a", budi))).toBeNull();
-    expect(await inTeam(teamA, () => counts.countProjectFiles(ana))).toEqual({ 1: 1 });
+    expect(await inTeam(teamA, () => counts.countProjectFiles(ana))).toMatchObject({ 1: { files: 1 } });
   });
 
   it("counts the files of the active workspace only", async () => {
+    const numbers = async (scope: <T>(run: () => Promise<T>) => Promise<T>) => Object.entries(await scope(() => counts.countProjectFiles(ana))).map(([id, { files }]) => `${id}: ${files}`);
     await fixture.db.note.create({ data: { uid: "loose", title: "Loose", userId: ana } });
-    expect(await inTeam(teamA, () => counts.countProjectFiles(ana))).toEqual({ 1: 2 });
-    expect(await inTeam(teamB, () => counts.countProjectFiles(ana))).toEqual({ 2: 1 });
-    expect(await inPersonal(() => counts.countProjectFiles(ana))).toEqual({ 3: 1, null: 1 });
+    expect(await numbers(run => inTeam(teamA, run))).toEqual(["1: 2"]);
+    expect(await numbers(run => inTeam(teamB, run))).toEqual(["2: 1"]);
+    expect(await numbers(inPersonal)).toEqual(["3: 1", "null: 1"]);
   });
 
   it("pins a file once when two requests arrive together, and loses the pin with the file", async () => {

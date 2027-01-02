@@ -53,11 +53,11 @@ describe("pinned files (ERD-014.5)", () => {
       await new Promise(resolve => setTimeout(resolve, 2));
     }
     expect(await listPins("ana")).toEqual([
-      { type: "drawings", uid: "w1", title: "Sketch", userId: "ana", projectId: 2, projectName: "Cashier" },
-      { type: "notes", uid: "n1", title: "Needs", userId: "ana", projectId: 1, projectName: "Shop" },
-      { type: "erd", uid: "d1", title: "Shop schema", userId: "ana", projectId: 1, projectName: "Shop" },
-      { type: "flowchart", uid: "f1", title: "Checkout", userId: "ana", projectId: 1, projectName: "Shop" },
-      { type: "db-client", uid: "c1", title: "Shop database", userId: "ana", projectId: 1, projectName: "Shop" },
+      { type: "drawings", id: 1, uid: "w1", title: "Sketch", userId: "ana", projectId: 2, projectName: "Cashier" },
+      { type: "notes", id: 1, uid: "n1", title: "Needs", userId: "ana", projectId: 1, projectName: "Shop" },
+      { type: "erd", id: 1, uid: "d1", title: "Shop schema", userId: "ana", projectId: 1, projectName: "Shop" },
+      { type: "flowchart", id: 1, uid: "f1", title: "Checkout", userId: "ana", projectId: 1, projectName: "Shop" },
+      { type: "db-client", id: 1, uid: "c1", title: "Shop database", userId: "ana", projectId: 1, projectName: "Shop" },
     ]);
   });
 
@@ -127,7 +127,7 @@ describe("pinned files (ERD-014.5)", () => {
     await db.dbClient.update({ where: { id: 1 }, data: { updatedAt: at(5) } });
     const page = await listProjectFilePage("ana", { projectId: "1", type: "all", limit: 10, offset: 0, includeDbClient: true });
     expect(page.data.map(row => row.uid)).toEqual(["f1", "c1", "n1", "d1"]);
-    expect(await countProjectFiles("ana")).toMatchObject({ 1: page.total, null: 1 });
+    expect(await countProjectFiles("ana")).toMatchObject({ 1: { files: page.total, updatedAt: at(9) }, null: { files: 1 } });
   });
 
   it("knows no DB Client outside an installed app", async () => {
