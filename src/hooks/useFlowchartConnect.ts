@@ -35,11 +35,13 @@ export function useFlowchartConnect({ connect, onStart, onConnected, canConnect 
     if (!isLinking) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || !editorActive()) return;
+      if ((event.target as Element | null)?.closest?.('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]')) return;
       event.preventDefault();
       stop();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    // Before the tooltip of the Connect button, which keeps Esc to itself.
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isLinking, editorActive, stop]);
 
   return { linking, start, toggle, stop, choose };
