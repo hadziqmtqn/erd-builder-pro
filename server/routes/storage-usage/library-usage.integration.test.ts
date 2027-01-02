@@ -209,6 +209,10 @@ describe.skipIf(!enabled)("Library usage names only files of the active workspac
     // Looking for a hidden title finds nothing, which would also tell that it exists.
     expect((await ask("GET", `/library?q=${encodeURIComponent("secret")}`)).body).toMatchObject({ total: 0, items: [] });
     expect(names(await ask("GET", "/library?q=plan"))).toEqual(["a.png", "b.png"]);
+    // A search may use what the first page found, but never what was deleted since then.
+    await fixture.db.storageObject.update({ where: { key: keyOf("b.png") }, data: { status: "deleted", deletedAt: new Date() } });
+    expect(names(await ask("GET", "/library?q=plan"))).toEqual(["a.png"]);
+    await fixture.db.storageObject.update({ where: { key: keyOf("b.png") }, data: { status: "committed", deletedAt: null } });
     expect(names(await ask("GET", "/library?q=COLLEAGUE"))).toEqual(["d.png"]);
     expect(names(await ask("GET", "/library?tab=unused"))).toEqual(["e.png"]);
     expect((await ask("GET", "/library", { userId: users.outsider, team: otherTeamId })).body).toMatchObject({ total: 0, counts: { all: 0, deleted: 0 } });
@@ -260,6 +264,12 @@ describe.skipIf(!enabled)("Library usage names only files of the active workspac
     expect(names(await ask("GET", "/library"))).toEqual(["theirs.png"]);
     expect((await ask("GET", "/library?tab=deleted")).body.items).toMatchObject([{ key: keyOf("mine.png"), status: "deleted", can_restore: true, can_delete: false }]);
     expect((await ask("GET", "/library?tab=deleted", { userId: users.colleague })).body.items).toMatchObject([{ can_restore: false }]);
+    // Only who may restore a deleted image still sees it.
+    for (const name of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME"]) vi.stubEnv(name, "test");
+    try {
+      expect((await ask("GET", "/library?tab=deleted")).body.items[0].preview_url).toContain("mine.png");
+      expect((await ask("GET", "/library?tab=deleted", { userId: users.colleague })).body.items[0].preview_url).toBeNull();
+    } finally { vi.unstubAllEnvs(); }
     expect((await ask("POST", "/library/restore", { body: { key: keyOf("mine.png") } })).status).toBe(200);
   });
 });

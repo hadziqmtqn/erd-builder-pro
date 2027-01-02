@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Image as ImageIcon, ImageOff, Trash2 } from 'lucide-react';
 
@@ -73,6 +73,10 @@ function Library() {
     return () => window.clearTimeout(timer);
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The page buttons are below the images, and the next page starts at its top.
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { scroller.current?.scrollTo({ top: 0 }); }, [data?.page]);
+
   const counts = data?.counts;
   const pageSize = data?.page_size ?? 50;
   const total = data?.total ?? 0;
@@ -95,7 +99,7 @@ function Library() {
 
   return (
     <div className="-mx-3 -mt-1 -mb-3 flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto p-4 max-md:px-3">
+      <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto p-4 max-md:px-3">
         <h1 className="sr-only">Library</h1>
         <div className="flex min-h-8.5 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-1">
           <p className="min-w-0 flex-1 basis-60 text-sm break-words text-muted-foreground">Images that {activeTeam?.name ?? 'you'} added to notes and drawings.</p>

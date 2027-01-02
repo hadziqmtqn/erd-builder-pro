@@ -22,7 +22,8 @@ export function useLibrary({ tab, sort, q, page }: LibraryQuery) {
   const [version, setVersion] = useState(0);
   const isLeft = useRef(false);
   const reload = useCallback(() => { if (!isLeft.current) setVersion(count => count + 1); }, []);
-  useEffect(() => { isLeft.current = false; return () => { isLeft.current = true; }; }, []);
+  // Undo works only in the workspace of the image, so its message goes away with the page.
+  useEffect(() => { isLeft.current = false; return () => { isLeft.current = true; notify.dismiss(MESSAGE); }; }, []);
 
   useEffect(() => {
     let isLate = false;
@@ -46,20 +47,23 @@ export function useLibrary({ tab, sort, q, page }: LibraryQuery) {
     } else if (response?.status === 409) {
       notify.error(`${what} not restored`, { id: MESSAGE, description: 'There is not enough storage left. Free some space first.' });
     } else {
-      notify.error(`${what} not restored`, { id: MESSAGE, description: 'Look under Deleted in the Library.', action: { label: 'Try again', onClick: () => void restore(body, count) } });
+      notify.error(`${what} not restored`, { id: MESSAGE, description: 'Look under Deleted in the Library.', action: offer('Try again', () => restore(body, count)) });
     }
     reload();
   };
+
+  /** A button in a message, as long as this workspace is open. */
+  const offer = (label: string, run: () => Promise<void>) => isLeft.current ? undefined : { label, onClick: () => void run() };
 
   /** Deletes one image at once; Undo in the message brings it back. */
   const remove = async (item: LibraryItem): Promise<void> => {
     const response = await send('DELETE', '/api/library', { key: item.key }).catch(() => null);
     if (response?.ok) {
-      notify.success('Image deleted', { id: MESSAGE, description: `You can restore it until ${dayText(restoreUntil(new Date()))}.`, action: { label: 'Undo', onClick: () => void restore({ key: item.key }, 1) } });
+      notify.success('Image deleted', { id: MESSAGE, description: `You can restore it until ${dayText(restoreUntil(new Date()))}.`, action: offer('Undo', () => restore({ key: item.key }, 1)) });
     } else if (response?.status === 409) {
       notify.error('Image not deleted', { id: MESSAGE, description: 'A file uses it again.' });
     } else {
-      notify.error('Image not deleted', { id: MESSAGE, description: 'The server did not answer. Nothing was changed.', action: { label: 'Try again', onClick: () => void remove(item) } });
+      notify.error('Image not deleted', { id: MESSAGE, description: 'The server did not answer. Nothing was changed.', action: offer('Try again', () => remove(item)) });
     }
     reload();
   };
@@ -72,7 +76,7 @@ export function useLibrary({ tab, sort, q, page }: LibraryQuery) {
     if (deleted === 0) notify.info('No image was deleted', { id: MESSAGE, description: 'Every image is in use.' });
     else notify.success(`${countOfImages(deleted)} deleted`, {
       id: MESSAGE, description: bytes > 0 ? `${formatBytes(bytes)} is free again.` : `You can restore them until ${dayText(restoreUntil(deleted_at))}.`,
-      action: { label: 'Undo', onClick: () => void restore({ deleted_at }, deleted) },
+      action: offer('Undo', () => restore({ deleted_at }, deleted)),
     });
     reload();
     return true;

@@ -72,15 +72,39 @@ async function keysInVersions(keys: string[]): Promise<Set<string>> {
   return new Set(rows.flatMap(({ found }) => keysIn(found)));
 }
 
+type References = { uses: Map<string, Uses>; inVersions: Set<string> };
+
+async function findReferences(live: string[]): Promise<References> {
+  const uses = await filesUsing(live);
+  return { uses, inVersions: await keysInVersions(live.filter((key) => !uses.has(key))) };
+}
+
+const REUSE_MS = 30 * 1000;
+const lastReferences = new Map<string, { at: number; found: References }>();
+
+/**
+ * Finding the references reads the files of every workspace, so the next page and a search use what the first page found
+ * a moment ago. What is deleted or restored is always read again, and a delete never uses this.
+ */
+async function recentReferences(scope: Scope, live: string[], mayReuse: boolean): Promise<References> {
+  const now = Date.now();
+  for (const [id, { at }] of lastReferences) if (now - at > REUSE_MS) lastReferences.delete(id);
+  const id = `${scope.type}:${scope.id}`;
+  const last = mayReuse ? lastReferences.get(id) : undefined;
+  if (last) return last.found;
+  const found = await findReferences(live);
+  lastReferences.set(id, { at: now, found });
+  return found;
+}
+
 /** Every image of the workspace with what it is now. */
-async function imagesOf(scope: Scope): Promise<LibraryImage[]> {
+async function imagesOf(scope: Scope, references: (live: string[]) => Promise<References> = findReferences): Promise<LibraryImage[]> {
   const rows: StoredImage[] = await (prisma as any).storageObject.findMany({
     where: { scopeType: scope.type, scopeId: scope.id, status: { in: ["committed", "deleted"] } },
     select: { key: true, feature: true, mimeType: true, bytes: true, status: true, documentUid: true, uploadedBy: true, createdAt: true, deletedAt: true, unreferencedSince: true },
   });
   const live = rows.filter((row) => row.status === "committed").map((row) => row.key);
-  const uses = await filesUsing(live);
-  const inVersions = await keysInVersions(live.filter((key) => !uses.has(key)));
+  const { uses, inVersions } = await references(live);
   const newSince = Date.now() - NEW_IMAGE_MS;
   return rows.map((row) => {
     const isUsed = uses.has(row.key) || inVersions.has(row.key) || row.createdAt.getTime() > newSince;
@@ -130,7 +154,7 @@ export type LibraryQuery = { tab: "all" | LibraryStatus; sort: "size" | "date"; 
 
 /** One page of the Library. The numbers on the tabs are for the whole workspace, whatever is searched for. */
 export async function listLibrary(scope: Scope, userId: string, isManager: boolean, query: LibraryQuery) {
-  const images = await imagesOf(scope);
+  const images = await imagesOf(scope, (live) => recentReferences(scope, live, query.skip > 0 || query.q !== ""));
   const inTab = images.filter((image) => query.tab === "all" ? image.state !== "deleted" : image.state === query.tab);
   const uploaderIds = [...new Set(inTab.map((image) => image.uploadedBy).filter(Boolean))];
   const uploaders = uploaderIds.length ? await (prisma as any).user.findMany({ where: { id: { in: uploaderIds } }, select: { id: true, name: true, email: true } }) : [];
@@ -156,13 +180,13 @@ export async function listLibrary(scope: Scope, userId: string, isManager: boole
       deleted_at: image.deletedAt,
       can_delete: mayChange && image.state === "unused",
       can_restore: mayChange && image.state === "deleted",
-      preview_url: image.state === "deleted" ? await previewUrl(image.key) : null,
+      preview_url: mayChange && image.state === "deleted" ? await previewUrl(image.key) : null,
     };
   }));
   return { total: found.length, counts: summaryOf(images), items };
 }
 
-/** `/api/serve` no longer gives out a deleted image, but to decide about Restore it has to be seen. */
+/** `/api/serve` no longer gives out a deleted image, but whoever may restore it has to see what it is. Nobody else gets the link. */
 async function previewUrl(key: string): Promise<string | null> {
   const config = getEnvStorageConfig();
   const s3 = config && buildS3Client(config);
