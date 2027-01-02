@@ -64,6 +64,7 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - The first click picks the table others belong to, the second the table that gets the foreign key. `LinkTablesBar` always says the current step; its sentences are in `src/lib/link-tables-text.ts`.
 - What the second click will do is on the canvas before it: the new column in its place, and a dashed `info` line. The preview is only in what `ERDView` hands to React Flow (`preview` of `useLinkTables`), never in `nodes` or `edges`, so the auto-save cannot store it.
 - Everything works without a pointer that hovers: a tap or Enter picks, focus shows the same preview as the pointer, and the list in the panel picks too.
+- While the name of a column is asked, a click on another table only goes back to the second step with that table's preview. The next click links it.
 - Escape, Cancel, the button itself, a click on the empty canvas and another file stop it and change nothing.
 
 ## Files in lists (ERD-014.5)

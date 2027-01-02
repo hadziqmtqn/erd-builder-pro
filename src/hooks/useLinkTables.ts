@@ -6,7 +6,7 @@ import { addIdColumn, applyLink, planLink, previewLink, primaryKeys, tidyColumnN
 import { firstStepText, nameStepText, refusedTableText, secondStepText } from '@/lib/link-tables-text';
 
 type Canvas = { nodes: Node<Entity>[]; edges: Edge[] };
-interface LinkState {
+export interface LinkState {
   /** The table that was clicked first. */
   picked: string | null;
   /** The table that is pointed at, or has the keyboard focus. */
@@ -16,6 +16,16 @@ interface LinkState {
   text: string;
 }
 const NOTHING_PICKED: LinkState = { picked: null, over: null, to: null, text: '' };
+
+/** What a click on a table leads to: the next step, or 'connect' when it links that table. */
+export function stepAfterPick(link: LinkState, id: string, hasParent: boolean): LinkState | 'connect' {
+  if (link.to === id) return link;
+  if (!link.picked || !hasParent) return { ...NOTHING_PICKED, picked: id };
+  // While the name for one table is asked, another table has no preview yet, so the first click on it only shows that.
+  // A double-click does not link a table to itself at once either: the second click shows what the next one does.
+  if (link.to || (link.picked === id && link.over !== id)) return { ...NOTHING_PICKED, picked: link.picked, over: id };
+  return 'connect';
+}
 
 interface LinkTablesParams extends Canvas {
   /** False while this file cannot be changed here. */
@@ -89,11 +99,10 @@ export function useLinkTables({ nodes, edges, canLink, fileId, onChange, onLinke
   /** A click on a table, on the canvas or in the list. */
   const pick = useCallback((id: string) => {
     const { link, parent } = latest.current;
-    if (!link || link.to === id) return;
-    if (!link.picked || !parent) setLink({ ...NOTHING_PICKED, picked: id });
-    // A double-click does not link a table to itself at once: the second click shows what the next one does.
-    else if (link.picked === id && link.over !== id) setLink({ ...NOTHING_PICKED, picked: id, over: id });
-    else connect(link.picked, id);
+    if (!link) return;
+    const next = stepAfterPick(link, id, Boolean(parent));
+    if (next !== 'connect') setLink(next);
+    else if (link.picked) connect(link.picked, id);
   }, [connect]);
   const point = useCallback((id: string) => setLink(link => link && !link.to && link.over !== id ? { ...link, over: id } : link), []);
   const leave = useCallback((id: string) => setLink(link => link && !link.to && link.over === id ? { ...link, over: null } : link), []);
