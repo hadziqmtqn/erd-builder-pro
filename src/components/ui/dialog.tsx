@@ -37,7 +37,7 @@ export function DialogOverlay({
       onPointerDown={(e) => { onPointerDown?.(e); e.stopPropagation(); }}
       onClick={(e) => { onClick?.(e); e.stopPropagation(); }}
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/50 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-50 bg-scrim duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
@@ -72,7 +72,7 @@ export const DialogContent = React.forwardRef<
         onPointerDown={(e) => { onPointerDown?.(e); e.stopPropagation(); }}
         onClick={(e) => { onClick?.(e); e.stopPropagation(); }}
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 flex flex-col w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 max-h-[85vh] rounded-xl bg-popover p-0 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 overflow-hidden shadow-2xl",
+          "fixed top-1/2 left-1/2 z-50 flex flex-col w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 max-h-[85vh] rounded-3xl bg-popover p-0 text-sm text-popover-foreground shadow-float inset-shadow-highlight duration-180 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-97 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-97 overflow-hidden",
           sizeClasses[size as keyof typeof sizeClasses] || sizeClasses.sm,
           className
         )}
@@ -104,7 +104,7 @@ export function DialogHeader({ className, ...props }: React.ComponentProps<"div"
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2 p-6 pb-4 border-b bg-muted/20 shrink-0", className)}
+      className={cn("flex flex-col gap-2 p-6 pb-4 border-b bg-muted/50 shrink-0", className)}
       {...props}
     />
   )

@@ -7,18 +7,21 @@
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/700.css";
 @import "@fontsource/jetbrains-mono/800.css";
-/* Prism theme — fully theme-aware using app CSS variables */
-/* Light mode: GitHub-like syntax colors  */
+/* Syntax colors in code blocks: Prism (.token) and highlight.js (.hljs, used by Tiptap). The --syntax tokens follow the theme. */
 .token.comment,
 .token.prolog,
-.token.cdata {
-  color: hsl(220, 14%, 56%);
+.token.cdata,
+.hljs-comment,
+.hljs-quote {
+  color: var(--syntax-comment);
 }
 
 .token.doctype,
 .token.punctuation,
-.token.entity {
-  color: hsl(220, 9%, 24%);
+.token.entity,
+.token.operator,
+.token.url {
+  color: var(--syntax-punctuation);
 }
 
 .token.property,
@@ -27,8 +30,14 @@
 .token.number,
 .token.constant,
 .token.symbol,
-.token.deleted {
-  color: hsl(14, 73%, 35%);
+.token.deleted,
+.token.regex,
+.token.important,
+.token.variable,
+.hljs-number,
+.hljs-attribute,
+.hljs-symbol {
+  color: var(--syntax-number);
 }
 
 .token.selector,
@@ -36,30 +45,27 @@
 .token.string,
 .token.char,
 .token.builtin,
-.token.inserted {
-  color: hsl(132, 63%, 25%);
-}
-
-.token.operator,
-.token.url {
-  color: hsl(220, 9%, 24%);
+.token.inserted,
+.hljs-string,
+.hljs-attr,
+.hljs-title.class_ {
+  color: var(--syntax-string);
 }
 
 .token.atrule,
 .token.attr-value,
-.token.keyword {
-  color: hsl(273, 73%, 40%);
+.token.keyword,
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal {
+  color: var(--syntax-keyword);
 }
 
 .token.function,
-.token.maybe-class-name {
-  color: hsl(221, 87%, 50%);
-}
-
-.token.regex,
-.token.important,
-.token.variable {
-  color: hsl(14, 73%, 35%);
+.token.maybe-class-name,
+.hljs-title.function_,
+.hljs-function .hljs-title {
+  color: var(--syntax-function);
 }
 
 .token.important,
@@ -72,102 +78,6 @@
 }
 
 .token.entity {
-  cursor: help;
-}
-
-/* Lowlight uses highlight.js class names inside Tiptap code blocks. */
-.hljs-comment,
-.hljs-quote { color: hsl(220, 14%, 56%); }
-.hljs-keyword,
-.hljs-selector-tag,
-.hljs-literal { color: hsl(273, 73%, 40%); }
-.hljs-string,
-.hljs-attr,
-.hljs-title.class_ { color: hsl(132, 63%, 25%); }
-.hljs-number,
-.hljs-attribute,
-.hljs-symbol { color: hsl(14, 73%, 35%); }
-.hljs-title.function_,
-.hljs-function .hljs-title { color: hsl(221, 87%, 50%); }
-
-/* Dark mode: Dracula-inspired colors */
-.dark .token.comment,
-.dark .token.prolog,
-.dark .token.doctype,
-.dark .token.cdata {
-  color: #6272a4;
-}
-
-.dark .token.punctuation {
-  color: #f8f8f2;
-}
-
-.dark .token.property,
-.dark .token.tag,
-.dark .token.boolean,
-.dark .token.number,
-.dark .token.constant,
-.dark .token.symbol,
-.dark .token.deleted {
-  color: #bd93f9;
-}
-
-.dark .token.selector,
-.dark .token.attr-name,
-.dark .token.string,
-.dark .token.char,
-.dark .token.builtin,
-.dark .token.inserted {
-  color: #50fa7b;
-}
-
-.dark .token.operator,
-.dark .token.entity,
-.dark .token.url {
-  color: #ff79c6;
-}
-
-.dark .token.atrule,
-.dark .token.attr-value,
-.dark .token.keyword {
-  color: #ff79c6;
-}
-
-.dark .hljs-comment,
-.dark .hljs-quote { color: #6272a4; }
-.dark .hljs-keyword,
-.dark .hljs-selector-tag,
-.dark .hljs-literal { color: #ff79c6; }
-.dark .hljs-string,
-.dark .hljs-attr,
-.dark .hljs-title.class_ { color: #50fa7b; }
-.dark .hljs-number,
-.dark .hljs-attribute,
-.dark .hljs-symbol { color: #bd93f9; }
-.dark .hljs-title.function_,
-.dark .hljs-function .hljs-title { color: #8be9fd; }
-
-.dark .token.function,
-.dark .token.maybe-class-name {
-  color: #50fa7b;
-}
-
-.dark .token.regex,
-.dark .token.important,
-.dark .token.variable {
-  color: #f1fa8c;
-}
-
-.dark .token.important,
-.dark .token.bold {
-  font-weight: bold;
-}
-
-.dark .token.italic {
-  font-style: italic;
-}
-
-.dark .token.entity {
   cursor: help;
 }
 
@@ -207,6 +117,38 @@
     @apply font-sans;
   }
 
+  /* Every Lucide icon has the same thin stroke. Only the check mark in a checkbox is thicker. */
+  .lucide {
+    stroke-width: 1.5;
+  }
+
+  /* On a touch screen everything that is tapped reaches 44 px without changing its size: ::after is the enlarged
+     area, and ::before keeps the button's own box above the enlarged area of its neighbor. */
+  @media (pointer: coarse) {
+    :where(button, [role='button'], [role='checkbox'], [role='switch']):not(:where(.excalidraw *, .react-flow *)) {
+      position: relative;
+
+      &::before,
+      &::after {
+        content: '';
+        position: absolute;
+      }
+
+      &::before {
+        inset: 0;
+        z-index: 1;
+      }
+
+      &::after {
+        top: 50%;
+        left: 50%;
+        width: max(100%, 44px);
+        height: max(100%, 44px);
+        translate: -50% -50%;
+      }
+    }
+  }
+
   code,
   pre,
   .font-mono {
@@ -216,7 +158,7 @@
   /* ── Shadcn-style scrollbar ── */
   * {
     scrollbar-width: thin;
-    scrollbar-color: hsl(var(--border)) transparent;
+    scrollbar-color: var(--border) transparent;
   }
 
   *::-webkit-scrollbar {
@@ -229,26 +171,18 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--border));
+    background-color: var(--border);
     border-radius: 9999px;
     transition: background-color 0.15s ease;
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.5);
+    background-color: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
   }
 
   *::-webkit-scrollbar-thumb:active {
-    background-color: hsl(var(--muted-foreground) / 0.7);
+    background-color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
   }
-}
-
-.custom-node {
-  @apply rounded-xl border-2 border-border bg-card shadow-2xl transition-all duration-200;
-}
-
-.custom-node.selected {
-  @apply border-primary ring-4 ring-primary/20;
 }
 
 /* React Flow Overrides */
@@ -295,8 +229,8 @@
 
 /* The table(s) the Explorer or the table editor points at (ERD-004). The other tables stay solid. */
 .react-flow__node.erd-node-focus .erd-node-container {
-  border-color: rgb(59 130 246) !important;
-  box-shadow: 0 0 0 4px rgb(59 130 246 / 0.35);
+  border-color: var(--info) !important;
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--info) 35%, transparent);
 }
 
 @keyframes edge_dash_draw {
@@ -330,8 +264,34 @@
   @apply bg-transparent! border-border! fill-foreground! hover:bg-accent! transition-colors!;
 }
 
+/* Written content (notes, AI answers, release notes) uses the app's own colors instead of the plugin's grays. Outside a
+   layer, so it also wins over prose-invert. */
+.prose {
+  --tw-prose-body: var(--foreground);
+  --tw-prose-headings: var(--foreground);
+  --tw-prose-lead: var(--muted-foreground);
+  --tw-prose-links: var(--foreground);
+  --tw-prose-bold: var(--foreground);
+  --tw-prose-counters: var(--muted-foreground);
+  --tw-prose-bullets: var(--muted-foreground);
+  --tw-prose-hr: var(--border);
+  --tw-prose-quotes: var(--muted-foreground);
+  --tw-prose-quote-borders: var(--input);
+  --tw-prose-captions: var(--muted-foreground);
+  --tw-prose-kbd: var(--foreground);
+  --tw-prose-code: var(--foreground);
+  --tw-prose-pre-code: var(--foreground);
+  --tw-prose-pre-bg: var(--inset-surface);
+  --tw-prose-th-borders: var(--input);
+  --tw-prose-td-borders: var(--border);
+}
+
+.react-flow__attribution a {
+  color: inherit;
+}
+
 .react-flow__attribution {
-  @apply bg-transparent! text-muted-foreground/30! text-[10px]!;
+  @apply bg-transparent! text-muted-foreground! text-xs!;
 }
 
 @layer utilities {
@@ -345,13 +305,13 @@
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--border));
+    background-color: var(--border);
     border-radius: 9999px;
     transition: background-color 0.15s ease;
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.5);
+    background-color: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
   }
 }
 
@@ -365,7 +325,6 @@ code:not(pre code) {
   --font-heading: var(--font-sans);
   --font-sans: 'Geist Variable', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
-  --color-brand: #2071FB;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -383,6 +342,33 @@ code:not(pre code) {
   --color-feature-notes: var(--feature-notes);
   --color-feature-drawing: var(--feature-drawing);
   --color-feature-flowchart: var(--feature-flowchart);
+  --color-feature-db-client: var(--feature-db-client);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-pane: var(--pane);
+  --color-pane-line: var(--pane-line);
+  --color-pane-highlight: var(--pane-highlight);
+  --color-inset-surface: var(--inset-surface);
+  --color-track: var(--track);
+  --color-knob: var(--knob);
+  --color-scrim: var(--scrim);
+  --color-node-line: var(--node-line);
+  --color-canvas-dot: var(--canvas-dot);
+  --color-avatar-1: var(--avatar-1);
+  --color-avatar-2: var(--avatar-2);
+  --color-avatar-3: var(--avatar-3);
+  --color-avatar-4: var(--avatar-4);
+  --color-avatar-5: var(--avatar-5);
+  --color-avatar-6: var(--avatar-6);
+  --color-avatar-7: var(--avatar-7);
+  --color-avatar-8: var(--avatar-8);
+  --color-avatar-foreground: var(--avatar-foreground);
+  --shadow-pane: var(--shadow-pane);
+  --shadow-card: var(--shadow-card);
+  --shadow-float: var(--shadow-float);
+  --shadow-segment: 0 1px 3px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  --inset-shadow-highlight: inset 0 0.5px 0 var(--pane-highlight);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -401,34 +387,49 @@ code:not(pre code) {
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  /* Corners: 6, 8 and 10 px for controls, 14 px tiles, 15 px menus, 18 px messages, 20 px cards, 22 px panels, 28 px dialogs. */
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-tile: 14px;
+  --radius-menu: 15px;
+  --radius-bubble: 18px;
+  --radius-xl: 20px;
+  --radius-2xl: 22px;
+  --radius-3xl: 28px;
 }
 
+/* Colors and shadows of the design system (docs/agents/ui.md). muted, secondary, accent, border and input are
+   translucent: never use them as the only background of something that covers other content. */
 :root {
-  --background: oklch(1 0 0);
+  --background: oklch(0.968 0 0);
   --foreground: oklch(0.145 0 0);
+  --pane: oklch(1 0 0);
+  --pane-line: rgba(0, 0, 0, 0.08);
+  --pane-highlight: rgba(255, 255, 255, 0.9);
+  --inset-surface: oklch(0.975 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
+  --secondary: rgba(0, 0, 0, 0.06);
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
+  --muted: rgba(0, 0, 0, 0.055);
+  --muted-foreground: oklch(0.49 0 0);
+  --accent: rgba(0, 0, 0, 0.055);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --destructive: oklch(0.55 0.22 27);
+  --success: #15803d;
+  --warning: #b45309;
+  --info: #2563eb;
+  --border: rgba(0, 0, 0, 0.09);
+  --input: rgba(0, 0, 0, 0.14);
+  --ring: oklch(0.55 0 0);
+  --track: rgba(0, 0, 0, 0.14);
+  --knob: oklch(1 0 0);
+  --scrim: rgba(0, 0, 0, 0.22);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -438,42 +439,75 @@ code:not(pre code) {
   --feature-notes: #15803d;
   --feature-drawing: #c2410c;
   --feature-flowchart: #7e22ce;
+  --feature-db-client: #0e7490;
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar: var(--pane);
+  --sidebar-foreground: var(--foreground);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent: rgba(0, 0, 0, 0.06);
   --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  --edge-selected: oklch(0.65 0.18 45);
-  --edge-color: oklch(0.52 0.04 250);
+  --sidebar-border: rgba(0, 0, 0, 0.09);
+  --sidebar-ring: var(--ring);
+  --node-line: rgba(0, 0, 0, 0.13);
+  --canvas-dot: rgba(0, 0, 0, 0.15);
+  --edge-selected: #2563eb;
+  /* Initials of a person without a photo, the same in both themes. */
+  --avatar-1: #6b7280;
+  --avatar-2: #0f766e;
+  --avatar-3: #c2410c;
+  --avatar-4: #4338ca;
+  --avatar-5: #7c3aed;
+  --avatar-6: #0369a1;
+  --avatar-7: #be185d;
+  --avatar-8: #57534e;
+  --avatar-foreground: #fff;
+  --edge-color: oklch(0.61 0 0);
   --flowchart-node-fill: oklch(0.98 0.005 250);
   --flowchart-node-fill-muted: oklch(0.94 0.008 250);
   --flowchart-node-border: oklch(0.46 0.015 250);
   --flowchart-node-handle: oklch(0.46 0.015 250);
+  --shadow-pane: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 16px -10px rgba(0, 0, 0, 0.2);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 18px -12px rgba(0, 0, 0, 0.14);
+  --shadow-float: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 12px 36px -8px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.06);
+  /* Code: the same colors in code blocks, the code editors and Notes. */
+  --syntax-comment: var(--muted-foreground);
+  --syntax-punctuation: hsl(220, 9%, 24%);
+  --syntax-keyword: hsl(273, 73%, 40%);
+  --syntax-string: hsl(132, 63%, 25%);
+  --syntax-number: hsl(14, 73%, 35%);
+  --syntax-function: hsl(221, 87%, 50%);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
+  --background: oklch(0.17 0 0);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
+  --pane: oklch(0.225 0 0);
+  --pane-line: rgba(255, 255, 255, 0.1);
+  --pane-highlight: rgba(255, 255, 255, 0.14);
+  --inset-surface: oklch(0.195 0 0);
+  --card: oklch(0.225 0 0);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
+  --popover: oklch(0.26 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);
   --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
+  --secondary: rgba(255, 255, 255, 0.1);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
+  --muted: rgba(255, 255, 255, 0.08);
+  --muted-foreground: oklch(0.73 0 0);
+  --accent: rgba(255, 255, 255, 0.08);
   --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --destructive: oklch(0.72 0.18 22);
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --info: #60a5fa;
+  --border: rgba(255, 255, 255, 0.09);
+  --input: rgba(255, 255, 255, 0.16);
+  --ring: oklch(0.7 0 0);
+  --track: rgba(255, 255, 255, 0.2);
+  --knob: oklch(0.99 0 0);
+  --scrim: rgba(0, 0, 0, 0.5);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -483,20 +517,46 @@ code:not(pre code) {
   --feature-notes: #86efac;
   --feature-drawing: #fdba74;
   --feature-flowchart: #d8b4fe;
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
+  --feature-db-client: #67e8f9;
   --sidebar-primary: oklch(0.488 0.243 264.376);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent: rgba(255, 255, 255, 0.09);
   --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-  --edge-selected: oklch(0.78 0.16 45);
-  --edge-color: oklch(0.68 0.05 250);
+  --sidebar-border: rgba(255, 255, 255, 0.09);
+  --node-line: rgba(255, 255, 255, 0.14);
+  --canvas-dot: rgba(255, 255, 255, 0.13);
+  --edge-selected: #60a5fa;
+  --edge-color: oklch(0.52 0 0);
   --flowchart-node-fill: oklch(0.23 0.01 250);
   --flowchart-node-fill-muted: oklch(0.29 0.012 250);
   --flowchart-node-border: oklch(0.72 0.015 250);
   --flowchart-node-handle: oklch(0.72 0.015 250);
+  --shadow-pane: 0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 16px -10px rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-float: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 18px 48px -8px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --syntax-punctuation: #f8f8f2;
+  --syntax-keyword: #ff79c6;
+  --syntax-string: #50fa7b;
+  --syntax-number: #bd93f9;
+  --syntax-function: #8be9fd;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: rgba(0, 0, 0, 0.45);
+    --input: rgba(0, 0, 0, 0.55);
+    --track: rgba(0, 0, 0, 0.52);
+    --pane-line: rgba(0, 0, 0, 0.45);
+    --node-line: rgba(0, 0, 0, 0.55);
+  }
+
+  .dark {
+    --border: rgba(255, 255, 255, 0.45);
+    --input: rgba(255, 255, 255, 0.55);
+    --track: rgba(255, 255, 255, 0.5);
+    --pane-line: rgba(255, 255, 255, 0.45);
+    --node-line: rgba(255, 255, 255, 0.55);
+  }
 }
 
 /* Tiptap Editor Styles */
@@ -514,7 +574,7 @@ code:not(pre code) {
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 0.375rem;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted-foreground);
   font-size: 1rem;
@@ -754,7 +814,7 @@ code:not(pre code) {
   background-color: var(--muted) !important;
   color: var(--foreground) !important;
   padding: 0.2rem 0.4rem !important;
-  border-radius: 0.25rem !important;
+  border-radius: var(--radius-sm) !important;
   font-size: 0.875em !important;
   @apply font-mono!;
 }
@@ -787,7 +847,7 @@ code:not(pre code) {
   color: var(--foreground) !important;
   @apply font-mono!;
   padding: 1rem !important;
-  border-radius: 0.5rem !important;
+  border-radius: var(--radius-tile) !important;
   margin-top: 1.5rem !important;
   margin-bottom: 1.5rem !important;
   overflow-x: auto !important;
@@ -819,7 +879,6 @@ code:not(pre code) {
   float: left !important;
   height: 0 !important;
   pointer-events: none !important;
-  opacity: 0.5;
 }
 
 .ProseMirror:focus {
@@ -836,7 +895,7 @@ code:not(pre code) {
 .tiptap-editor img {
   max-width: 100%;
   height: auto;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-lg);
   margin-top: 1.5rem;
   margin-bottom: 1.5rem;
   display: inline-block;
@@ -893,14 +952,14 @@ code:not(pre code) {
   cursor: pointer !important;
   width: 1.25rem !important;
   height: 1.25rem !important;
-  border-radius: 0.25rem !important;
-  border: 2px solid var(--muted-foreground) !important;
-  background-color: var(--background) !important;
+  border-radius: var(--radius-sm) !important;
+  border: 1px solid var(--muted-foreground) !important;
+  background-color: var(--card) !important;
   appearance: none !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  transition: all 0.2s ease-in-out !important;
+  transition: background-color 0.15s ease, border-color 0.15s ease !important;
 }
 
 .tiptap-editor ul[data-type="taskList"] input[type="checkbox"]:checked {
@@ -919,7 +978,7 @@ code:not(pre code) {
 }
 
 .tiptap-editor ul[data-type="taskList"] li[data-checked="true"]>div>p {
-  @apply text-muted-foreground/50;
+  @apply text-muted-foreground;
   text-decoration: none !important;
 }
 
@@ -934,7 +993,7 @@ code:not(pre code) {
   margin: 0.5rem 0 0rem 0 !important;
   overflow: hidden !important;
   border: 1px solid var(--border) !important;
-  border-radius: 0.75rem !important;
+  border-radius: var(--radius-lg) !important;
 }
 
 .tiptap-editor table tr,
@@ -1039,7 +1098,7 @@ code:not(pre code) {
 }
 
 .tiptap-editor .tableWrapper::-webkit-scrollbar-thumb {
-  background-color: hsl(var(--border));
+  background-color: var(--border);
   border-radius: 9999px;
 }
 
@@ -1080,58 +1139,21 @@ code:not(pre code) {
   display: block;
 }
 
-/* Diff Viewer Styles */
+/* Diff viewer */
 .diff-added {
-  background-color: #dcfce7;
-  color: #166534;
+  background-color: color-mix(in oklab, var(--success) 15%, transparent);
+  color: var(--success);
 }
 
 .diff-removed {
-  background-color: #fee2e2;
-  color: #991b1b;
+  background-color: color-mix(in oklab, var(--destructive) 15%, transparent);
+  color: var(--destructive);
 }
 
 .diff-hunk-header {
-  background-color: #f3f4f6;
+  background-color: var(--muted);
+  color: var(--muted-foreground);
   font-weight: bold;
-}
-
-/* Diff Viewer Styles - GitHub-like Dark/Light Mode */
-.diff-added {
-  background-color: #1e3a29;
-  /* Dark green */
-  color: #a3e635;
-  /* Light green text */
-}
-
-.diff-removed {
-  background-color: #450a0a;
-  /* Dark red */
-  color: #f87171;
-  /* Light red text */
-}
-
-.diff-hunk-header {
-  background-color: #1f2937;
-  color: #d1d5db;
-  font-weight: bold;
-}
-
-@media (prefers-color-scheme: light) {
-  .diff-added {
-    background-color: #dcfce7;
-    color: #166534;
-  }
-
-  .diff-removed {
-    background-color: #fee2e2;
-    color: #991b1b;
-  }
-
-  .diff-hunk-header {
-    background-color: #f3f4f6;
-    color: #374151;
-  }
 }
 
 /* CodeMirror — JetBrains Mono for all code blocks */
@@ -1141,15 +1163,15 @@ code:not(pre code) {
 
 /* Block comments in Notes: idle is a faint highlight, hover or an open thread makes it stronger (COL-005). */
 .note-comment-block {
-  background: rgb(234 179 8 / 0.14);
+  background: color-mix(in oklab, var(--warning) 14%, transparent);
   text-decoration: underline;
-  text-decoration-color: rgb(234 179 8 / 0.45);
+  text-decoration-color: color-mix(in oklab, var(--warning) 45%, transparent);
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
   border-radius: 2px;
   transition: background-color 120ms ease, text-decoration-color 120ms ease;
 }
 .note-comment-block.is-hot {
-  background: rgb(234 179 8 / 0.32);
-  text-decoration-color: rgb(234 179 8 / 0.95);
+  background: color-mix(in oklab, var(--warning) 32%, transparent);
+  text-decoration-color: var(--warning);
 }
