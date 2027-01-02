@@ -916,7 +916,8 @@ const ERDViewComponent = ({
         <div className="absolute inset-0 z-20 flex"><OpeningFile name={activeDiagram?.name} /></div>
       )}
       {canEdit && !isLoading && !pendingDiff && nodes.length === 0 && <ERDEmptyHint onAddTable={addTable} onImportSQL={onImportSQL} onOpenDBML={panels.toggleDBML} />}
-      <div ref={canvasRef} {...names.props} data-name-tips="bottom" className={cn('min-h-0 flex-1', (isLoading || (nodes.length > 0 && !view.isShown)) && 'invisible')}>
+      {/* Hidden without a class: React would write `className` again and drop `erd-canvas-low-detail`. */}
+      <div ref={canvasRef} {...names.props} data-name-tips="bottom" className="min-h-0 flex-1" style={{ opacity: isLoading || (nodes.length > 0 && !view.isShown) ? 0 : undefined }}>
         <ReactFlow
           id={isProductionDb ? `db-client-${sourceConnectionId}` : activeDiagram?.uid ? `erd-${activeDiagram.uid}` : undefined}
           nodes={pendingDiff ? diffNodesWithMode : styledNodes}

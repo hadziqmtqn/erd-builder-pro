@@ -41,10 +41,12 @@ export function useERDPanelPlace({ isOpen, isPhone, isSplit }: { isOpen: boolean
 
   // The file row ends where the panel begins, and the canvas goes on behind the panel (`src/index.css`).
   useLayoutEffect(() => {
-    const page = element && rowBeside(element)?.parentElement;
-    if (!page || !beside) return;
-    page.style.setProperty('--file-panel-w', `${beside}px`);
-    return () => { page.style.removeProperty('--file-panel-w'); };
+    const row = element && rowBeside(element);
+    const canvas = element?.querySelector<HTMLElement>('.file-canvas');
+    if (!row || !canvas || !beside) return;
+    // Not on an element around both: every table would get its style again.
+    for (const { style } of [row, canvas]) style.setProperty('--file-panel-w', `${beside}px`);
+    return () => { for (const { style } of [row, canvas]) style.removeProperty('--file-panel-w'); };
   }, [element, beside, isSplit]);
 
   const resize = useCallback((next: number | null) => {

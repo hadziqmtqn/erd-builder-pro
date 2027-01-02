@@ -212,6 +212,14 @@
   }
 }
 
+/* The width that the panel of an ERD takes beside the canvas. It is not inherited, or every table would get its style
+   again when the panel opens: the few elements that use it ask for it below. */
+@property --file-panel-w {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* The area of a file: the canvas of an ERD or a Flowchart (`file-canvas`), or the sheet of a note or a drawing
    (`file-page`). On its own, such as on a public page, it is a box with a border. */
 @layer components {
@@ -282,6 +290,14 @@
       contain: layout;
       overflow: visible;
       clip-path: inset(-20rem calc(-12px - var(--file-panel-w, 0px)) -12px -12px);
+
+      > *,
+      .react-flow,
+      .react-flow__renderer,
+      .react-flow__pane,
+      .react-flow__background {
+        --file-panel-w: inherit;
+      }
 
       .react-flow {
         overflow: visible !important;
