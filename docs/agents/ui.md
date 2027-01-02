@@ -55,10 +55,18 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 
 - A canvas has one panel. Its list, the editor of one item and a detail of that item take turns in it; do not add a second panel, a popover or a dialog for a property. Use `PanelHeader` for the title with "Back" and "Close".
 - A list of items with many properties, such as columns, shows one row per item and opens the form of one item in its place (`table-editor/column-row.tsx`). The form stands directly in it, without "More settings".
-- Tools are in one capsule at the bottom center of the canvas (`ERDToolbar`), the zoom in a second one next to it (`ERDZoomBar`). Only the main action has a label; the other buttons have a tooltip. On a phone the capsule holds at most four buttons and the rest is in a `BottomSheet`.
+- Tools are in one capsule at the bottom center of the canvas (`ERDToolbar`), the zoom in a second one next to it (`ERDZoomBar`). Only the main action and a mode that has steps (Link tables) have a label; the other buttons have a tooltip. On a phone the capsule holds at most four buttons and "More tools", which opens the rest in a `BottomSheet`.
 - The form of a panel goes from one to two columns with `@min-[30rem]/panel:`, because its width does not follow the screen.
 - A Flowchart (ERD-014.8) has the same panel, toolbar and zoom: `FlowchartPanel` and `FlowchartToolbar` are made of the parts that `ERDToolbar` and `ERDPanelList` export. Change a shared part there, and look at both editors.
 - A name that may not fit uses `CutName`: it cuts the middle and keeps the last word. Put `useCutNameTip` once on the element around the names, not one tooltip per name.
+
+## Link tables (ERD-014.18)
+
+- The first click picks the table others belong to, the second the table that gets the foreign key. `LinkTablesBar` always says the current step; its sentences are in `src/lib/link-tables-text.ts`.
+- What the second click will do is on the canvas before it: the new column in its place, and a dashed `info` line. The preview is only in what `ERDView` hands to React Flow (`preview` of `useLinkTables`), never in `nodes` or `edges`, so the auto-save cannot store it.
+- Everything works without a pointer that hovers: a tap or Enter picks, focus shows the same preview as the pointer, and the list in the panel picks too.
+- While the name of a column is asked, a click on another table only goes back to the second step with that table's preview. The next click links it.
+- Escape, Cancel, the button itself, a click on the empty canvas and another file stop it and change nothing.
 
 ## Files in lists (ERD-014.5)
 

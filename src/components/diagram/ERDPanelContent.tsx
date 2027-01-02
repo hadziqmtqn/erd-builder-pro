@@ -17,6 +17,7 @@ interface ERDPanelContentProps {
   canEdit: boolean;
   /** Points at a table and brings it in sight. */
   onShowTable: (id: string) => void;
+  onPointAtTable?: (id: string, isOver: boolean) => void;
   onDuplicateTable: (id: string) => void;
   onCommentOnTable?: (id: string) => void;
   /** Relationships of a file that cannot be changed open in their own window. */
@@ -34,7 +35,7 @@ async function copySql(table: Entity) {
 }
 
 /** The one panel of an ERD: its list, or the editor of a table or a relationship. */
-export function ERDPanelContent({ panels, place, nodes, edges, canEdit, onShowTable, onDuplicateTable, onCommentOnTable, onViewRelationship, relationshipActions }: ERDPanelContentProps) {
+export function ERDPanelContent({ panels, place, nodes, edges, canEdit, onShowTable, onPointAtTable, onDuplicateTable, onCommentOnTable, onViewRelationship, relationshipActions }: ERDPanelContentProps) {
   const { selectedTable: table, selectedEdge: edge } = panels;
   return (
     <ERDPanel label={table ? 'Table editor' : edge ? 'Relationship editor' : 'Tables and relationships'} place={place} panelRef={panels.panelRef}>
@@ -56,7 +57,7 @@ export function ERDPanelContent({ panels, place, nodes, edges, canEdit, onShowTa
       ) : (
         <ERDPanelList
           nodes={nodes} edges={edges} tab={panels.tab} onTabChange={panels.setTab} search={panels.search} onSearchChange={panels.setSearch}
-          activeId={panels.pointedId} onShow={onShowTable} onEdit={canEdit ? panels.editTable : undefined}
+          activeId={panels.pointedId} onShow={onShowTable} onPoint={onPointAtTable} onEdit={canEdit ? panels.editTable : undefined}
           onOpenRelationship={canEdit ? panels.openRelationship : onViewRelationship} onClose={panels.closePanel}
         />
       )}

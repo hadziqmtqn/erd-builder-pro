@@ -366,6 +366,23 @@
   box-shadow: 0 0 0 1px var(--info);
 }
 
+/* Link tables: what can be clicked, what cannot be the main table, and the line that is not there yet. */
+.react-flow__node:is(.erd-link-target, .erd-link-dim),
+[data-linking] .react-flow__node {
+  cursor: pointer;
+}
+.react-flow__node.erd-link-target .erd-node-container {
+  border-color: transparent;
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--info) 60%, transparent);
+}
+.react-flow__node.erd-link-dim .erd-node-container {
+  opacity: 0.45;
+}
+.react-flow__edge.erd-link-preview .react-flow__edge-path {
+  stroke: var(--info) !important;
+  stroke-dasharray: 6 5;
+}
+
 /* The symbol(s) the panel is about. A shape that is no box gets its ring from a wider line behind it. */
 .flowchart-halo {
   display: none;

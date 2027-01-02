@@ -14,7 +14,7 @@ export function ERDEmptyHint({ onAddTable, onImportSQL, onOpenDBML }: ERDEmptyHi
       <h2 className="text-sm font-semibold">Start with a table</h2>
       <p className="mt-1.5 text-xs text-muted-foreground">
         A table holds one kind of thing, such as customers or orders. Add one, give it a name and columns,
-        then drag from a column to another table to link them.
+        then use Link tables to connect them.
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         <Button size="sm" onClick={onAddTable}><Plus /> Add table</Button>
