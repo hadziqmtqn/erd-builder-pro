@@ -8,7 +8,7 @@ type FileKind = keyof typeof ICONS;
 export function FileNotFound({ kind }: { kind: FileKind }) {
   const Icon = ICONS[kind];
   return (
-    <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
+    <div className="file-page flex flex-1 flex-col items-center justify-center px-6 text-center">
       <Icon className="w-12 h-12 text-muted-foreground mb-4" />
       <p className="text-sm font-medium text-muted-foreground">{kind[0].toUpperCase() + kind.slice(1)} not found</p>
       <p className="text-xs text-muted-foreground mt-1">This {kind} may have been deleted or is no longer available.</p>
@@ -20,7 +20,7 @@ export function FileNotFound({ kind }: { kind: FileKind }) {
 export function FileLoadFailed({ kind, reason, onRetry }: { kind: FileKind; reason: FileLoadFailure['reason']; onRetry: () => void }) {
   if (reason === 'missing') return <FileNotFound kind={kind} />;
   return (
-    <div role="alert" className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50 px-6 text-center">
+    <div role="alert" className="file-page flex flex-1 flex-col items-center justify-center px-6 text-center">
       <CloudOff className="w-12 h-12 text-muted-foreground mb-4" aria-hidden="true" />
       <p className="text-sm font-medium text-foreground">Could not load this {kind}</p>
       <p className="text-xs text-muted-foreground mt-1">Your {kind} was not changed. Check your connection and try again.</p>

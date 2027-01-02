@@ -87,11 +87,11 @@ export function SpotlightSearch({
             disabled={!isOnline}
             aria-label={`Search files (${shortcutLabel})`}
             tooltip={`Search (${shortcutLabel})`}
-            className="bg-muted text-muted-foreground"
+            className="rounded-full bg-muted text-muted-foreground"
           >
             <Search aria-hidden="true" />
             <span className="flex-1">Search</span>
-            <Kbd className="group-data-[collapsible=icon]:hidden dark:bg-muted/50">{shortcutLabel}</Kbd>
+            <Kbd className=" dark:bg-muted/50">{shortcutLabel}</Kbd>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>

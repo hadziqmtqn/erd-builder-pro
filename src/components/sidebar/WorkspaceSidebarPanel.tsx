@@ -2,7 +2,7 @@ import { useState } from "react"
 import { FolderClosed, FolderOpen, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react"
 import { useLocation, useNavigate } from "react-router-dom"
 
-import { MoveToTrashAlert } from "@/components/modals/MoveToTrashAlert"
+import { MoveProjectToTrashDialog } from "@/components/modals/TrashDialogs"
 import { useWorkspace } from "@/providers/WorkspaceProvider"
 import { Button } from "@/components/ui/button"
 import {
@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { NameListSkeleton } from "@/components/FileListSkeleton"
 import {
   SidebarGroup,
   SidebarGroupAction,
@@ -42,7 +43,7 @@ interface WorkspaceSidebarPanelProps {
   activeTeamId: string | null
   isProjectsLoading?: boolean
   onProjectCreate: (name: string) => void
-  onProjectDelete: (id: number | string) => void
+  onProjectDelete: (id: number | string) => Promise<true | string>
   onProjectUpdate: (id: number | string, name: string) => void
   projects: Project[]
   user: any
@@ -85,10 +86,11 @@ export function WorkspaceSidebarPanel({
   return (
     <>
       <SidebarGroup>
-        <SidebarGroupLabel>Projects</SidebarGroupLabel>
+        <SidebarGroupLabel className="pointer-coarse:h-11">Projects</SidebarGroupLabel>
         <SidebarGroupAction
           title="New Project"
           aria-label="New Project"
+          className="pointer-coarse:top-3"
           onClick={() => {
             setCreateName("")
             setIsCreateOpen(true)
@@ -99,11 +101,9 @@ export function WorkspaceSidebarPanel({
         <SidebarGroupContent>
           <SidebarMenu>
                 {isProjectsLoading ? (
-                  <div className="px-4 py-2 text-xs text-muted-foreground animate-pulse">
-                    Loading projects...
-                  </div>
+                  <NameListSkeleton rows={3} />
                 ) : activeProjects.length === 0 ? (
-                  <div className="px-4 py-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+                  <div className="px-4 py-2 text-xs text-muted-foreground">
                     No projects yet
                   </div>
                 ) : (
@@ -125,7 +125,7 @@ export function WorkspaceSidebarPanel({
                             <button
                               type="button"
                               aria-label={`Project options for ${project.name}`}
-                              className="absolute top-0 right-2 flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden"
+                              className="absolute top-0.75 right-1 flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 group-hover/menu-item:opacity-100 hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none aria-expanded:bg-sidebar-accent aria-expanded:text-foreground aria-expanded:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
                             >
                               <MoreHorizontal className="size-4" />
                             </button>
@@ -260,15 +260,7 @@ export function WorkspaceSidebarPanel({
         </DialogContent>
       </Dialog>
 
-      <MoveToTrashAlert
-        isOpen={deletingProject !== null}
-        onOpenChange={(open) => { if (!open) setDeletingProject(null) }}
-        mode="move-to-trash"
-        view="project"
-        activeDocument={deletingProject ? { id: deletingProject.id, name: deletingProject.name } : undefined}
-        deleteProject={onProjectDelete}
-        onAfterDelete={() => setDeletingProject(null)}
-      />
+      <MoveProjectToTrashDialog project={deletingProject} onMove={onProjectDelete} onClose={() => setDeletingProject(null)} />
     </>
   )
 }

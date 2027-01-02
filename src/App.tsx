@@ -26,6 +26,7 @@ import { DashboardRoute } from './routes/DashboardRoute';
 import { OAuthConsent } from './components/OAuthConsent';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { CloudFeatureRoute } from './components/CloudFeatureRoute';
+import { OpeningRoute, PageLoading } from './components/OpeningFile';
 import { LegacyTableRedirect, ProjectFilesRoute } from './routes/ProjectFilesRoute';
 import { loadDbmlCore } from './lib/dbml-core';
 
@@ -46,8 +47,9 @@ const McpApprovalRoute = lazy(() => import('./routes/McpApprovalRoute').then(mod
 
 const PUBLIC_EDITORS: Record<string, ComponentType> = { notes: NoteEditorRoute, erd: DiagramEditorRoute, drawings: DrawingEditorRoute, flowchart: FlowchartEditorRoute };
 
-function lazyRoute(element: ReactNode) {
-  return <Suspense fallback={<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">Opening file…</div>}>{element}</Suspense>;
+/** The editors and the larger pages load their own code. */
+function lazyRoute(element: ReactNode, fallback: ReactNode = <PageLoading />) {
+  return <Suspense fallback={fallback}>{element}</Suspense>;
 }
 
 function AppContent() {
@@ -159,11 +161,11 @@ function AppContent() {
           <Route path="table/:feature" element={<LegacyTableRedirect />} />
 
           {/* Document editors */}
-          <Route path="notes/:id" element={<CloudFeatureRoute capability="notes">{lazyRoute(<NoteEditorRoute />)}</CloudFeatureRoute>} />
-          <Route path="diagrams/:id" element={<CloudFeatureRoute capability="erd_builder">{lazyRoute(<DiagramEditorRoute />)}</CloudFeatureRoute>} />
+          <Route path="notes/:id" element={<CloudFeatureRoute capability="notes">{lazyRoute(<NoteEditorRoute />, <OpeningRoute type="notes" />)}</CloudFeatureRoute>} />
+          <Route path="diagrams/:id" element={<CloudFeatureRoute capability="erd_builder">{lazyRoute(<DiagramEditorRoute />, <OpeningRoute type="erd" />)}</CloudFeatureRoute>} />
           <Route path="db-client/:id" element={<CloudFeatureRoute capability="desktop_only">{lazyRoute(<DbClientEditorRoute />)}</CloudFeatureRoute>} />
-          <Route path="drawings/:id" element={<CloudFeatureRoute capability="drawings">{lazyRoute(<DrawingEditorRoute />)}</CloudFeatureRoute>} />
-          <Route path="flowcharts/:id" element={<CloudFeatureRoute capability="flowcharts">{lazyRoute(<FlowchartEditorRoute />)}</CloudFeatureRoute>} />
+          <Route path="drawings/:id" element={<CloudFeatureRoute capability="drawings">{lazyRoute(<DrawingEditorRoute />, <OpeningRoute type="drawings" />)}</CloudFeatureRoute>} />
+          <Route path="flowcharts/:id" element={<CloudFeatureRoute capability="flowcharts">{lazyRoute(<FlowchartEditorRoute />, <OpeningRoute type="flowchart" />)}</CloudFeatureRoute>} />
 
           {/* Public links open read-only, also for guests, so the visitor's own plan is not checked */}
           {PublicEditor && <Route path="view/:kind/:uid" element={lazyRoute(<PublicEditor />)} />}

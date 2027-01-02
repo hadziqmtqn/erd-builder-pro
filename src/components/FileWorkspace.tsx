@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { X } from 'lucide-react';
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
 import { toast } from 'sonner';
@@ -13,13 +12,21 @@ import { flushPaneFile } from '@/lib/pane-save';
 import { UnsavedChangesError } from '@/lib/failed-saves';
 import { NativeFileSession, type FileSession } from './NativeFileSession';
 import { ProjectFileTabs } from './ProjectFileTabs';
-import { ReadOnlyFileNotice } from './ReadOnlyFileNotice';
-import { FileTypeIcon } from './FileTypeIcon';
+import { useSidebar } from './ui/sidebar';
+import { knownFile } from '@/lib/known-files';
+import { useSidebarInSplitView } from '@/hooks/useAutoCollapseSidebar';
+import { FileBox } from './file-row/FileBox';
+import { FileRow } from './file-row/FileRow';
 import { Button } from './ui/button';
 import { AlertDialog, AlertDialogContent, AlertDialogBody, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter } from './ui/alert-dialog';
 
-// Pane headers and the replace dialog name each file's kind with the same icon and label as its tab (ERD-007.4).
+// The replace dialog names each file's kind with the same label as its tab (ERD-007.4).
 const PANE_LABEL: Record<PaneFile['type'], string> = { notes: 'Notes', erd: 'ERD Builder', flowchart: 'Flowchart', drawings: 'Drawings' };
+
+function SplitViewSidebar({ isSplit }: { isSplit: boolean }) {
+  useSidebarInSplitView(isSplit, useSidebar());
+  return null;
+}
 
 export function FileWorkspace({ children, root, mainAI, teamState, discussionTarget, onFocusedSession, paneAIRef }: {
   children: ReactNode; root: WorkspaceContextValue; mainAI: AIActionContextValue; teamState: unknown; discussionTarget: HTMLElement | null; onFocusedSession: (session: FileSession | null) => void;
@@ -52,7 +59,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
   const host = useRef<HTMLDivElement>(null);
   const [percent, setPercent] = useState(50);
   const dragging = useRef(false);
-  const team = teamState as { activeTeamId?: string | null; activeTeam?: unknown; isLoading?: boolean; loadFailed?: boolean; fetchTeams?: unknown };
+  const team = teamState as { activeTeamId?: string | null; activeTeam?: { name?: string } | null; isLoading?: boolean; loadFailed?: boolean; fetchTeams?: unknown };
   // CloudFeatureRoute in a file pane needs loadFailed and fetchTeams to tell a failed plan request from a missing plan (BUG-089).
   const editorTeam = useMemo(() => ({ activeTeamId: team.activeTeamId, activeTeam: team.activeTeam, isLoading: team.isLoading, loadFailed: team.loadFailed, fetchTeams: team.fetchTeams }), [team.activeTeamId, team.activeTeam, team.isLoading, team.loadFailed, team.fetchTeams]);
   const match = location.pathname.match(/^\/(notes|diagrams|flowcharts|drawings)\/([^/]+)$/);
@@ -72,6 +79,12 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
     panes.forEach(file => paneFiles.current.add(paneKey(file)));
     if (pageFile && paneFiles.current.delete(pageFile)) void root.refreshActiveDocument();
   }, [panes, pageFile]);
+  const projectIdInAddress = new URLSearchParams(location.search).get('pid');
+  // The tabs follow the address at once, also while the file is still loading or when it could not be loaded.
+  const addressUid = match ? decodeURIComponent(match[2]) : null;
+  const isLoadedFile = Boolean(loaded) && [loaded!.uid, String(currentDocument?.id)].includes(addressUid ?? '');
+  const known = type && addressUid ? knownFile(type, addressUid) : undefined;
+  const openingFile = addressUid && !isLoadedFile ? { uid: addressUid, title: known?.title, project_id: known?.projectId ?? projectIdInAddress } : null;
   const scope = `${root.user?.id}:${root.teamScopeVersion}`;
   useLayoutEffect(() => {
     if (!paneAIRef) return;
@@ -270,29 +283,32 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
   // React 18 drops a boolean `inert`; the empty-string attribute is what blocks input while saves flush.
   // shortcut: React 18 only, switch back to `inert={busy}` when upgrading to React 19.
   const inertWhileBusy = (busy ? { inert: '' } : {}) as { inert?: boolean };
-  return <FilePanesContext.Provider value={current && { files: panes, focused, desktop, canSplit: true, open, select, close }}>
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {selected && <ProjectFileTabs host currentView={selected.type} currentFile={selectedDocument} />}
-      {!panes.length ? <div className="flex min-h-0 flex-1 flex-col overflow-hidden" {...inertWhileBusy}>{current && <ReadOnlyFileNotice />}{children}</div> : <div ref={host} data-file-panes className="flex min-h-0 flex-1 overflow-hidden" aria-label="Open files">
+  return <FilePanesContext.Provider value={current && { files: panes, focused, desktop, canSplit: true, open, select, close, isBusy: busy }}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {panes.length > 0 && selected
+        ? <ProjectFileTabs host currentView={selected.type} currentFile={selectedDocument} />
+        : type && !root.isPublicView && <ProjectFileTabs host currentView={type} currentFile={openingFile ?? currentDocument} />}
+      {!panes.length ? <div className="flex min-h-0 flex-1 flex-col" {...inertWhileBusy}>
+        {type && match && <FileRow key={`${type}:${match[2]}`} target={{ type, uid: decodeURIComponent(match[2]), projectId: projectIdInAddress }} teamName={team.activeTeam?.name} />}
+        <FileBox type={type}>{children}</FileBox>
+      </div> : <div ref={host} data-file-panes className="@container/panes flex min-h-0 flex-1 gap-2.5" aria-label="Open files">
         {panes.map((file, index) => {
           const key = paneKey(file);
           let sessionScope = scopes.current.get(key);
           if (!sessionScope) { sessionScope = { active: { current: focused === key }, host: { current: null } }; scopes.current.set(key, sessionScope); }
           return <div key={key} className={split ? 'contents' : focused === key ? 'contents' : 'hidden'}>
             {split && index === 1 && <div role="separator" aria-label="Resize editors" aria-orientation="vertical" aria-valuemin={30} aria-valuemax={70} aria-valuenow={Math.round(percent)} tabIndex={0}
-              className="w-2 shrink-0 cursor-col-resize touch-none border-x bg-muted/50 focus-visible:bg-accent"
+              className="group/split relative w-2 shrink-0 cursor-col-resize touch-none rounded-full outline-none after:absolute after:top-1/2 after:left-1/2 after:h-10 after:w-1 after:-translate-1/2 after:rounded-full after:bg-border after:transition-colors hover:after:bg-muted-foreground focus-visible:after:bg-muted-foreground focus-visible:ring-2 focus-visible:ring-ring @max-[760px]/panes:hidden pointer-coarse:w-4 pointer-coarse:after:h-14"
               onPointerDown={event => { dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); }}
               onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setPercent(value => Math.max(30, Math.min(70, value + (event.key === 'ArrowLeft' ? -2 : 2)))); } }} />}
             <section data-file-session={key} data-active={focused === key} aria-label={titleOf(file)} {...inertWhileBusy}
               onPointerDownCapture={event => { if (focusesPane(event.target)) focus(file); }}
               onFocusCapture={event => { if (focused !== key && focusesPane(event.target)) focus(file); }}
-              // Side by side, the focused pane has a foreground border (black in light mode, white in dark) so it is clear
-              // which file the header Actions, Share and History act on (BUG-049).
-              className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden${split ? ` rounded-lg border-2 ${focused === key ? 'border-foreground' : 'border-transparent'}` : ''}`} style={split ? { width: index === 0 ? `${percent}%` : undefined, flex: index === 1 ? 1 : undefined } : { flex: 1 }}>
-              {split && <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 text-sm">
-                <span className="flex min-w-0 items-center gap-2"><FileTypeIcon type={file.type} /><span className="truncate">{titleOf(file)}</span><span className="shrink-0 text-xs text-muted-foreground">{PANE_LABEL[file.type]}</span></span><Button variant="ghost" size="icon-sm" aria-label={`Close pane: ${titleOf(file)}`} data-pane-close disabled={busy} onClick={() => close(file)}><X /></Button>
-              </div>}
-              <div ref={sessionScope.host} className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden [transform:translateZ(0)]">
+              // Side by side, `FileBox` draws a stronger line around the file in use, so it is clear which file the
+              // top bar acts on (BUG-049). Without room for two files only that one shows.
+              className="relative flex min-h-0 min-w-0 flex-1 flex-col data-split:flex-[var(--pane-grow)_1_0%] @max-[760px]/panes:data-[active=false]:hidden" data-split={split || undefined}
+              style={split ? { '--pane-grow': index === 0 ? percent : 100 - percent } as CSSProperties : undefined}>
+              <div ref={sessionScope.host} className="relative isolate flex min-h-0 flex-1 flex-col [transform:translateZ(0)]">
                 <NativeFileSession file={file} active={focused === key} scope={sessionScope} root={root} mainAI={mainAI} teamState={editorTeam} discussionTarget={discussionTarget} onUpdate={publish} onNavigate={navigateSession} />
               </div>
             </section>
@@ -300,12 +316,13 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
         })}
       </div>}
     </div>
+    <SplitViewSidebar isSplit={split} />
     <AlertDialog open={!!pending || !!reserving} onOpenChange={value => { if (!value) cancelReplacement(); }}>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>Two files are already open</AlertDialogTitle><AlertDialogDescription>
           Split view shows two files at a time. Choose the one that {pending ? <strong>{titleOf(pending)}</strong> : 'the new file'} takes the place of; it stays saved in this Project.
         </AlertDialogDescription></AlertDialogHeader>
-        <AlertDialogBody className="p-4">
+        <AlertDialogBody>
           <RadioGroup aria-label="File to replace" value={replaceKey} onValueChange={value => setReplaceKey(String(value))} className="flex flex-col gap-2">
             {panes.map(file => <label key={paneKey(file)} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
               <Radio.Root value={paneKey(file)} className="flex size-4 shrink-0 items-center justify-center rounded-full border border-input data-checked:border-primary focus-visible:ring-2 focus-visible:ring-ring"><Radio.Indicator className="size-2 rounded-full bg-primary" /></Radio.Root>
@@ -313,7 +330,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
             </label>)}
           </RadioGroup>
         </AlertDialogBody>
-        <AlertDialogFooter><Button variant="outline" disabled={busy} onClick={cancelReplacement}>Cancel</Button>
+        <AlertDialogFooter><Button variant="secondary" disabled={busy} onClick={cancelReplacement}>Cancel</Button>
           <Button disabled={!replaceKey || busy} onClick={() => {
             if (reserving) { reserved.current = replaceKey; reserving(true); setReserving(null); return; }
             void perform(async () => {

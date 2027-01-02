@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Database, GitBranch } from 'lucide-react';
 import { WorkspaceContext } from '@/providers/WorkspaceContext';
 import { FilePanesContext } from '@/contexts/FilePanesContext';
-import { ProjectFileTabButton } from '@/components/ProjectFileTabButton';
+import { FileTabBar } from '@/components/file-tabs/FileTabBar';
+import type { ProjectTab } from '@/components/file-tabs/types';
 import { DBMLEditorPanel } from '../DBMLEditorPanel';
 import '@/index.css';
 
@@ -29,10 +29,14 @@ Enum status {
 Ref: webhook_events.workflow_id > workflows.id
 `;
 const nodes: any[] = [], edges: any[] = [];
+const tabs: ProjectTab[] = [
+  { key: 'erd:test-erd', type: 'erd', uid: 'test-erd', title: 'N8N Database', pane: null },
+  { key: 'flowchart:test-flow', type: 'flowchart', uid: 'test-flow', title: 'Workflow N8N', pane: null },
+];
 function Acceptance() {
   const [value, setValue] = useState(schema);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
-  const [active, setActive] = useState('erd');
+  const [active, setActive] = useState('erd:test-erd');
   const [applies, setApplies] = useState(0);
   useEffect(() => { document.documentElement.classList.toggle('dark', theme === 'dark'); }, [theme]);
   const change = useCallback((next: string) => setValue(next), []);
@@ -42,8 +46,7 @@ function Acceptance() {
   return <WorkspaceContext.Provider value={workspace as any}><FilePanesContext.Provider value={panes}>
     <div className="bg-background text-foreground" style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <header className="flex items-center gap-4 border-b p-3">
-        <ProjectFileTabButton file={{ type: 'erd', uid: 'test-erd', title: 'N8N Database', projectId: 'fixture' }} title="N8N Database" feature="ERD Builder" icon={Database} active={active === 'erd'} onSelect={() => setActive('erd')} />
-        <ProjectFileTabButton file={{ type: 'flowchart', uid: 'test-flow', title: 'Workflow N8N', projectId: 'fixture' }} title="Workflow N8N" feature="Flowchart" icon={GitBranch} active={active === 'flowchart'} onSelect={() => setActive('flowchart')} />
+        <FileTabBar files={tabs} open={[active]} active={active} projectName="Fixture" splitBlocked={null} isCreating={false} onSelect={file => setActive(file.key)} onSplit={() => {}} onCopyPath={() => {}} onSeeAll={() => {}} />
         <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>Toggle theme</button>
         <output>{applies} schema updates</output>
       </header>

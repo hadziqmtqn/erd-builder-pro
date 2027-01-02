@@ -1,5 +1,6 @@
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { Editor } from '@tiptap/react';
+import type { OpenFileEdits } from '@/lib/open-file-edits';
 
 type CommentRequest = { id: string; beforeContent: string; content: string };
 
@@ -8,9 +9,10 @@ interface UseNoteCommentAnchorParams {
   onRequestComment?: (request: CommentRequest) => Promise<boolean>;
   onChangeTimeoutRef: MutableRefObject<NodeJS.Timeout | null>;
   isReadOnly: boolean;
+  edits?: OpenFileEdits;
 }
 
-export function useNoteCommentAnchor({ editor, onRequestComment, onChangeTimeoutRef, isReadOnly }: UseNoteCommentAnchorParams) {
+export function useNoteCommentAnchor({ editor, onRequestComment, onChangeTimeoutRef, isReadOnly, edits }: UseNoteCommentAnchorParams) {
   const requestInFlightRef = useRef(false);
 
   const requestCommentAtBlock = useCallback(async (blockPosition: number): Promise<boolean> => {
@@ -21,6 +23,7 @@ export function useNoteCommentAnchor({ editor, onRequestComment, onChangeTimeout
     if (onChangeTimeoutRef.current) {
       clearTimeout(onChangeTimeoutRef.current);
       onChangeTimeoutRef.current = null;
+      if (edits) edits.typing = null;
     }
 
     const beforeContent = editor.getHTML();

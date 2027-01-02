@@ -8,7 +8,7 @@ interface FailedSave { type: DraftType; id: Id; retry: Save }
 /** How long after a failed try the next one starts; the last one repeats. */
 const RETRY_DELAYS = [5_000, 10_000, 30_000];
 
-/** The browser refused to store an edit, and the red message of that file already says so. */
+/** The browser refused to store an edit, and the file row or the red message of that file already says so. */
 export class UnsavedChangesError extends Error {
   constructor() {
     super('Could not save your changes. Keep this panel open and try again.');
@@ -48,6 +48,8 @@ export class FailedSaves {
   private holds = 0;
   /** Files in the Trash. A save that still ends for one of them concerns nobody, until the file is opened again. */
   private readonly deleted = new Set<string>();
+  /** Files whose row is on screen: it shows the failure itself. */
+  private readonly rows = new Map<string, number>();
   private isStopped = false;
   private retrying: Promise<void> | null = null;
   /** Called when a failed edit is stored after all, and when it no longer matters. */
@@ -125,6 +127,17 @@ export class FailedSaves {
     return this.failed.size === 0;
   }
 
+  /** The file row of an open file says that its changes are not saved, so the message is left to files without a row. */
+  showInRow(type: DraftType, ids: Id[]): () => void {
+    const keys = ids.map(id => this.key(type, id));
+    keys.forEach(key => this.rows.set(key, (this.rows.get(key) ?? 0) + 1));
+    ids.forEach(id => { if (this.has(type, id)) toast.dismiss(this.toastId(type, id)); });
+    return () => {
+      keys.forEach(key => this.rows.set(key, this.rows.get(key)! - 1));
+      this.remind();
+    };
+  }
+
   /** Shows the messages again, in case the user has closed them. */
   remind(): void { this.failed.forEach(save => this.tell(save)); }
 
@@ -187,6 +200,7 @@ export class FailedSaves {
 
   /** One message per file. Telling it again changes nothing, unless the user has closed it. */
   private tell({ type, id }: FailedSave): void {
+    if (this.rows.get(this.key(type, id))) return;
     toast.error('Your changes are not saved', {
       id: this.toastId(type, id),
       duration: Infinity,

@@ -3,8 +3,9 @@ import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useOutletContext, useParams } from 'react-router-dom';
 import type { TeamsState } from '@/hooks/useTeams';
 import type { CommentFileRef } from '@/lib/fileComments';
+import { NoteSkeleton } from '@/components/OpeningFile';
+import { knownFile } from '@/lib/known-files';
 import { FileLoadFailed, FileNotFound } from '@/components/FileLoadFailed';
-import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { useLoadLatestRequests } from '@/hooks/useReplaceActiveDocument';
 import { DraftType } from '@/types';
 
@@ -47,18 +48,13 @@ export function NoteEditorRoute() {
 
   if (!isPublicView && !activeNoteUid) {
     if (id && (!processedUrlRef.current || isNoteItemLoading)) {
-      return (
-        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-          <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading note...</p>
-        </div>
-      );
+      return <NoteSkeleton name={knownFile('notes', id ?? '')?.title} />;
     }
     if (id && noteLoadFailure?.uid === id) {
       return <FileLoadFailed kind="note" reason={noteLoadFailure.reason} onRetry={() => void handleNoteSelect(id)} />;
     }
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
+      <div className="flex-1 flex flex-col items-center justify-center">
         <p className="text-sm font-medium text-muted-foreground">Select a note to view</p>
       </div>
     );
@@ -69,25 +65,12 @@ export function NoteEditorRoute() {
   }
 
   if (!activeNote) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-        <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-        <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading note...</p>
-      </div>
-    );
+    return <NoteSkeleton name={knownFile('notes', id ?? '')?.title} />;
   }
 
   return (
-    <div className="flex flex-col flex-1 overflow-hidden">
-      <ProjectFileTabs currentView="notes" />
-      <Suspense fallback={
-      <div className="flex-1 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <span className="text-xs text-muted-foreground animate-pulse">Loading note...</span>
-        </div>
-      </div>
-    }>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <Suspense fallback={<NoteSkeleton name={knownFile('notes', id ?? '')?.title} />}>
       <NotesView
         isLoading={isNoteItemLoading}
         activeNoteUid={isPublicView ? null : activeNoteUid}

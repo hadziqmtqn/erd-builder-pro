@@ -11,7 +11,6 @@ interface FileOperationsProps {
   saveNote: (note: any) => Promise<any>;
   setActiveNoteUid: (uid: string | null) => void;
   handleNoteChange: (content: string) => void;
-  setIsExportNoteModalOpen: (open: boolean) => void;
   setIsImportNoteModalOpen: (open: boolean) => void;
 }
 
@@ -23,13 +22,8 @@ export const useFileOperations = ({
   saveNote,
   setActiveNoteUid,
   handleNoteChange,
-  setIsExportNoteModalOpen,
   setIsImportNoteModalOpen,
 }: FileOperationsProps) => {
-  const handleExportMarkdown = useCallback(() => {
-    setIsExportNoteModalOpen(true);
-  }, [setIsExportNoteModalOpen]);
-
   const handleImportMarkdown = useCallback(() => {
     setIsImportNoteModalOpen(true);
   }, [setIsImportNoteModalOpen]);
@@ -90,7 +84,6 @@ export const useFileOperations = ({
   }, [activeNoteUid, activeNote, activeProjectId, createNote, saveNote, setActiveNoteUid, handleNoteChange]);
 
   return {
-    handleExportMarkdown,
     handleImportMarkdown,
     handleCopyMarkdown,
     executeExportMarkdown,

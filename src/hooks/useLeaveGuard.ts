@@ -1,17 +1,19 @@
-import { useContext, useEffect } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { UNSAFE_NavigationContext } from 'react-router-dom';
 
 export type GuardedNavigator = {
   push: (to: any, ...rest: any[]) => void;
   replace: (to: any, ...rest: any[]) => void;
 };
-type ActiveGuard = { message: string; index: number; path: string };
+/** Asks whether the page may be left. True when its changes are saved or given up. */
+export type AskToLeave = () => Promise<boolean>;
+type ActiveGuard = { ask: AskToLeave; index: number; path: string; isAllowed: boolean };
 
 const targetPath = (to: any) => typeof to === 'string'
   ? new URL(to, window.location.href).pathname
   : to?.pathname ?? window.location.pathname;
 const historyIndex = () => Number(window.history?.state?.idx ?? 0);
-const settle = (guard: ActiveGuard) => { guard.index = historyIndex(); guard.path = window.location.pathname; };
+const settle = (guard: ActiveGuard) => { guard.isAllowed = false; guard.index = historyIndex(); guard.path = window.location.pathname; };
 
 let activeGuard: ActiveGuard | null = null;
 /** Set while Back or Forward is being undone; called when that has happened. */
@@ -32,7 +34,7 @@ export interface SaveGuard {
   save: () => Promise<boolean>;
 }
 let saveGuard: (SaveGuard & { index: number }) | null = null;
-/** Of several clicks while a save runs, only the last one counts. */
+/** Of several clicks while a save or a question waits, only the last one counts. */
 let lastRequest = 0;
 
 // Registered at module load (imported from main.tsx) so it runs before BrowserRouter's own popstate
@@ -42,9 +44,16 @@ if (typeof window !== 'undefined') {
     if (restored) { restored(); restored = null; event.stopImmediatePropagation(); return; }
     const guard = activeGuard;
     if (guard) {
-      if (window.location.pathname !== guard.path && !window.confirm(guard.message)) {
+      if (window.location.pathname !== guard.path && !guard.isAllowed) {
         event.stopImmediatePropagation();
-        void undoTraversal(historyIndex() - guard.index);
+        const request = ++lastRequest;
+        const delta = historyIndex() - guard.index;
+        // The page that asks stays on screen, so its address comes back at once.
+        void Promise.all([guard.ask(), undoTraversal(delta)]).then(([mayLeave]) => {
+          if (!mayLeave || request !== lastRequest) return;
+          guard.isAllowed = true;
+          window.history.go(delta);
+        });
         return;
       }
       settle(guard);
@@ -64,12 +73,17 @@ if (typeof window !== 'undefined') {
 // BrowserRouter has no useBlocker, so guard the navigator, back/forward and unload directly.
 // Same-path changes (search params such as the DB Client mode tab) are not leaving and stay allowed.
 // Returns the function that removes the guard again.
-export function attachLeaveGuard(navigator: GuardedNavigator, message: string) {
-  const guard: ActiveGuard = { message, index: historyIndex(), path: window.location.pathname };
+export function attachLeaveGuard(navigator: GuardedNavigator, ask: AskToLeave) {
+  const guard: ActiveGuard = { ask, index: historyIndex(), path: window.location.pathname, isAllowed: false };
   const { push, replace } = navigator;
-  const allow = (to: any) => targetPath(to) === window.location.pathname || window.confirm(message);
-  navigator.push = (to, ...rest) => { if (allow(to)) { push(to, ...rest); settle(guard); } };
-  navigator.replace = (to, ...rest) => { if (allow(to)) { replace(to, ...rest); settle(guard); } };
+  const leave = (to: any, go: () => void) => {
+    const goNow = () => { go(); settle(guard); };
+    if (targetPath(to) === window.location.pathname) { goNow(); return; }
+    const request = ++lastRequest;
+    void ask().then(mayLeave => { if (mayLeave && request === lastRequest) goNow(); });
+  };
+  navigator.push = (to, ...rest) => leave(to, () => push(to, ...rest));
+  navigator.replace = (to, ...rest) => leave(to, () => replace(to, ...rest));
   const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
 
   activeGuard = guard;
@@ -116,7 +130,10 @@ export function leaveWithoutSaving(go: () => void) {
   }
 }
 
-export function useLeaveGuard(active: boolean, message: string) {
+/** `ask` is the newest one of the page: it may change while the guard is on. */
+export function useLeaveGuard(active: boolean, ask: AskToLeave) {
+  const askRef = useRef(ask);
+  askRef.current = ask;
   const { navigator } = useContext(UNSAFE_NavigationContext) as unknown as { navigator: GuardedNavigator };
-  useEffect(() => (active ? attachLeaveGuard(navigator, message) : undefined), [active, message, navigator]);
+  useEffect(() => (active ? attachLeaveGuard(navigator, () => askRef.current()) : undefined), [active, navigator]);
 }

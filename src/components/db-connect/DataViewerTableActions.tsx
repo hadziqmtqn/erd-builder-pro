@@ -5,16 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogBody,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+import ConfirmModal from '@/components/ConfirmModal';
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -25,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ContextMenuItem } from '@/components/ui/context-menu';
-import { DestructiveConfirmationField } from './DestructiveConfirmationField';
+import { named, notify } from '@/lib/notify';
 import { exportRequest } from '@/lib/db-export-request';
 import { csvCell, EXPORT_TIME_ZONE, foreignKeysSql, identityOverride, insertColumns, insertFrame, insertStatement, jsonRow, quoteName as q, type ForeignKeySql } from '@/lib/db-row-export';
 import { quoteTableName, sqlExportFrame } from './data-viewer-utils';
@@ -89,7 +80,6 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
   const [ignoreFk, setIgnoreFk] = useState(false);
   const [cascade, setCascade] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [confirmation, setConfirmation] = useState('');
   const [rowsOverride, setRowsOverride] = useState<RowData[] | null>(null);
   const targetTables = exportTables?.length ? exportTables : [table];
   const singleExport = targetTables.length === 1;
@@ -228,10 +218,6 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
 
   const actionOptions = (action: 'delete' | 'truncate') => (
     <div className="space-y-3">
-      <div className="rounded-md border bg-muted/50 px-3 py-2 text-xs">
-        <span className="text-muted-foreground">Table: </span>
-        <span className="font-mono font-medium">{tableName}</span>
-      </div>
       {isMysql(dbType) && (
         <label className="flex items-start gap-3 text-sm">
           <Checkbox className="mt-0.5" checked={ignoreFk} onCheckedChange={checked => { setIgnoreFk(checked); if (checked) setCascade(false); }} />
@@ -265,14 +251,15 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
   const handleTableAction = async (action: 'truncate' | 'delete') => {
     try {
       setBusy(true);
-      const options = { ignoreForeignKeys: isMysql(dbType) ? ignoreFk : false, cascade: isPg(dbType) ? cascade : false, confirmation };
+      const options = { ignoreForeignKeys: isMysql(dbType) ? ignoreFk : false, cascade: isPg(dbType) ? cascade : false, confirmation: tableName };
       action === 'delete'
         ? await onDeleteTables([tableName], options)
             : await onMutateTables({ truncateTables: [tableName], ...options });
-      toast.success(action === 'delete' ? 'Table deleted' : 'Table truncated');
+      notify.success(named(tableName, action === 'delete' ? 'deleted' : 'truncated'));
       setDialog(null);
     } catch (err: any) {
-      toast.error(err.message || `${action} failed`);
+      // The reason comes from the database, such as a table that still points to this one.
+      return String(err.message || 'The database did not answer. Try again.');
     } finally {
       setBusy(false);
     }
@@ -380,9 +367,13 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
       </Dialog>
 
       {(['truncate', 'delete'] as const).map(action => (
-        <AlertDialog key={action} open={dialog === action} onOpenChange={open => !open && setDialog(null)}>
-          <AlertDialogContent size="sm"><AlertDialogHeader><AlertDialogTitle>{action === 'delete' ? 'Delete table' : 'Truncate table'}</AlertDialogTitle></AlertDialogHeader><AlertDialogBody className="space-y-3">{actionOptions(action)}<DestructiveConfirmationField expected={tableName} value={confirmation} onChange={setConfirmation} /></AlertDialogBody><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction className="bg-destructive hover:bg-destructive/90" disabled={busy || confirmation !== tableName} onClick={() => handleTableAction(action)}>{action === 'delete' ? 'Delete' : 'Truncate'}</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
-        </AlertDialog>
+        <ConfirmModal key={action} isOpen={dialog === action} title={action === 'delete' ? `Delete table ${tableName}?` : `Empty table ${tableName}?`}
+          message={action === 'delete'
+            ? 'The table and its rows are deleted from the database. ERD Builder Pro does not keep a copy.'
+            : 'Every row is deleted from the database. ERD Builder Pro does not keep a copy. The table itself stays.'}
+          confirmWord={tableName} confirmText={action === 'delete' ? 'Delete table' : 'Truncate table'} runningText={action === 'delete' ? 'Deleting…' : 'Truncating…'}
+          failure={{ title: action === 'delete' ? 'Nothing was deleted' : 'Nothing was changed' }}
+          onCancel={() => setDialog(null)} onConfirm={() => handleTableAction(action)}>{actionOptions(action)}</ConfirmModal>
       ))}
     </>
   );

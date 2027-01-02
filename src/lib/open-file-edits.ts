@@ -1,3 +1,5 @@
+import { ChangeSignal } from './change-signal';
+
 /**
  * The edits of one feature's open file, shared by its autosave, its loader and Load latest (BUG-191). A plain object, so
  * a timer or a loader always reads the current state and not the one from the render that started it.
@@ -16,10 +18,33 @@ export interface OpenFileEdits {
    * with it empties its Undo history, or Undo would bring back what was replaced (BUG-207). Null after the next edit.
    */
   loaded: string | null;
+  /** The file whose editor has typed text that it did not report yet; it does so after a short pause. */
+  typing: string | null;
+  /** Called after `waiting` or `typing` changed, for the save status. */
+  subscribe: ChangeSignal['subscribe'];
 }
 
-export const createOpenFileEdits = (): OpenFileEdits =>
-  ({ revision: 0, waiting: null, replacing: null, writing: Promise.resolve(), loaded: null });
+export function createOpenFileEdits(): OpenFileEdits {
+  const signal = new ChangeSignal();
+  let waiting: string | null = null;
+  let typing: string | null = null;
+  return {
+    revision: 0, replacing: null, writing: Promise.resolve(), loaded: null,
+    get waiting() { return waiting; },
+    set waiting(uid) {
+      if (uid === waiting) return;
+      waiting = uid;
+      signal.emit();
+    },
+    get typing() { return typing; },
+    set typing(uid) {
+      if (uid === typing) return;
+      typing = uid;
+      signal.emit();
+    },
+    subscribe: signal.subscribe,
+  };
+}
 
 /** How often a held edit looks whether the replacement has ended. */
 export const HELD_EDIT_RETRY_MS = 100;

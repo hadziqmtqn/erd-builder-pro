@@ -1,81 +1,109 @@
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Loader2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogBody,
-} from "@/components/ui/alert-dialog";
-import { cn } from '../lib/utils';
-import { AlertTriangle, CheckCircle, Info } from 'lucide-react';
+  AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogMedia, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Alert, AlertText } from '@/components/ui/alert';
+import { Input } from '@/components/ui/input';
+
+export interface ConfirmItem { key: string; name: string; note?: string; icon?: LucideIcon; iconClass?: string }
 
 interface ConfirmModalProps {
   isOpen: boolean;
+  /** A question with the name of what it is about, such as "Delete Toko Online forever?" */
   title: string;
-  message: string;
+  message: ReactNode;
   confirmText?: string;
   cancelText?: string;
-  onConfirm: () => void;
+  /** With a promise the dialog stays open and busy until it is settled. `false`, a rejection or the reason as a text means that nothing happened. */
+  onConfirm: () => unknown;
   onCancel: () => void;
+  /** `danger` is for what cannot be taken back; only then the button is solid red. */
   variant?: 'danger' | 'warning' | 'info' | 'success';
+  icon?: LucideIcon | null;
+  /** The files that it concerns. */
+  items?: ConfirmItem[];
+  /** This text has to be typed first. */
+  confirmWord?: string;
+  /** The button while it runs, such as "Deleting…". */
+  runningText?: string;
+  /** What to say when it did not work. The dialog then stays open. */
+  failure?: { title: string; description?: string };
+  /** A third choice between the two, such as "Discard changes". */
+  alternative?: { label: string; onSelect: () => void };
+  /** Options that belong to the action. */
+  children?: ReactNode;
 }
 
+const DEFAULT_ICON = { danger: TriangleAlert, warning: TriangleAlert, info: null, success: null } as const;
+const MEDIA = {
+  danger: 'bg-destructive/13 text-destructive', warning: 'bg-warning/13 text-warning', info: '', success: 'bg-success/13 text-success',
+} as const;
+
+/** The one question before something that Undo cannot bring back, or that other people notice. Everything else just happens, with Undo in its message. */
 export default function ConfirmModal({
-  isOpen,
-  title,
-  message,
-  confirmText = 'Delete',
-  cancelText = 'Cancel',
-  onConfirm,
-  onCancel,
-  variant = 'danger'
+  isOpen, title, message, confirmText = 'Delete', cancelText = 'Cancel', onConfirm, onCancel, variant = 'danger', icon, items, confirmWord,
+  runningText, failure = { title: 'Nothing was changed', description: 'The server did not answer. Try again.' }, alternative, children,
 }: ConfirmModalProps) {
-  const Icon = variant === 'success' ? CheckCircle
-    : variant === 'info' ? Info
-    : AlertTriangle;
+  const [typed, setTyped] = useState('');
+  const [status, setStatus] = useState<'idle' | 'running' | 'failed'>('idle');
+  const [reason, setReason] = useState('');
+  const wordId = useId();
+  useEffect(() => { if (isOpen) { setTyped(''); setStatus('idle'); } }, [isOpen]);
+
+  const isRunning = status === 'running';
+  const isBlocked = isRunning || Boolean(confirmWord && typed !== confirmWord && typed.trim() !== confirmWord);
+  const Icon = icon === undefined ? DEFAULT_ICON[variant] : icon;
+
+  const confirm = async () => {
+    if (isBlocked) return;
+    const result = onConfirm();
+    if (!(result instanceof Promise)) return;
+    setStatus('running');
+    const answer = await result.catch(() => false);
+    setReason(typeof answer === 'string' ? answer : '');
+    setStatus(answer === false || typeof answer === 'string' ? 'failed' : 'idle');
+  };
 
   return (
-    <AlertDialog open={isOpen} onOpenChange={(open) => !open && onCancel()}>
-      <AlertDialogContent size="sm" className="max-w-100">
-        <AlertDialogHeader className="flex flex-col items-center justify-center text-center">
-          <div className={cn(
-            "w-12 h-12 rounded-full flex items-center justify-center mb-2",
-            variant === 'danger' && "bg-destructive/10 text-destructive",
-            variant === 'warning' && "bg-warning/10 text-warning",
-            variant === 'info' && "bg-primary/10 text-primary",
-            variant === 'success' && "bg-success/10 text-success"
-          )}>
-            <Icon className="w-6 h-6" />
-          </div>
-          <AlertDialogTitle className="text-xl font-bold tracking-tight sm:text-center">{title}</AlertDialogTitle>
+    <AlertDialog open={isOpen} onOpenChange={open => { if (!open && !isRunning) onCancel(); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          {Icon && <AlertDialogMedia className={MEDIA[variant]}><Icon aria-hidden="true" /></AlertDialogMedia>}
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{message}</AlertDialogDescription>
         </AlertDialogHeader>
-        
-        <AlertDialogBody className="text-center">
-          <AlertDialogDescription className="text-muted-foreground text-sm leading-relaxed">
-            {message}
-          </AlertDialogDescription>
-        </AlertDialogBody>
-        <AlertDialogFooter className="sm:justify-center flex-col sm:flex-row gap-2 mt-2">
-          <AlertDialogCancel
-            onClick={onCancel}
-            className="mt-0 w-full sm:w-auto"
-          >
-            {cancelText}
-          </AlertDialogCancel>
-          <AlertDialogAction
-            onClick={onConfirm}
-            className={cn(
-              "w-full sm:w-auto",
-              variant === 'danger' && "bg-destructive text-background hover:bg-destructive/90",
-              variant === 'warning' && "bg-warning text-background hover:bg-warning/85",
-              variant === 'info' && "bg-primary hover:bg-primary/90",
-              variant === 'success' && "bg-success text-background hover:bg-success/85"
+        {(items?.length || children || confirmWord || status === 'failed') && (
+          <AlertDialogBody>
+            {items && items.length > 0 && (
+              <ul aria-label="Files" className="grid max-h-50 overflow-y-auto rounded-2xl bg-inset-surface p-1.5 text-sm ring-1 ring-border ring-inset">
+                {items.map(({ key, name, note, icon: ItemIcon, iconClass }) => (
+                  <li key={key} className="flex h-8 items-center gap-2 px-1.5">
+                    {ItemIcon && <ItemIcon className={`size-4 shrink-0 ${iconClass ?? ''}`} aria-hidden="true" />}
+                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    {note && <span className="text-xs text-muted-foreground">{note}</span>}
+                  </li>
+                ))}
+              </ul>
             )}
-          >
-            {confirmText}
+            {children}
+            {confirmWord && (
+              <div className="grid gap-1.5">
+                <label htmlFor={wordId} className="text-sm font-medium">Type <span className="font-mono break-all">{confirmWord}</span> to confirm</label>
+                <Input id={wordId} autoComplete="off" spellCheck={false} disabled={isRunning} value={typed} onChange={event => setTyped(event.target.value)}
+                  onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void confirm(); } }} />
+              </div>
+            )}
+            {status === 'failed' && <Alert variant="destructive"><AlertText title={failure.title}>{reason || failure.description}</AlertText></Alert>}
+          </AlertDialogBody>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={isRunning}>{cancelText}</AlertDialogCancel>
+          {alternative && <AlertDialogAction variant="destructive" disabled={isRunning} onClick={alternative.onSelect}>{alternative.label}</AlertDialogAction>}
+          <AlertDialogAction isDestructive={variant === 'danger'} disabled={isBlocked} onClick={() => void confirm()}>
+            {isRunning && <Loader2 className="animate-spin" aria-hidden="true" />}
+            {isRunning ? runningText ?? confirmText : status === 'failed' ? 'Try again' : confirmText}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

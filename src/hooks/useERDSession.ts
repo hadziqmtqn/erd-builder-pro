@@ -18,6 +18,7 @@ import { Entity, Column, Diagram, DraftType, Relationship } from '../types';
 import { localPersistence } from '../lib/localPersistence';
 import { ShownDocuments } from '../lib/shown-documents';
 import { useUndoRedo } from './useUndoRedo';
+import { deletedToo, useUndoToast } from './useUndoToast';
 import { useERDHistoryShortcuts } from './useERDHistoryShortcuts';
 import { buildErdIndexes, erdColumnKey, erdSourceColumnKey } from '../lib/erd-indexes';
 import { getForeignKeyConstraintName } from '../lib/diagram-payload';
@@ -84,7 +85,8 @@ export function useERDSession(
   }, [onEdgesChange, options?.broadcastEdgesUpdate, edges]);
   
   // Undo/Redo Hook
-  const { takeSnapshot: rawTakeSnapshot, undo, redo, canUndo, canRedo, clearHistory } = useUndoRedo();
+  const undoToast = useUndoToast();
+  const { takeSnapshot: rawTakeSnapshot, undo, redo, canUndo, canRedo, clearHistory } = useUndoRedo(undoToast.forget);
 
   // Wrapped takeSnapshot that also marks data as dirty for auto-save
   const takeSnapshot = useCallback((n: Node<Entity>[], e: Edge[]) => {
@@ -100,6 +102,8 @@ export function useERDSession(
       setSaveCounter(counter => counter + 1);
     }
   }, [undo, nodes, edges, setNodes, setEdges]);
+
+  undoToast.undoRef.current = handleUndo;
 
   const handleRedo = useCallback(() => {
     const next = redo(nodes, edges);
@@ -578,6 +582,10 @@ export function useERDSession(
       
       return separateTables(newNodes);
     });
+
+    const columns = nodes.find(node => node.id === updatedEntity.id)?.data.columns ?? [];
+    const gone = columns.filter(column => !updatedEntity.columns.some(({ id }) => id === column.id));
+    if (gone.length > 0) undoToast.tell(gone.length === 1 ? gone[0].name : '', gone.length === 1 ? 'deleted' : `${gone.length} columns deleted`);
     return true;
   }, [setNodes, setEdges, takeSnapshot, nodes, edges, options?.broadcastNodeUpdate, options?.broadcastEdgesUpdate]);
 
@@ -589,6 +597,8 @@ export function useERDSession(
     options?.broadcastEdgesUpdate?.(nextEdges);
     setSelectedNodeId(null);
     options?.onDeleteEntity?.(id);
+    const table = nodes.find((node) => node.id === id);
+    if (table) undoToast.tell(table.data.name, 'deleted', deletedToo(edges.length - nextEdges.length, 'relationship'));
   }, [setNodes, setEdges, takeSnapshot, nodes, edges, options?.broadcastEdgesUpdate, options?.onDeleteEntity]);
 
   const duplicateEntity = useCallback((sourceId: string) => {
@@ -689,6 +699,7 @@ export function useERDSession(
     setEdges(nextEdges);
     options?.broadcastEdgesUpdate?.(nextEdges);
     setSelectedEdgeId(null);
+    if (nextEdges.length < edges.length) undoToast.tell('', 'Relationship deleted');
   };
 
   const resolveEdgeHandles = useCallback((
@@ -879,6 +890,8 @@ export function useERDSession(
     canUndo,
     canRedo,
     takeSnapshot,
+    /** Takes the message with Undo away: its canvas is no longer on screen. */
+    forgetUndoToast: undoToast.forget,
     isItemLoading,
     loadFailure,
     saveCounter,

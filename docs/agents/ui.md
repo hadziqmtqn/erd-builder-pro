@@ -40,7 +40,39 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - `muted`, `secondary`, `accent`, `border` and `input` are translucent. A surface that covers other content, such as a sticky header, needs `bg-pane`, `bg-card` or `bg-popover`.
 - Muted text is `text-muted-foreground` without an opacity: a lighter gray is below 4.5:1.
 - Every button with only an icon and every field without a visible label has an `aria-label`. Never put a button inside a button: place them side by side.
-- On a touch screen default and large buttons, text fields, selects, tab bars and menu rows are 44 px high (`pointer-coarse:` in `src/components/ui`). For the smaller buttons `src/index.css` enlarges the tap area to 44 px without changing their size, except a button that holds or is inside another control. Do not remove `position: relative` or use `::before` and `::after` of a button for something else. A button that lies over another button needs a `z-index`, and a bar of buttons that scrolls sideways needs `overflow-y-hidden`, or it also moves up and down.
+- On a touch screen default and large buttons, text fields, selects, tab bars and menu rows are 44 px high (`pointer-coarse:` in `src/components/ui`). For the smaller buttons `src/index.css` enlarges the tap area to 44 px without changing their size, except a button that holds or is inside another control. Do not remove `position: relative` or use `::before` and `::after` of a button for something else. A button that lies over another button needs a `z-index`, and the larger one needs `tap-beside-action`, or a tap on the smaller one can open the larger one. A bar of buttons that scrolls sideways needs `overflow-y-hidden`, or it also moves up and down.
+
+## Top bar, file row and sidebar (ERD-014.2)
+
+- The top bar (`MainHeader`) holds what belongs to the window: the sidebar button, the tabs, the button for a new file, Discussions and the Assistant. Its parts are `Capsule` and `CapsuleButton` (`src/components/ui/capsule.tsx`), which set the 42 px height, 50 px on a touch screen.
+- What belongs to one file is in its own row, `FileRow` (`src/components/file-row/`), inside the workspace of that file, so each file in split view has one: save status, Comments, Share, Export and the "More" menu. Add an action of a file to `useFileActions`; the menu and the phone sheet both read that list. On a phone `FilePhoneBar` is the only bar.
+- The save status comes from `useFileSaveStatus`. It says "Saved" only when nothing waits any more, and nothing while the file loads or after it failed to load. Do not show it from another source.
+- The canvas is drawn under both bars, but the box of React Flow is only the part that can be seen (`FileCanvas`), so positions and `fitView` stay right. Do not move that box.
+- The tab bar shows only the tabs that fit (`src/lib/file-tabs.ts`); the other files are in the list next to it. The order never changes and the open file always has a tab.
+- A new tab bar uses `Tabs` from `src/components/ui/tabs.tsx`, so the arrow keys work.
+
+## Messages
+
+| What happened | Use |
+|---|---|
+| Something just happened | `notify` in `src/lib/notify.ts`. Never the text of an error object, and nothing for a successful autosave |
+| An edit that Undo takes back completely: a table, column, relationship or symbol | `useUndoToast`. Call `forget` on the next edit, because Undo only takes back the last one |
+| One file to the Trash | `useMoveToTrash`, with Undo |
+| It cannot be undone, or it also changes something for other people | `ConfirmModal`; give `confirmWord` when it deletes data outside this app |
+| A state that goes on, such as being offline | `Alert` in the place it is about |
+
+- `useToastPlace` puts messages at the bottom center of the file in use, above its toolbar and beside the right panel. Give a new bar at the bottom of a canvas `data-bottom-bar`, or a message covers it.
+- A page with changes that are not stored yet asks with `useLeaveChanges` before it is left.
+
+## Loading
+
+- The name, the project and the tabs show at once. `src/lib/known-files.ts` remembers them from every list that was loaded; pass new lists to `rememberFiles`.
+- Use a skeleton when the shape of the content is certain, and `OpeningFile` (a small spinner) when it is not. Both wait 300 ms, so a fast answer does not flash.
+- Leave out a number that is not known yet. Zero means that there is none.
+
+## Tests without a browser
+
+`src/lib/testing-react.ts` runs a hook or a component without a DOM: `run`, `step`, `elements` and `text`. Use it for the logic of a screen; the look is checked with screenshots.
 
 ## Automatic check
 

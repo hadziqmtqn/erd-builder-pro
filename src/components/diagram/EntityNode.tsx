@@ -1,6 +1,6 @@
-import React, { memo, useState, useEffect, useMemo, useCallback, CSSProperties } from 'react';
+import React, { memo, useEffect, useMemo, useCallback, CSSProperties } from 'react';
 import { Handle, Position, NodeProps, Node, useUpdateNodeInternals } from '@xyflow/react';
-import { MoreHorizontal, Pencil, Trash2, Database, AlertTriangle, Copy, MessageSquare } from 'lucide-react';
+import { MoreHorizontal, Pencil, Trash2, Database, Copy, MessageSquare } from 'lucide-react';
 import { Entity } from '../../types';
 import { cn } from '../../lib/utils';
 import { formatColumnType } from '../../lib/column-metadata';
@@ -22,18 +22,6 @@ import { useEntityNodeContext } from '@/contexts/EntityNodeContext';
 import { useEditERDTable } from '@/contexts/ERDPanelContext';
 import { CommentMarker, OPEN_COMMENT_EVENT, useERDComments } from './ERDComments';
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-  AlertDialogBody,
-} from "@/components/ui/alert-dialog";
 
 type EntityNodeProps = NodeProps<Node<Entity>>;
 export const NOTES_COMPANION_ENTITY_EDIT_EVENT = 'erdbpro:notes-companion-edit-entity';
@@ -135,7 +123,6 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
   const isProductionDb = !isNotesCompanion && (sourceType === 'production_db' || !!(data as any).isReadOnly);
   const isReadOnly = isViewOnly || !!data.isDiffMode || isProductionDb;
 
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const updateNodeInternals = useUpdateNodeInternals();
 
   const columnOrderHash = useMemo(() => 
@@ -168,8 +155,8 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
     e.preventDefault();
     e.stopPropagation();
     if (isReadOnly) return;
-    setShowDeleteConfirm(true);
-  }, [isReadOnly]);
+    window.dispatchEvent(new CustomEvent('deleteEntity', { detail: id }));
+  }, [isReadOnly, id]);
 
   const handleDuplicate = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -182,11 +169,6 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
     e.preventDefault();
     e.stopPropagation();
     window.dispatchEvent(new CustomEvent(OPEN_COMMENT_EVENT, { detail: { type: 'table', id } }));
-  };
-
-  const confirmDelete = () => {
-    window.dispatchEvent(new CustomEvent('deleteEntity', { detail: id }));
-    setShowDeleteConfirm(false);
   };
 
   const diffState = data.diffState as 'new' | 'deleted' | 'modified' | undefined;
@@ -368,34 +350,6 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
           </ContextMenuContent>
         </ContextMenu>
       ) : table}
-
-      <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <AlertDialogContent size="sm" className="max-w-100">
-          <AlertDialogHeader>
-            <AlertDialogMedia className="bg-destructive/10">
-              <AlertTriangle className="w-5 h-5 text-destructive" />
-            </AlertDialogMedia>
-            <AlertDialogTitle>Delete Table</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogBody>
-            <AlertDialogDescription>
-              Are you sure you want to delete the table <strong>{data.name}</strong>? This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogBody>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={(e) => { e.stopPropagation(); setShowDeleteConfirm(false); }}>Cancel</AlertDialogCancel>
-            <AlertDialogAction 
-              onClick={(e) => {
-                e.stopPropagation();
-                confirmDelete();
-              }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
     </>
   );

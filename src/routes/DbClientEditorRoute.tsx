@@ -14,6 +14,7 @@ import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { ERDView } from '@/components/views/ERDView';
 import { FileLoadFailed } from '@/components/FileLoadFailed';
 import { RelationshipPropertiesModal } from '@/components/modals/RelationshipPropertiesModal';
+import { PageLoading } from '@/components/OpeningFile';
 import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { DataViewer } from '@/components/db-connect/DataViewer';
 import { DataQueryView } from '@/components/db-connect/DataQueryView';
@@ -214,11 +215,11 @@ function DbClientEditor({ id }: { id?: string }) {
     void saveLayout(viewportRef.current, getNodes(), nextEdges);
   }, [edges, getNodes, saveLayout, setEdges]);
 
-  if (loading) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading DB Client…</div>;
+  if (loading) return <div data-file-box="page"><PageLoading>Opening the database</PageLoading></div>;
   if (!client) return <FileLoadFailed kind="DB Client" reason={failure ?? 'failed'} onRetry={() => { void load(); loadDbClientAgain(); }} />;
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div data-file-box="page">
       <ProjectFileTabs currentView="db-client" currentFile={client} />
       <DataViewerModeToolbar activeMode={mode} dbType={dbType} onModeChange={setMode} />
       {catalogId ? (

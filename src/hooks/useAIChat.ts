@@ -190,7 +190,8 @@ export function useAIChat(
       const data = await res.json();
       setSessions(data || []);
     } catch {
-      toast.error('Failed to load chat sessions');
+      // Without a connection the page says so already.
+      if (navigator.onLine) toast.error('Failed to load chat sessions');
     } finally {
       setIsSessionsLoading(false);
     }

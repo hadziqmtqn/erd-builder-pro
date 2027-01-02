@@ -374,21 +374,21 @@ export async function listProjectFiles(projectId: number, userId: string, includ
   if (!project) return null;
   const where = { projectId, isDeleted: false };
   const [notes, diagrams, flowcharts, drawings, dbClients] = await Promise.all([
-    prisma.note.findMany({ where, select: { id: true, uid: true, title: true, createdAt: true } }),
-    prisma.diagram.findMany({ where: { ...where, OR: [{ sourceType: null }, { sourceType: { not: "production_db" } }] }, select: { id: true, uid: true, name: true, createdAt: true } }),
-    prisma.flowchart.findMany({ where, select: { id: true, uid: true, title: true, createdAt: true } }),
-    prisma.drawing.findMany({ where, select: { id: true, uid: true, title: true, createdAt: true } }),
+    prisma.note.findMany({ where, select: { id: true, uid: true, title: true, createdAt: true, updatedAt: true } }),
+    prisma.diagram.findMany({ where: { ...where, OR: [{ sourceType: null }, { sourceType: { not: "production_db" } }] }, select: { id: true, uid: true, name: true, createdAt: true, updatedAt: true } }),
+    prisma.flowchart.findMany({ where, select: { id: true, uid: true, title: true, createdAt: true, updatedAt: true } }),
+    prisma.drawing.findMany({ where, select: { id: true, uid: true, title: true, createdAt: true, updatedAt: true } }),
     includeDbClient && isDesktopMode()
-      ? (prisma as any).dbClient.findMany({ where, select: { id: true, uid: true, name: true, createdAt: true } })
+      ? (prisma as any).dbClient.findMany({ where, select: { id: true, uid: true, name: true, createdAt: true, updatedAt: true } })
       : Promise.resolve([]),
   ]);
 
   const files = [
-    ...notes.map(file => ({ type: "notes", uid: String(file.uid ?? file.id), title: file.title, createdAt: file.createdAt })),
-    ...diagrams.map(file => ({ type: "erd", uid: String(file.uid ?? file.id), title: file.name, createdAt: file.createdAt })),
-    ...flowcharts.map(file => ({ type: "flowchart", uid: String(file.uid ?? file.id), title: file.title, createdAt: file.createdAt })),
-    ...drawings.map(file => ({ type: "drawings", uid: String(file.uid ?? file.id), title: file.title, createdAt: file.createdAt })),
-    ...(dbClients as any[]).map(file => ({ type: "db-client", uid: String(file.uid ?? file.id), title: file.name, createdAt: file.createdAt })),
+    ...notes.map(file => ({ type: "notes", uid: String(file.uid ?? file.id), title: file.title, createdAt: file.createdAt, updatedAt: file.updatedAt })),
+    ...diagrams.map(file => ({ type: "erd", uid: String(file.uid ?? file.id), title: file.name, createdAt: file.createdAt, updatedAt: file.updatedAt })),
+    ...flowcharts.map(file => ({ type: "flowchart", uid: String(file.uid ?? file.id), title: file.title, createdAt: file.createdAt, updatedAt: file.updatedAt })),
+    ...drawings.map(file => ({ type: "drawings", uid: String(file.uid ?? file.id), title: file.title, createdAt: file.createdAt, updatedAt: file.updatedAt })),
+    ...(dbClients as any[]).map(file => ({ type: "db-client", uid: String(file.uid ?? file.id), title: file.name, createdAt: file.createdAt, updatedAt: file.updatedAt })),
   ];
 
   return { data: files.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) };

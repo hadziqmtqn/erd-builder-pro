@@ -12,6 +12,9 @@ import { useWorkspace } from '../providers/WorkspaceProvider';
 import type { TeamsState } from '../hooks/useTeams';
 import { apiFetch, isInstalledApp } from '../lib/api';
 import { FileTypeIcon } from '@/components/FileTypeIcon';
+import { DashboardSkeleton } from '@/components/DashboardSkeleton';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { rememberFiles } from '@/lib/known-files';
 import { FILE_TYPE_LOOK, isFileTypeName } from '@/lib/file-type-look';
 import { loadGuestDashboard } from '../lib/guest-files';
 
@@ -200,6 +203,11 @@ export function DashboardRoute() {
       .slice(0, 10);
   }, [ctx.diagrams, ctx.notes, ctx.drawings, ctx.flowcharts, ctx.projects, serverRecentDocs]);
 
+  // The name of a file shows at once when it opens from here (ERD-014.2).
+  useEffect(() => {
+    for (const doc of recentDocs) if (!isDbClientFile(doc)) rememberFiles(({ notes: 'notes', diagrams: 'erd', drawings: 'drawings', flowcharts: 'flowchart' } as const)[doc._type as 'notes'], [doc]);
+  }, [recentDocs]);
+
   const [recentQuery, setRecentQuery] = useState('');
   const [recentFilter, setRecentFilter] = useState('all');
   const filteredRecentDocs = useMemo(() => {
@@ -246,6 +254,8 @@ export function DashboardRoute() {
         const summary = projectSummaries[String(p.id)] || {};
         return {
           ...p,
+          // A count that did not arrive is unknown, not zero.
+          isCounted: ctx.isGuest || String(p.id) in projectSummaries,
           notesCount: summary.notes ?? 0,
           diagramsCount: summary.diagrams ?? 0,
           drawingsCount: summary.drawings ?? 0,
@@ -256,7 +266,7 @@ export function DashboardRoute() {
       })
       .sort((a: any, b: any) => b.totalDocs - a.totalDocs)
       .slice(0, 4);
-  }, [ctx.projects, projectSummaries]);
+  }, [ctx.projects, ctx.isGuest, projectSummaries]);
 
   // Fetch summaries for visible projects
   useEffect(() => {
@@ -329,6 +339,8 @@ export function DashboardRoute() {
           )}
         </div>
       </div>}
+
+      {!isEmpty && !showContent && <DashboardSkeleton />}
 
       {/* ── Empty state ── */}
       {isEmpty && (
@@ -413,7 +425,7 @@ export function DashboardRoute() {
             </section>
           </div>
 
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(250px,0.65fr)]">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(250px,0.65fr)]">
             <section className="min-w-0">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2.5">
                 <div>
@@ -434,25 +446,12 @@ export function DashboardRoute() {
                   />
                 </div>
               </div>
-              <div className="mb-2 flex items-center gap-1 overflow-x-auto overflow-y-hidden pb-0.5">
-                <button
-                  onClick={() => setRecentFilter('all')}
-                  className={`h-7 rounded-md px-2.5 text-xs font-medium ${recentFilter === 'all' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'}`}
-                >All</button>
-                {typeConfig.map((cfg) => (
-                  <button
-                    key={cfg.key}
-                    onClick={() => setRecentFilter(cfg.key)}
-                    className={`h-7 rounded-md px-2.5 text-xs font-medium ${recentFilter === cfg.key ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'}`}
-                  >{cfg.label}</button>
-                ))}
-                {showDbClient && (
-                  <button
-                    onClick={() => setRecentFilter('db-client')}
-                    className={`h-7 rounded-md px-2.5 text-xs font-medium ${recentFilter === 'db-client' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'}`}
-                  >DB Client</button>
-                )}
-              </div>
+              <Tabs value={recentFilter} onValueChange={value => setRecentFilter(String(value))} className="mb-2 overflow-x-auto overflow-y-hidden">
+                <TabsList aria-label="File types">
+                  {[{ key: 'all', label: 'All' }, ...typeConfig, ...(showDbClient ? [{ key: 'db-client', label: 'DB Client' }] : [])]
+                    .map(({ key, label }) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
+                </TabsList>
+              </Tabs>
               <div className="overflow-hidden rounded-lg border border-border bg-card">
                 {filteredRecentDocs.length === 0 ? (
                   <p className="px-4 py-10 text-center text-sm text-muted-foreground">No matching files.</p>
@@ -510,7 +509,7 @@ export function DashboardRoute() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{p.name}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">{p.totalDocs} {p.totalDocs === 1 ? 'file' : 'files'}</p>
+                        {p.isCounted && <p className="mt-0.5 text-xs text-muted-foreground">{p.totalDocs} {p.totalDocs === 1 ? 'file' : 'files'}</p>}
                       </div>
                       <ArrowUpRight className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
                     </button>

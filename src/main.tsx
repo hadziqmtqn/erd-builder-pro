@@ -9,6 +9,7 @@ import { AuthProvider } from './hooks/useAuth';
 import './index.css';
 import "@excalidraw/excalidraw/index.css";
 import { getApiBaseUrl, clearAuthToken } from './lib/api';
+import { applyToastDefaults } from './lib/notify';
 import { isPublicDocumentRequest } from './lib/public-document';
 // Side effect: its popstate listener must register before BrowserRouter's.
 import './hooks/useLeaveGuard';
@@ -17,6 +18,8 @@ import './hooks/useLeaveGuard';
 if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
   document.body.setAttribute('data-tauri', 'true');
 }
+
+applyToastDefaults();
 
 // Global Fetch Interceptor to handle 401 Unauthorized globally
 const originalFetch = window.fetch;
@@ -66,7 +69,7 @@ createRoot(document.getElementById('root')!).render(
         <TooltipProvider>
           <AuthProvider>
             <App />
-            <Toaster position="top-center" />
+            <Toaster />
           </AuthProvider>
         </TooltipProvider>
       </ReactFlowProvider>

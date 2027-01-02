@@ -21,6 +21,7 @@ import '@xyflow/react/dist/style.css';
 import { LayoutGrid, Loader2, Plus, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/providers/WorkspaceContext';
+import { deletedToo, useUndoToast } from '@/hooks/useUndoToast';
 import { useCompanionERDSave } from '@/hooks/useCompanionERDSave';
 import { apiFetch } from '@/lib/api';
 import { findGuestFile } from '@/lib/guest-files';
@@ -79,7 +80,22 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
   const viewportRef = useRef(savedViewport);
   nodesRef.current = nodes;
   edgesRef.current = edges;
-  const persist = useCompanionERDSave(document, isGuest, viewportRef);
+  const save = useCompanionERDSave(document, isGuest, viewportRef);
+  const undoToast = useUndoToast();
+  const persist = useCallback((nextNodes: Node<Entity>[], nextEdges: Edge[]) => {
+    undoToast.forget();
+    save(nextNodes, nextEdges);
+  }, [save, undoToast.forget]);
+  /** This pane keeps no history, so the message itself holds the canvas that it brings back. */
+  const tellDeleted = useCallback((name: string, rest: string, description?: string) => {
+    const before = { nodes: nodesRef.current, edges: edgesRef.current };
+    undoToast.undoRef.current = () => {
+      setNodes(before.nodes);
+      setEdges(before.edges);
+      save(before.nodes, before.edges);
+    };
+    undoToast.tell(name, rest, description);
+  }, [save, undoToast.tell, undoToast.undoRef]);
 
   useEffect(() => {
     if (!previewSchema || !previewKey) return;
@@ -179,7 +195,8 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
     setEdges(next);
     setSelectedEdgeId(null);
     persist(nodesRef.current, next);
-  }, [persist]);
+    tellDeleted('', 'Relationship deleted');
+  }, [persist, tellDeleted]);
 
   const reconnect = useCallback((oldEdge: Edge, connection: Connection) => {
     const columnId = (handle?: string | null) => handle
@@ -204,7 +221,9 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
     const next = nodesRef.current.map(node => node.id === entity.id ? { ...node, data: entity } : node);
     setNodes(next);
     persist(next, edgesRef.current);
-  }, [persist]);
+    const gone = nodesRef.current.find(node => node.id === entity.id)?.data.columns.filter(column => !entity.columns.some(({ id }) => id === column.id)) ?? [];
+    if (gone.length > 0) tellDeleted(gone[0].name, 'deleted');
+  }, [persist, tellDeleted]);
 
   const deleteEntity = useCallback((id: string) => {
     const nextNodes = nodesRef.current.filter(node => node.id !== id);
@@ -213,7 +232,8 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
     setEdges(nextEdges);
     setSelectedNodeId(null);
     persist(nextNodes, nextEdges);
-  }, [persist]);
+    tellDeleted(nodesRef.current.find(node => node.id === id)?.data.name ?? 'Table', 'deleted', deletedToo(edgesRef.current.length - nextEdges.length, 'relationship'));
+  }, [persist, tellDeleted]);
 
   const addEntity = useCallback(() => {
     const id = crypto.randomUUID();

@@ -2,6 +2,8 @@ import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useERDCanvas } from '@/contexts/ERDCanvasContext';
 import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
+import { OpeningFile } from '@/components/OpeningFile';
+import { knownFile } from '@/lib/known-files';
 import { FileLoadFailed, FileNotFound } from '@/components/FileLoadFailed';
 import { autoLayoutERD } from '@/lib/autoLayoutERD';
 import { alignErdHandles } from '@/lib/erd-geometry';
@@ -11,7 +13,6 @@ import type { ERDCommentsConfig } from '@/components/diagram/ERDComments';
 import { DataViewer } from '@/components/db-connect/DataViewer';
 import { DataViewerModeToolbar, type DataViewerMode } from '@/components/db-connect/DataViewerModeToolbar';
 import { DataQueryView } from '@/components/db-connect/DataQueryView';
-import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 
 export function DiagramEditorRoute() {
   const ctx = useWorkspace();
@@ -120,18 +121,13 @@ export function DiagramEditorRoute() {
 
   if (!isPublicView && !activeDiagramId) {
     if (id && (!processedUrlRef.current || isERDItemLoading)) {
-      return (
-        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-          <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading diagram...</p>
-        </div>
-      );
+      return <OpeningFile name={knownFile('erd', id ?? '')?.title} />;
     }
     if (id && diagramLoadFailure?.uid === id) {
       return <FileLoadFailed kind="diagram" reason={diagramLoadFailure.reason} onRetry={() => void handleDiagramSelect(id)} />;
     }
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
+      <div className="flex-1 flex flex-col items-center justify-center">
         <p className="text-sm font-medium text-muted-foreground">Select a diagram to view</p>
       </div>
     );
@@ -152,12 +148,7 @@ export function DiagramEditorRoute() {
   }
 
   if (!show && !isPublicView) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-        <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-        <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading diagram...</p>
-      </div>
-    );
+    return <OpeningFile name={knownFile('erd', id ?? '')?.title} />;
   }
 
   if (isProductionDb) {
@@ -165,8 +156,7 @@ export function DiagramEditorRoute() {
   }
 
   return (
-    <div className="flex flex-col flex-1 overflow-hidden">
-      <ProjectFileTabs currentView={isProductionDb ? 'db-client' : 'erd'} />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* Tab bar — only for production DB diagrams */}
       {isProductionDb && !isPublicView && (
         <DataViewerModeToolbar activeMode={diagramTab} dbType={dbType} onModeChange={setDiagramTab} />

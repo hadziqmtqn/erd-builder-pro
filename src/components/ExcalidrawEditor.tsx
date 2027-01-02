@@ -10,6 +10,7 @@ import DrawingCommentMarkers from '@/components/diagram/DrawingCommentMarkers';
 import { Button } from '@/components/ui/button';
 import { MessageSquare } from 'lucide-react';
 import { toast } from 'sonner';
+import { onDrawingExportRequest } from '@/lib/drawing-export';
 
 interface ExcalidrawEditorProps {
   drawing: Drawing;
@@ -53,6 +54,12 @@ export default function ExcalidrawEditor({ drawing, onChange, onDelete, isReadOn
   const { noteScene, reportNow } = useDrawingReports({
     excalidrawAPI, data: drawing.data, imageUrlsRef: fileUrlMap, isReadOnly, onChange,
   });
+
+  // Export in the file row opens the dialog of Excalidraw itself. Only its app state changes, never the drawing (BUG-184).
+  useEffect(() => {
+    if (!excalidrawAPI || compact) return;
+    return onDrawingExportRequest([drawing.uid, drawing.id], () => excalidrawAPI.updateScene({ appState: { openDialog: { name: 'imageExport' } } }));
+  }, [excalidrawAPI, compact, drawing.uid, drawing.id]);
 
   // ——— Helper: debounced file processing ———
   const scheduleFileProcessing = useCallback((files: any) => {

@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } from '@/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useNavigate } from 'react-router-dom';
 import { useNoteCommentPersistence } from '@/hooks/useNoteCommentPersistence';
+import { NoteSkeleton } from '@/components/OpeningFile';
 
 
 interface NotesViewProps {
@@ -275,12 +276,7 @@ export const NotesView = React.memo(({
 
   if (showSkeleton) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <span className="text-xs text-muted-foreground animate-pulse">Loading...</span>
-        </div>
-      </div>
+      <NoteSkeleton name={activeNote?.title} />
     );
   }
 
@@ -288,7 +284,7 @@ export const NotesView = React.memo(({
   if (!activeNote) return null;
   
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border bg-card">
+    <div className="file-page relative min-h-0 flex-1">
 
       <div className={`h-full min-h-0 ${historyPreview ? 'hidden' : ''}`} aria-hidden={Boolean(historyPreview)}>
         <NotesEditor

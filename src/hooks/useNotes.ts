@@ -260,7 +260,6 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
         setNotes(prev => prev.filter(n => n.uid !== uid));
         setNotesTotal(prev => Math.max(0, prev - 1));
         if (activeNoteUid === uid) setActiveNoteUid(null);
-        toast.success('Note moved to local trash');
       }
       return !!note;
     }
@@ -273,7 +272,6 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
         setNotes(prev => prev.filter(n => String(n.id) !== String(uid) && String(n.uid) !== String(uid)));
         setNotesTotal(prev => Math.max(0, prev - 1));
         if (activeNoteUid === uid) setActiveNoteUid(null);
-        toast.success('Note moved to trash');
         return true;
       }
     } catch (err) {}
@@ -365,9 +363,8 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
         await localPersistence.deleteResource(note.id);
         await localPersistence.clearDraft(DraftType.NOTES, uid);
         setNotes(prev => prev.filter(n => n.uid !== uid));
-        toast.success('Note permanently deleted from local');
       }
-      return;
+      return Boolean(note);
     }
 
     try {
@@ -376,9 +373,10 @@ export function useNotes(isGuest: boolean = false, shownDocuments?: ShownDocumen
       const res = await apiFetch(`/api/notes/${identifier}/permanent`, { method: 'DELETE' });
       if (res.ok) {
         setNotes(prev => prev.filter(n => String(n.id) !== String(uid) && String(n.uid) !== String(uid)));
-        toast.success('Note permanently deleted');
+        return true;
       }
-    } catch (err) {}
+    } catch { /* The dialog says that nothing was deleted. */ }
+    return false;
   };
 
   /** False when it did not open the note: another one was opened meanwhile, or `noteLoadFailure` says why. */

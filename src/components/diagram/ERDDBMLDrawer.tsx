@@ -203,6 +203,7 @@ export const ERDDBMLDrawer = memo(function ERDDBMLDrawer({ open, onClose }: { op
   return (
     <div
       ref={drawerRef}
+      data-bottom-bar
       role="dialog"
       aria-label="DBML drawer"
       aria-hidden={!open || undefined}

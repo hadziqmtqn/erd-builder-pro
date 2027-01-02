@@ -6,7 +6,8 @@ import {
 } from 'lucide-react';
 
 import { DBConnectPanel } from '@/components/db-connect/DBConnectPanel';
-import { MoveToTrashAlert } from '@/components/modals/MoveToTrashAlert';
+import { useMoveToTrash } from '@/hooks/useMoveToTrash';
+import { useTrashVersion } from '@/lib/trashed-files';
 import { RenameDocumentDialog } from '@/components/modals/RenameDocumentDialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,14 +15,16 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useAuth } from '@/hooks/useAuth';
 import { useColumnVisibility, type ColumnDef } from '@/hooks/useColumnVisibility';
-import { useDbClients } from '@/hooks/useDbClients';
 import { useProjectFilePage, type ProjectFileRow } from '@/hooks/useProjectFilePage';
 import { apiFetch, isInstalledApp } from '@/lib/api';
 import { FileTypeIcon } from '@/components/FileTypeIcon';
-import { FILE_TYPE_LOOK } from '@/lib/file-type-look';
+import { FileRowsSkeleton } from '@/components/FileListSkeleton';
+import { rememberFiles } from '@/lib/known-files';
 import { FILE_TYPES, UNASSIGNED_PROJECT, openCloudPricing, type FileTypeKey } from '@/lib/file-types';
 import { isFileCreator } from '@/lib/fileOwnership';
 import { cn } from '@/lib/utils';
@@ -70,9 +73,9 @@ export function ProjectFilesRoute() {
     projects, isProjectsLoading, handleOpenCreateDocument, setBreadcrumbLabel,
     updateNote, updateDiagram, updateDrawing, updateFlowchart,
     moveNoteToProject, moveDiagramToProject, moveDrawingToProject, moveFlowchartToProject,
-    deleteNote, deleteDiagram, deleteDrawing, deleteFlowchart, fetchTrash,
   } = useWorkspace();
-  const { deleteDbClient } = useDbClients();
+  const moveToTrash = useMoveToTrash();
+  const trashVersion = useTrashVersion();
   const { toggle, visibleCols } = useColumnVisibility('project-files-column-visibility', COLUMNS);
   const cols = visibleCols();
 
@@ -93,11 +96,10 @@ export function ProjectFilesRoute() {
   const [editing, setEditing] = useState<ProjectFileRow | null>(null);
   const [newName, setNewName] = useState('');
   const [renameProjectId, setRenameProjectId] = useState('none');
-  const [deleting, setDeleting] = useState<ProjectFileRow | null>(null);
   const [isDbPanelOpen, setIsDbPanelOpen] = useState(false);
   const reload = () => setRefreshKey((key) => key + 1);
 
-  const { data, total, counts, locked, isLoading } = useProjectFilePage({ projectId, type, page, perPage, q }, refreshKey);
+  const { data, total, counts, locked, isFirstLoad, hasFailed } = useProjectFilePage({ projectId, type, page, perPage, q }, refreshKey + trashVersion);
   const totalPages = Math.max(1, Math.ceil(total / perPage));
 
   const updateParams = (changes: Record<string, string | null>) => {
@@ -123,18 +125,17 @@ export function ProjectFilesRoute() {
     return () => window.clearTimeout(timer);
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!isUnassigned && !project) {
-    return (
-      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        {isProjectsLoading ? 'Loading project…' : 'Project not found.'}
-      </div>
-    );
+  // The name of a file shows at once when it opens from here (ERD-014.2).
+  useEffect(() => { for (const row of data) if (row.type !== 'db-client') rememberFiles(row.type, [row as { uid?: string }]); }, [data]);
+
+  if (!isUnassigned && !project && !isProjectsLoading) {
+    return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Project not found.</div>;
   }
 
   const allTotal = types.reduce((sum, item) => sum + counts[item.value], 0);
   const tabs = [
-    { value: 'all', label: 'All', count: allTotal, icon: null, isLocked: false },
-    ...types.map((item) => ({ value: item.value, label: item.label, count: counts[item.value], icon: item.icon, isLocked: locked.includes(item.value) })),
+    { value: 'all', label: 'All', count: allTotal, isLocked: false },
+    ...types.map((item) => ({ value: item.value, label: item.label, count: counts[item.value], isLocked: locked.includes(item.value) })),
   ];
   const isTypeLocked = type !== 'all' && locked.includes(type);
   const createType: FileTypeKey = type !== 'all' ? type : 'notes';
@@ -164,10 +165,12 @@ export function ProjectFilesRoute() {
             <ProjectIcon className="size-5" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-semibold">{isUnassigned ? 'Unassigned' : project?.name}</h1>
-            <p className="text-xs text-muted-foreground">
-              {isUnassigned ? 'Files without a project. Edit a file to move it into a project.' : `${allTotal} ${allTotal === 1 ? 'file' : 'files'}`}
-            </p>
+            {projectTitle ? <h1 className="truncate text-lg font-semibold">{projectTitle}</h1> : <Skeleton className="my-1 h-5 w-40" />}
+            <div className="text-xs text-muted-foreground">
+              {isUnassigned ? 'Files without a project. Edit a file to move it into a project.'
+                : isFirstLoad ? <Skeleton className="my-0.5 h-3 w-28 rounded-full" />
+                : hasFailed ? null : `${allTotal} ${allTotal === 1 ? 'file' : 'files'}`}
+            </div>
           </div>
         </div>
         {!isUnassigned && (
@@ -178,31 +181,17 @@ export function ProjectFilesRoute() {
         )}
       </div>
 
-      <div role="tablist" aria-label="File types" className="flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = type === tab.value;
-          return (
-            <button
-              key={tab.value}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => updateParams({ type: tab.value === 'all' ? null : tab.value, page: null })}
-              className={cn(
-                '-mb-px flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground',
-                isActive && 'border-primary font-medium text-foreground',
-              )}
-            >
-              {Icon && <Icon className={cn('size-4', tab.value !== 'all' && FILE_TYPE_LOOK[tab.value as FileTypeKey].color)} aria-hidden="true" />}
+      <Tabs value={type} onValueChange={(value) => updateParams({ type: value === 'all' ? null : String(value), page: null })} className="-mx-3 shrink-0 overflow-x-auto overflow-y-hidden px-3">
+        <TabsList variant="line" aria-label="File types">
+          {tabs.map((tab) => (
+            <TabsTrigger key={tab.value} value={tab.value} className="flex-none">
               {tab.label}
-              {tab.isLocked
-                ? <Lock className="size-3.5" aria-label="Not in your plan" />
-                : <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{tab.count}</span>}
-            </button>
-          );
-        })}
-      </div>
+              {tab.isLocked ? <Lock className="size-3.5" aria-label="Not in your plan" />
+                : !isFirstLoad && !hasFailed && <span className="text-xs font-normal text-muted-foreground tabular-nums">{tab.count}</span>}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
       {isTypeLocked ? (
         <section className="max-w-md rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm">
@@ -261,12 +250,13 @@ export function ProjectFilesRoute() {
                     {cols.map((col) => <TableHead key={col.id} className={col.width}>{col.label}</TableHead>)}
                   </TableRow>
                 </TableHeader>
-                <TableBody>
-                  {data.length === 0 ? (
+                <TableBody aria-busy={isFirstLoad || undefined}>
+                  {isFirstLoad ? <FileRowsSkeleton rows={Math.min(perPage, 8)} columns={cols.length} /> : data.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={cols.length} className="h-32 text-center text-muted-foreground">
-                        {isLoading ? 'Loading…' : q ? 'No files match your search.' : 'No files here yet.'}
-                        {!isLoading && !q && !isUnassigned && (
+                        {hasFailed ? 'The files could not be loaded.' : q ? 'No files match your search.' : 'No files here yet.'}
+                        {hasFailed && <div className="mt-3"><Button size="sm" variant="outline" onClick={reload}>Try again</Button></div>}
+                        {!hasFailed && !q && !isUnassigned && (
                           <div className="mt-3">
                             <Button size="sm" variant="outline" onClick={() => handleOpenCreateDocument(createType)}>
                               <Plus className="size-4" aria-hidden="true" />
@@ -333,9 +323,9 @@ export function ProjectFilesRoute() {
                                       {canDelete && (
                                         <>
                                           <DropdownMenuSeparator />
-                                          <DropdownMenuItem onClick={() => setDeleting(row)} className="text-destructive">
+                                          <DropdownMenuItem variant="destructive" onClick={() => void moveToTrash({ type: row.type, uid: String(row.uid ?? row.id), name: row.title || 'Untitled' })}>
                                             <Trash2 className="mr-2 size-4" />
-                                            Delete
+                                            Move to Trash
                                           </DropdownMenuItem>
                                         </>
                                       )}
@@ -402,23 +392,6 @@ export function ProjectFilesRoute() {
         onMoveDrawingToProject={moveDrawingToProject}
         onMoveFlowchartToProject={moveFlowchartToProject}
         onRenameSuccess={async () => reload()}
-      />
-
-      <MoveToTrashAlert
-        isOpen={deleting !== null}
-        onOpenChange={(open) => { if (!open) setDeleting(null); }}
-        activeDocument={deleting}
-        view={deleting?.type}
-        deleteDiagram={deleteDiagram}
-        deleteNote={deleteNote}
-        deleteDrawing={deleteDrawing}
-        deleteFlowchart={deleteFlowchart}
-        fetchTrash={fetchTrash}
-        onConfirm={deleting?.type === 'db-client' ? () => {
-          const uid = deleting.uid ?? deleting.id;
-          void deleteDbClient(String(uid)).then(() => { setDeleting(null); reload(); });
-        } : undefined}
-        onAfterDelete={() => { setDeleting(null); reload(); }}
       />
 
       {isInstalledApp() && !isUnassigned && (

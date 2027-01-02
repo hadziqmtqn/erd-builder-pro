@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   Trash, 
   Folder, 
@@ -7,20 +7,10 @@ import {
   Loader2,
   AlertTriangle
 } from 'lucide-react';
-import { toast } from 'sonner';
 import { FileTypeIcon } from '@/components/FileTypeIcon';
 import { apiFetch } from '@/lib/api';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import ConfirmModal from '@/components/ConfirmModal';
+import { notify } from '@/lib/notify';
 import { 
   Table, 
   TableBody, 
@@ -95,15 +85,19 @@ export function TrashView({
       </>
     );
   };
+  const [isEmptying, setIsEmptying] = useState(false);
   const emptyTrash = async () => {
-    const res = await apiFetch('/api/trash', { method: 'DELETE' });
-    if (!res.ok) { toast.error('Failed to empty Trash'); return; }
-    toast.success('Trash emptied');
+    if (!(await apiFetch('/api/trash', { method: 'DELETE' })).ok) return false;
+    setIsEmptying(false);
+    notify.success(`${ownItems} ${ownItems === 1 ? 'item' : 'items'} deleted forever`);
     fetchTrash();
   };
 
   return (
     <div className="flex-1 flex flex-col min-h-0 border rounded-xl bg-card overflow-hidden relative">
+      <ConfirmModal isOpen={isEmptying} icon={TrashIcon} title="Empty Trash?" confirmText="Delete forever" runningText="Deleting…"
+        message={`${ownItems} ${ownItems === 1 ? 'item' : 'items'} that you created ${ownItems === 1 ? 'is' : 'are'} removed from this server and cannot be restored. Items created by others stay.`}
+        failure={{ title: 'Nothing was deleted', description: 'The server did not answer. Try again.' }} onCancel={() => setIsEmptying(false)} onConfirm={emptyTrash} />
       {/* Subtle Loading Overlay */}
       {isLoading && trashData.projects.length === 0 && (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-popover">
@@ -122,23 +116,7 @@ export function TrashView({
             <p className="text-sm text-muted-foreground">Manage your deleted files and projects. Items can be restored or permanently deleted.</p>
           </div>
           {retentionDays > 0 && ownItems > 0 && (
-            <AlertDialog>
-              <AlertDialogTrigger render={<Button variant="destructive" size="sm" />}>
-                <TrashIcon size={14} className="mr-1" /> Empty Trash
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Empty Trash?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    {ownItems} item{ownItems === 1 ? '' : 's'} you created will be permanently deleted and can no longer be restored. Items created by others stay.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={emptyTrash}>Delete permanently</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+            <Button variant="destructive" size="sm" onClick={() => setIsEmptying(true)}><TrashIcon size={14} className="mr-1" /> Empty Trash</Button>
           )}
         </div>
         {retentionDays > 0 && (

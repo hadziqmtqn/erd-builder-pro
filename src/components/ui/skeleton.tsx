@@ -7,7 +7,7 @@ const Skeleton = React.forwardRef<HTMLDivElement, React.ComponentProps<"div">>(
       <div
         ref={ref}
         data-slot="skeleton"
-        className={cn("animate-pulse rounded-md bg-muted", className)}
+        className={cn("animate-pulse rounded-md bg-foreground/9 motion-reduce:animate-none", className)}
         {...props}
       />
     )

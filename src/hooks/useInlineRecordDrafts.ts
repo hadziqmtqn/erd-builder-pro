@@ -28,7 +28,8 @@ export function useInlineRecordDrafts({ activeTable, columnHelpers, primaryKeyCo
     setDrafts(prev => ({ ...prev, [id]: { rowKey, column, key, value } }));
   }, [columnHelpers, primaryKeyColumns]);
 
-  const save = useCallback(async () => {
+  /** Writes the changed cells to the database. It throws when the database refuses them. */
+  const store = useCallback(async () => {
     if (!activeTable || count === 0) return;
     const grouped = new Map<string, { key: Record<string, any>; values: Record<string, any>; defaults: string[] }>();
     Object.values(drafts).forEach(draft => {
@@ -37,16 +38,14 @@ export function useInlineRecordDrafts({ activeTable, columnHelpers, primaryKeyCo
       else entry.values[draft.column] = draft.value === null ? null : submitValue(draft.column, draft.value, columnHelpers);
       grouped.set(draft.rowKey, entry);
     });
-    try {
-      await updateRecords(activeTable, [...grouped.values()].map(({ defaults, ...entry }) => defaults.length ? { ...entry, defaults } : entry));
-      setDrafts({});
-      toast.success(`${count} cell${count === 1 ? '' : 's'} updated`);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update records');
-    }
+    await updateRecords(activeTable, [...grouped.values()].map(({ defaults, ...entry }) => defaults.length ? { ...entry, defaults } : entry));
+    setDrafts({});
+    toast.success(`${count} cell${count === 1 ? '' : 's'} updated`);
   }, [activeTable, columnHelpers, count, drafts, updateRecords]);
+
+  const save = useCallback(() => store().catch((err: any) => { toast.error(err.message || 'Failed to update records'); }), [store]);
 
   const clear = useCallback(() => setDrafts({}), []);
 
-  return { clear, count, draftCell, drafts, save };
+  return { clear, count, draftCell, drafts, save, store };
 }

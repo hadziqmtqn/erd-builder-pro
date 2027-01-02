@@ -10,5 +10,7 @@ export const FilePanesContext = createContext<{
   open: (file: PaneFile) => void;
   select: (file: PaneFile) => void;
   close: (file: PaneFile) => void;
+  /** Saves are being written before a file opens or closes. */
+  isBusy?: boolean;
 } | null>(null);
 export const useFilePanes = () => useContext(FilePanesContext);

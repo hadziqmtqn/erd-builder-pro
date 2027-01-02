@@ -9,18 +9,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogBody,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-  AlertDialogAction,
-  AlertDialogMedia,
-} from '@/components/ui/alert-dialog';
+import ConfirmModal from '@/components/ConfirmModal';
 import { Input } from '@/components/ui/input';
 import {
   MoreHorizontal,
@@ -221,35 +210,13 @@ export function ConnectionCard({
       </div>
 
       {/* Delete catalog confirmation */}
-      <AlertDialog open={deletingCatalog !== null} onOpenChange={open => !open && setDeletingCatalog(null)}>
-        <AlertDialogContent size="sm" className="max-w-[400px]">
-          <AlertDialogHeader>
-            <AlertDialogMedia className="bg-destructive/10">
-              <Unplug className="w-5 h-5 text-destructive" />
-            </AlertDialogMedia>
-            <AlertDialogTitle>Disconnect Database</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogBody>
-            <AlertDialogDescription>
-              Disconnect <strong>{deletingCatalog?.label || deletingCatalog?.databaseName}</strong>?
-              {dbClientDeletionWarning(deletingCatalog?._count?.dbClients ?? null)}{' '}
-              Nothing in the database itself is changed.
-            </AlertDialogDescription>
-          </AlertDialogBody>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => {
-                if (deletingCatalog) onDeleteCatalog(deletingCatalog);
-                setDeletingCatalog(null);
-              }}
-            >
-              Disconnect
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmModal isOpen={deletingCatalog !== null} icon={Unplug} title={`Disconnect ${deletingCatalog?.label || deletingCatalog?.databaseName}?`}
+        message={`${dbClientDeletionWarning(deletingCatalog?._count?.dbClients ?? null)} Nothing in the database itself is changed.`}
+        confirmText="Disconnect" onCancel={() => setDeletingCatalog(null)}
+        onConfirm={() => {
+          if (deletingCatalog) onDeleteCatalog(deletingCatalog);
+          setDeletingCatalog(null);
+        }} />
     </>
   );
 }

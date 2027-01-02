@@ -75,17 +75,9 @@ function NotificationPopover({ placement, activeTeamId, onSelectWorkspace }: Pro
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) void refresh(); }}>
       <PopoverTrigger
         render={sidebar ? (
-          // No `tooltip`: its Tooltip wrapper swallows the first click on a popover trigger; `title` keeps the hint in the rail.
+          // No `tooltip`: its Tooltip wrapper swallows the first click on a popover trigger.
           <SidebarMenuButton title="Notifications" aria-label={label}>
-            <span className="relative flex shrink-0">
-              <Bell aria-hidden="true" />
-              {/* The rail hides SidebarMenuBadge, so a small count on the icon (up to 9+) marks unread there. It stays inside the 32px button. */}
-              {unreadCount > 0 && (
-                <Badge aria-hidden="true" data-rail-count="" variant="default" className="absolute -right-1.5 -top-1.5 hidden h-4 min-w-4 px-0.5 text-xs leading-none ring-2 ring-sidebar group-data-[collapsible=icon]:inline-flex">
-                  {unreadCount > 9 ? "9+" : unreadCount}
-                </Badge>
-              )}
-            </span>
+            <Bell aria-hidden="true" />
             <span>Notifications</span>
           </SidebarMenuButton>
         ) : (
@@ -179,7 +171,7 @@ function NotificationPopover({ placement, activeTeamId, onSelectWorkspace }: Pro
     <SidebarMenuItem>
       {popover}
       {unreadCount > 0 && (
-        <SidebarMenuBadge aria-hidden="true" className="rounded-full bg-primary text-xs text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">
+        <SidebarMenuBadge aria-hidden="true" className="right-2 rounded-full bg-info px-1.5 text-background peer-hover/menu-button:text-background peer-data-active/menu-button:text-background">
           {count}
         </SidebarMenuBadge>
       )}

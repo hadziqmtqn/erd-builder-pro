@@ -54,7 +54,7 @@ export const useActiveItemGuard = ({
         else if (view === 'drawings') setActiveDrawingId(null);
         else if (view === 'flowchart') setActiveFlowchartId(null);
         
-        toast.info("Document closed because it was moved to trash.");
+        toast.info("Document closed because it was moved to Trash.");
         return;
       }
 

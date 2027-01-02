@@ -6,8 +6,7 @@ import {
   Bot,
   Hash,
   Type,
-  Settings2,
-  AlertTriangle
+  Settings2
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,18 +26,7 @@ import {
   DialogFooter,
   DialogDescription
 } from '@/components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogMedia,
-  AlertDialogBody,
-} from '@/components/ui/alert-dialog';
+import ConfirmModal from '@/components/ConfirmModal';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { AIProvider, AIModel } from '@/types';
 
@@ -51,7 +39,7 @@ interface ModelCatalogTabProps {
   onSetNewModel: (updates: any) => void;
   onAddModel: () => void;
   onEditModel: (model: AIModel) => void;
-  onDeleteModel: (id: number | string) => void;
+  onDeleteModel: (id: number | string) => Promise<true | string>;
   onCancelEdit: () => void;
 }
 
@@ -68,7 +56,6 @@ export const ModelCatalogTab: React.FC<ModelCatalogTabProps> = ({
   onCancelEdit
 }) => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<number | string | null>(null);
 
   const handleOpenAdd = () => {
@@ -93,15 +80,6 @@ export const ModelCatalogTab: React.FC<ModelCatalogTabProps> = ({
 
   const confirmDelete = (id: number | string) => {
     setItemToDelete(id);
-    setShowDeleteConfirm(true);
-  };
-
-  const executeDelete = async () => {
-    if (itemToDelete) {
-      await onDeleteModel(itemToDelete);
-      setShowDeleteConfirm(false);
-      setItemToDelete(null);
-    }
   };
 
   return (
@@ -269,30 +247,12 @@ export const ModelCatalogTab: React.FC<ModelCatalogTabProps> = ({
       </Dialog>
 
       {/* Delete Confirmation Dialog */}
-      <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <AlertDialogContent size="sm" className="max-w-100 p-0 overflow-hidden border-border">
-          <AlertDialogHeader className="px-6 pt-6 pb-4">
-            <AlertDialogMedia className="bg-destructive/10 mb-4">
-              <AlertTriangle className="size-5 text-destructive" />
-            </AlertDialogMedia>
-            <AlertDialogTitle className="text-xl font-bold tracking-tight">Delete AI Model?</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogBody className="px-6 pb-6">
-            <AlertDialogDescription className="text-sm leading-relaxed">
-              This action cannot be undone. This will permanently remove the model from your catalog and may affect existing AI configurations.
-            </AlertDialogDescription>
-          </AlertDialogBody>
-          <AlertDialogFooter className="px-6 py-4 bg-muted/50 border-t border-border gap-3">
-            <AlertDialogCancel className="px-4">Cancel</AlertDialogCancel>
-            <AlertDialogAction 
-              onClick={executeDelete}
-              className="px-5 font-semibold bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-            >
-              {isSaving ? 'Deleting...' : 'Delete Model'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmModal isOpen={itemToDelete !== null} title="Delete this AI model?" message="It leaves your catalog and cannot be restored. AI features that use it stop working until you choose another one." confirmText="Delete model" runningText="Deleting…"
+        onCancel={() => setItemToDelete(null)} onConfirm={async () => {
+          const answer = itemToDelete === null || await onDeleteModel(itemToDelete);
+          if (answer !== true) return answer;
+          setItemToDelete(null);
+        }} />
     </div>
   );
 };

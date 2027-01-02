@@ -149,20 +149,17 @@ export function WorkspaceProvider({
   }, [view]);
 
   // ── Modal States ──
-  const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
   const [isPermanentDeleteConfirmOpen, setIsPermanentDeleteConfirmOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<{ id: number | string; type: string; uid?: string; name?: string } | null>(null);
   const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [renameProjectId, setRenameProjectId] = useState('none');
-  const [isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen] = useState(false);
   const [isImportNoteModalOpen, setIsImportNoteModalOpen] = useState(false);
   const [isExportNoteModalOpen, setIsExportNoteModalOpen] = useState(false);
   const [isDuplicateDialogOpen, setIsDuplicateDialogOpen] = useState(false);
   const [duplicateName, setDuplicateName] = useState('');
   const [editDialogNote, setEditDialogNote] = useState<any | null>(null);
-  const [tableDeleteDoc, setTableDeleteDoc] = useState<any | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [createDialogView, setCreateDialogView] = useState('notes');
 
@@ -304,7 +301,7 @@ export function WorkspaceProvider({
     selectedEdgeId, setSelectedEdgeId,
     onConnect, addEntity, duplicateEntity, updateEntity, deleteEntity, handleEdgeUpdate, handleEdgeFlip, deleteEdge,
     handleDiagramSelect: selectDiagram, viewportRef,
-    undo, redo, canUndo, canRedo, takeSnapshot, isItemLoading: isERDItemLoading, loadFailure: diagramLoadFailure, saveCounter,
+    undo, redo, canUndo, canRedo, takeSnapshot, forgetUndoToast, isItemLoading: isERDItemLoading, loadFailure: diagramLoadFailure, saveCounter,
     onNodeDragStop, onMoveEnd,
     extractColumnIdFromHandle, getRelationKey, dedupeEdgesByRelation,
   } = useERDSession(isPublicView, isGuest, isAuthenticated, () => {}, erdOptions, view === 'erd', shownDocuments);
@@ -416,10 +413,10 @@ export function WorkspaceProvider({
 
   // ── Computed values ──
   const {
-    currentActiveId, activeDocument, initialShareSettings,
+    currentActiveId, activeDocument,
     activeNote, activeDrawing, activeFlowchart,
     featureLabel, activeFileName, activeProjectName,
-    activeFileUid, hasActiveItem, activeDiagram,
+    activeFileUid, activeDiagram,
   } = useAppMetadata({
     view,
     isPublicView,
@@ -561,6 +558,8 @@ export function WorkspaceProvider({
   const openFilesRef = useRef<Record<string, unknown>>({});
   openFilesRef.current = { erd: activeDiagramId, notes: activeNoteUid, drawings: activeDrawingId, flowchart: activeFlowchartId };
   useEffect(() => { if (activeDiagramId) failedSaves.noteOpened(DraftType.ERD, activeDiagramId); }, [failedSaves, activeDiagramId]);
+  // Undo belongs to the canvas on screen.
+  useEffect(() => forgetUndoToast, [forgetUndoToast, activeDiagramId, view]);
   useEffect(() => { if (activeNoteUid) failedSaves.noteOpened(DraftType.NOTES, activeNoteUid); }, [failedSaves, activeNoteUid]);
   useEffect(() => { if (activeDrawingId) failedSaves.noteOpened(DraftType.DRAWINGS, activeDrawingId); }, [failedSaves, activeDrawingId]);
   useEffect(() => { if (activeFlowchartId) failedSaves.noteOpened(DraftType.FLOWCHART, activeFlowchartId); }, [failedSaves, activeFlowchartId]);
@@ -649,11 +648,11 @@ export function WorkspaceProvider({
 
   // ── File operations ──
   const {
-    handleExportMarkdown, handleImportMarkdown, handleCopyMarkdown,
+    handleImportMarkdown, handleCopyMarkdown,
     executeImportMarkdown, executeExportMarkdown,
   } = useFileOperations({
     activeNote, activeNoteUid, activeProjectId, createNote, saveNote,
-    setActiveNoteUid, handleNoteChange, setIsExportNoteModalOpen, setIsImportNoteModalOpen,
+    setActiveNoteUid, handleNoteChange, setIsImportNoteModalOpen,
   });
 
   // ── Sidebar handlers ──
@@ -680,11 +679,6 @@ export function WorkspaceProvider({
     fetchProjects(false, debouncedSearchQuery);
   }, [debouncedSearchQuery, fetchProjects]);
 
-  const handleHeaderDelete = useCallback(() => {
-    if (!currentActiveId) return;
-    setIsMoveToTrashAlertOpen(true);
-  }, [currentActiveId]);
-
   const handleHeaderRename = useCallback(() => {
     if (!activeDocument) return;
     setNewName(activeDocument.title || activeDocument.name || '');
@@ -703,12 +697,6 @@ export function WorkspaceProvider({
     setEditDialogNote, setNewName, setRenameProjectId,
     setIsRenameDialogOpen, setCreateDialogOpen, setCreateDialogView,
   });
-
-  const handleHeaderExportSQL = useCallback((dialect: 'postgresql' | 'mysql') => {
-    if (activeDocument) {
-      handleExportSQL(dialect, { name: activeFileName || 'Untitled' }, nodesRef.current, edgesRef.current);
-    }
-  }, [activeDocument, activeFileName, handleExportSQL]);
 
   const handleHeaderExportImage = useCallback(() => {
     if (activeDocument) handleExportImage(activeFileName || 'Untitled');
@@ -737,14 +725,13 @@ export function WorkspaceProvider({
         description: 'Open it as an app from your desktop, with offline access.',
         action: { label: 'Install', onClick: () => installApp() },
         duration: 10000,
-        position: 'bottom-right',
       });
     }
   }, [isInstallable, installApp]);
 
-  // Offline auto-save
+  // Without a connection an edit that still waits for its timer is stored at once. A file without edits is left alone.
   useEffect(() => {
-    if (!isOnline && !isPublicView) {
+    if (!isOnline && !isPublicView && isLocalSavingRef.current) {
       if (view === 'erd' && activeDiagramId) saveDiagram(nodes, edges, viewportRef.current);
       else if (view === 'notes' && activeNoteUid) {
         const n = notes.find(n => String(n.uid) === String(activeNoteUid));
@@ -954,7 +941,7 @@ export function WorkspaceProvider({
   // ── handleViewChange ──
   const handleViewChange = useCallback(async (newView: AppView, showTable?: boolean, workspaceUid?: string | null) => {
     if (!isOnline && !isPublicView) {
-      toast.error('Offline Mode: Navigation is disabled.', { duration: 5000 });
+      toast.warning('You are offline', { id: 'offline-navigation', description: 'Other pages open again when the connection is back.' });
       return;
     }
     if (showTable) {
@@ -1001,19 +988,15 @@ export function WorkspaceProvider({
   }, [view, isOnline, isPublicView, flushPendingSaves, location.pathname, location.search, navigate, activeNoteUid, activeFlowchart, activeFlowchartId, activeDiagramId, activeDrawingId]);
 
   // ── Permanent DELETE handler ──
-  const confirmPermanentDelete = useCallback(async () => {
-    if (itemToDelete) {
-      const { id, type, uid } = itemToDelete;
-      if (type === 'project') await deleteProjectPermanent(id);
-      else if (type === 'erd') await deleteDiagramPermanent(uid || String(id));
-      else if (type === 'notes') await deleteNotePermanent(uid || String(id));
-      else if (type === 'drawings') await deleteDrawingPermanent(uid || String(id));
-      else if (type === 'flowchart') await deleteFlowchartPermanent(uid || String(id));
-      else if (type === 'db-client') await deleteDbClientPermanent(uid || String(id));
-      setIsPermanentDeleteConfirmOpen(false);
-      setItemToDelete(null);
-      await fetchTrash();
-    }
+  const confirmPermanentDelete = useCallback(async (): Promise<boolean | string> => {
+    if (!itemToDelete) return false;
+    const { id, type, uid } = itemToDelete;
+    const remove: Record<string, (id: any) => Promise<boolean | string>> = {
+      erd: deleteDiagramPermanent, notes: deleteNotePermanent, drawings: deleteDrawingPermanent, flowchart: deleteFlowchartPermanent, 'db-client': deleteDbClientPermanent,
+    };
+    const answer = type === 'project' ? await deleteProjectPermanent(id) : await remove[type](uid || String(id));
+    if (answer === true) void fetchTrash();
+    return answer;
   }, [itemToDelete, deleteProjectPermanent, deleteDiagramPermanent, deleteNotePermanent, deleteDrawingPermanent, deleteFlowchartPermanent, deleteDbClientPermanent, fetchTrash]);
 
   // ── Duplicate ──
@@ -1168,7 +1151,9 @@ export function WorkspaceProvider({
   /** A file in the Trash must not keep the user on its page because its last edit is not stored. */
   const forgetDeleted = (type: DraftType, files: any[], remove: (id: any) => Promise<boolean | void>) => async (id: string | number) => {
     const uid = files.find(file => [file.id, file.uid].some(own => String(own) === String(id)))?.uid ?? id;
-    await failedSaves.deleteFile(type, uid, () => remove(id));
+    let isDeleted: boolean | void = false;
+    await failedSaves.deleteFile(type, uid, async () => isDeleted = await remove(id));
+    return Boolean(isDeleted);
   };
 
   // These close over canvas state or are recreated on every render; fixed identities keep the context value
@@ -1176,7 +1161,7 @@ export function WorkspaceProvider({
   const stableHandlers = useStableHandlers({
     handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, replaceActiveDocument, handleEntityUpdate: updateTable, handleSidebarDiagramCreate,
     handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate, handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
-    handleHeaderExportSQL, executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
+    executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
     addEntity, duplicateEntity, deleteEntity, deleteEdge, handleEdgeUpdate, handleEdgeFlip,
     handleWorkspaceExportSQL, handleTrashRestoreProject, handleTrashRestoreDiagram, handleTrashRestoreNote, handleTrashRestoreDrawing, handleTrashRestoreFlowchart,
     handleTrashRestoreDbClient, confirmPermanentDelete, updateDiagram, updateNote, updateDrawing, updateFlowchart,
@@ -1234,15 +1219,13 @@ export function WorkspaceProvider({
     handleWorkspaceFilter,
 
     activeDocument, activeNote, activeDiagram, activeDrawing, activeFlowchart,
-    hasActiveItem, activeFileName, activeFileUid, activeProjectName,
-    featureLabel, initialShareSettings, currentActiveId,
+    activeFileName, activeFileUid, activeProjectName,
+    featureLabel, currentActiveId,
 
     handleNoteSelect, handleFlowchartSelect,
     refreshTeamScope, flushPendingSaves: flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion,
     handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange, noteEdits, flowchartEdits,
 
-    isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
-    isDeleteAlertOpen, setIsDeleteAlertOpen,
     isRenameDialogOpen, setIsRenameDialogOpen,
     isDuplicateDialogOpen, setIsDuplicateDialogOpen,
     isImportModalOpen, setIsImportModalOpen,
@@ -1256,16 +1239,15 @@ export function WorkspaceProvider({
     createDialogOpen, setCreateDialogOpen,
     createDialogView, setCreateDialogView,
     editDialogNote, setEditDialogNote,
-    tableDeleteDoc, setTableDeleteDoc,
 
     isSettingsOpen, setIsSettingsOpen,
     settingsTab, setSettingsTab,
 
     theme, setTheme, resolvedTheme,
 
-    handleHeaderDelete, handleHeaderRename, handleHeaderSettingsSaved,
+    handleHeaderRename, handleHeaderSettingsSaved,
     handleHeaderExportImage,
-    handleExportMarkdown, handleCopyMarkdown, handleImportMarkdown,
+    handleCopyMarkdown, handleImportMarkdown,
     handleDuplicate,
 
     handleOpenEditDocument, handleOpenCreateDocument,
@@ -1281,7 +1263,7 @@ export function WorkspaceProvider({
 
     viewportRef, lastLoadedDiagramIdRef,
 
-    syncDrafts, triggerDebouncedSync, broadcastMessage, setIsLocalSaving, hasPendingSyncs, syncError,
+    syncDrafts, triggerDebouncedSync, broadcastMessage, setIsLocalSaving, failedSaves, hasPendingSyncs, syncError,
     isInstallable, installApp,
 
     handleTrashProjectPermanentDelete, handleTrashDiagramPermanentDelete,
@@ -1320,15 +1302,13 @@ export function WorkspaceProvider({
     fileSearchQuery, setFileSearchQuery, fileSearchRef,
     tableSearchParams, handleWorkspaceFilter,
     activeDocument, activeNote, activeDiagram, activeDrawing, activeFlowchart,
-    hasActiveItem, activeFileName, activeFileUid, activeProjectName,
-    featureLabel, initialShareSettings, currentActiveId,
+    activeFileName, activeFileUid, activeProjectName,
+    featureLabel, currentActiveId,
     // Navigation/Content/Entity handlers — stable enough via hooks
     handleNoteSelect, handleFlowchartSelect,
     refreshTeamScope, flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion, isTeamScopeRefreshing,
     handleNoteChange, cancelPendingNoteSaves, handleDrawingChange, handleFlowchartChange, noteEdits, flowchartEdits,
     // Modal states — all booleans/strings
-    isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
-    isDeleteAlertOpen, setIsDeleteAlertOpen,
     isRenameDialogOpen, setIsRenameDialogOpen,
     isDuplicateDialogOpen, setIsDuplicateDialogOpen,
     isImportModalOpen, setIsImportModalOpen,
@@ -1339,12 +1319,12 @@ export function WorkspaceProvider({
     duplicateName, setDuplicateName,
     itemToDelete, setItemToDelete,
     createDialogOpen, setCreateDialogOpen, createDialogView, setCreateDialogView,
-    editDialogNote, setEditDialogNote, tableDeleteDoc, setTableDeleteDoc,
+    editDialogNote, setEditDialogNote,
     isSettingsOpen, setIsSettingsOpen, settingsTab, setSettingsTab,
     // Header handlers
-    handleHeaderDelete, handleHeaderRename, handleHeaderSettingsSaved,
+    handleHeaderRename, handleHeaderSettingsSaved,
     handleHeaderExportImage,
-    handleExportMarkdown, handleCopyMarkdown, handleImportMarkdown,
+    handleCopyMarkdown, handleImportMarkdown,
     handleDuplicate,
     handleOpenEditDocument, handleOpenCreateDocument,
     // ERD helpers
@@ -1357,7 +1337,7 @@ export function WorkspaceProvider({
     takeSnapshot, onNodeDragStop, onMoveEnd,
     extractColumnIdFromHandle, getRelationKey, dedupeEdgesByRelation,
     viewportRef, lastLoadedDiagramIdRef,
-    syncDrafts, triggerDebouncedSync, broadcastMessage, setIsLocalSaving, hasPendingSyncs, syncError,
+    syncDrafts, triggerDebouncedSync, broadcastMessage, setIsLocalSaving, failedSaves, hasPendingSyncs, syncError,
     isInstallable, installApp,
 
     handleTrashProjectPermanentDelete, handleTrashDiagramPermanentDelete,

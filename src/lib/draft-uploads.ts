@@ -1,5 +1,6 @@
 import type { Draft } from './localPersistence';
 import { draftChain } from './draft-lineage';
+import { draftSignal } from './unsent-drafts';
 
 type DraftKey = Pick<Draft, 'type' | 'id' | 'owner_user_id'>;
 const keyOf = (draft: DraftKey) => `${draft.owner_user_id ?? ''}:${draft.type}:${draft.id}`;
@@ -7,12 +8,32 @@ const keyOf = (draft: DraftKey) => `${draft.owner_user_id ?? ''}:${draft.type}:$
 /** Uploads that the server did not take, by file; `updatedAt` tells whether the draft was edited since. Shared by the split-view panes. */
 const failures = new Map<string, { updatedAt: number; isRefused: boolean; at: number }>();
 
+/** Files whose draft was refused because someone else saved first. */
+const conflicts = new Set<string>();
+
 /** With `isRefused` the server answered that this user cannot save the file, so sending the same draft again changes nothing. */
 export const noteFailedUpload = (draft: Draft, isRefused: boolean): void => {
   failures.set(keyOf(draft), { updatedAt: draft.updated_at, isRefused, at: Date.now() });
+  conflicts.delete(keyOf(draft));
+  draftSignal.emit();
 };
 /** Someone else saved first: the draft waits for the user's choice, not for the server. */
-export const noteConflictedUpload = (draft: Draft): void => { failures.delete(keyOf(draft)); };
+export const noteConflictedUpload = (draft: Draft): void => {
+  failures.delete(keyOf(draft));
+  conflicts.add(keyOf(draft));
+  draftSignal.emit();
+};
+/** The draft is gone, for example because the latest version took its place: what happened to it says nothing about the next one. */
+export const forgetUpload = (draft: DraftKey): void => {
+  failures.delete(keyOf(draft));
+  conflicts.delete(keyOf(draft));
+  draftSignal.emit();
+};
+export const forgetUploads = (): void => {
+  failures.clear();
+  conflicts.clear();
+  draftSignal.emit();
+};
 /** Why the round of retries that began at `since` leaves this draft out: the server refused it, or this round already tried it. */
 export const leftOutOfRetry = (draft: Draft, since: number): 'refused' | 'tried' | null => {
   const failure = failures.get(keyOf(draft));
@@ -22,6 +43,8 @@ export const leftOutOfRetry = (draft: Draft, since: number): 'refused' | 'tried'
 };
 /** Whether the newest try to send this file failed. Its draft is safe in this browser and is sent later. */
 export const isUploadFailing = (draft: DraftKey): boolean => failures.has(keyOf(draft));
+/** Whether the draft of this file waits for the user's choice, because someone else saved first. */
+export const isUploadConflicted = (draft: DraftKey): boolean => conflicts.has(keyOf(draft));
 
 /** How often drafts that the server did not take are sent again (BUG-200). */
 const RETRY_MS = 30_000;
@@ -118,5 +141,7 @@ export function unmarkedUpload(draft: Draft): { version: number | null; isUnchan
 /** The draft is on the server and the browser knows it. */
 export function noteFinishedUpload(draft: Draft): void {
   failures.delete(keyOf(draft));
+  conflicts.delete(keyOf(draft));
+  draftSignal.emit();
   if (readUploaded().delete(keyOf(draft))) writeUploaded();
 }

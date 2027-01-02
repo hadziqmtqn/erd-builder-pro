@@ -1,9 +1,9 @@
 import { createElement as h, useCallback, useEffect, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The canvas of the real FlowchartView, taken from its card instead of drawn, because there is no DOM.
+// The canvas of the real FlowchartView, taken from its frame instead of drawn, because there is no DOM.
 const card = vi.hoisted(() => ({ children: null as any }));
-vi.mock('@/components/ui/card', () => ({ Card: ({ children }: any) => { card.children = children; return null; } }));
+vi.mock('@/components/FileCanvas', () => ({ FileCanvas: ({ children }: any) => { card.children = children; return null; } }));
 
 import { commands, Editor, Extension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';

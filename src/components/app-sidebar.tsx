@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useState } from "react"
-import { ExternalLink, Folder, LayoutDashboard, Library, MoreHorizontal, Shield, UsersRound } from "lucide-react"
+import { ExternalLink, Folder, House, Library, MoreHorizontal, Shield, UsersRound } from "lucide-react"
 import { useLocation, useNavigate } from "react-router-dom"
 
 import { NavUser } from "@/components/nav-user"
@@ -41,7 +41,7 @@ interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   onViewChange: (view: AppView, showTable?: boolean, workspaceUid?: string | null) => void;
   onProjectCreate: (name: string) => void;
   onProjectUpdate: (id: number | string, name: string) => void;
-  onProjectDelete: (id: number | string) => void;
+  onProjectDelete: (id: number | string) => Promise<true | string>;
   onLogout: () => void;
   globalSearchQuery: string;
   onGlobalSearchChange: (query: string) => void;
@@ -103,7 +103,10 @@ export const AppSidebar = React.memo(({
 }: AppSidebarProps) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { isMobile } = useSidebar();
+  const { isMobile, previewState, preview, setOpenMobile } = useSidebar();
+  const isOverPage = isMobile || previewState === "held";
+  // A sidebar over the page has done its work once it opened another page.
+  React.useEffect(() => { if (isOverPage) { setOpenMobile(false); preview.close(); } }, [location.pathname]);
   const [isTeamCreateOpen, setIsTeamCreateOpen] = useState(false);
   const [licenseIssue, setLicenseIssue] = useState<TeamLicenseIssue | null>(null);
   // Add Team checks the license first so an unlicensed SuperAdmin sees why, not an empty form (SH-007).
@@ -140,8 +143,8 @@ export const AppSidebar = React.memo(({
 
   return (
     <>
-      <Sidebar collapsible="icon" {...props}>
-        <SidebarHeader className="gap-2 border-b border-sidebar-border">
+      <Sidebar {...props}>
+        <SidebarHeader>
           <TeamSwitcher
             teams={teams}
             lockedTeams={lockedTeams}
@@ -171,7 +174,7 @@ export const AppSidebar = React.memo(({
               <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton tooltip="Dashboard" isActive={location.pathname === "/"} onClick={() => navigate("/")}>
-                    <LayoutDashboard aria-hidden="true" />
+                    <House aria-hidden="true" />
                     <span>Dashboard</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -189,7 +192,7 @@ export const AppSidebar = React.memo(({
                           >
                             <Shield aria-hidden="true" />
                             <span>Instance Administration</span>
-                            <MoreHorizontal aria-hidden="true" className="ml-auto text-muted-foreground group-data-[collapsible=icon]:hidden" />
+                            <MoreHorizontal aria-hidden="true" className="ml-auto text-muted-foreground" />
                           </SidebarMenuButton>
                         }
                       />
@@ -242,11 +245,9 @@ export const AppSidebar = React.memo(({
           />
         </SidebarContent>
 
-        <SidebarFooter className="border-t border-sidebar-border">
+        <SidebarFooter>
           {showSponsor && (
-            <div className="group-data-[collapsible=icon]:hidden">
-              <SponsorCarousel />
-            </div>
+            <SponsorCarousel />
           )}
           <NavUser
             user={user}

@@ -68,8 +68,9 @@ export const useAIPrompts = () => {
       }
       toast.success('Prompt deleted');
       await fetchPromptsData();
+      return true;
     } catch (error: any) {
-      toast.error('Failed to delete prompt: ' + error.message);
+      return String(error.message);
     } finally {
       setIsSaving(false);
     }

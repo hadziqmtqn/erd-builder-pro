@@ -46,15 +46,6 @@ export const useAppMetadata = ({
     return docArr.find(d => String(d.id) === String(currentActiveId) || (d.uid && String(d.uid) === String(currentActiveId)));
   }, [view, currentActiveId, diagrams, notes, drawings, flowcharts, isPublicView, publicData]);
 
-  const initialShareSettings = useMemo(() => {
-    if (isPublicView) return publicData ? { is_public: !!publicData.is_public, share_token: publicData.share_token, expiry_date: publicData.expiry_date } : undefined;
-    const docArr = view === 'erd' ? diagrams : view === 'notes' ? notes : view === 'drawings' ? drawings : flowcharts;
-    const id = currentActiveId;
-    const doc = docArr.find(d => String(d.id) === String(id) || (d.uid && String(d.uid) === String(id)));
-    if (!doc) return undefined;
-    return { is_public: !!doc.is_public, share_token: doc.share_token, expiry_date: doc.expiry_date };
-  }, [view, isPublicView, publicData, diagrams, notes, drawings, flowcharts, currentActiveId]);
-
   const activeNote = isPublicView ? publicData : notes.find(n => n.uid === activeNoteUid);
   const activeDrawing = isPublicView ? publicData : drawings.find(d => String(d.id) === String(activeDrawingId) || (d.uid && String(d.uid) === String(activeDrawingId)));
   const activeFlowchart = isPublicView ? publicData : flowcharts.find(f => (f.uid && String(f.uid) === String(activeFlowchartId)) || String(f.id) === String(activeFlowchartId));
@@ -80,7 +71,6 @@ export const useAppMetadata = ({
   return {
     currentActiveId,
     activeDocument,
-    initialShareSettings,
     activeNote,
     activeDrawing,
     activeFlowchart,
@@ -89,6 +79,5 @@ export const useAppMetadata = ({
     activeFileName,
     activeProjectName,
     activeFileUid,
-    hasActiveItem: !!activeDocument,
   };
 };

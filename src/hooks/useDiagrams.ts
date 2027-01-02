@@ -299,7 +299,6 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
         setDiagrams(prev => prev.filter(f => String(f.id) !== String(id) && String(f.uid) !== String(id)));
         setDiagramsTotal(prev => Math.max(0, prev - 1));
         if (activeDiagramId === id || String(activeDiagramId) === String(id)) setActiveDiagramId(null);
-        toast.success('Diagram moved to local trash');
       }
       return !!diagram;
     }
@@ -312,14 +311,10 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
         setDiagrams(prev => prev.filter(f => String(f.id) !== String(id) && String(f.uid) !== String(id)));
         setDiagramsTotal(prev => Math.max(0, prev - 1));
         if (String(activeDiagramId) === String(id)) setActiveDiagramId(null);
-        toast.success('Diagram moved to trash');
         return true;
-      } else {
-        toast.error('Failed to delete diagram');
       }
     } catch (err) {
       console.error('Error deleting diagram:', err);
-      toast.error('Error deleting diagram');
     }
   };
 
@@ -358,8 +353,7 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
       await localPersistence.deleteResource(diagram?.id ?? id);
       await localPersistence.clearDraft(DraftType.ERD, diagram?.uid ?? id); // ERD drafts are kept under the uid
       setDiagrams(prev => prev.filter(f => String(f.id) !== String(id) && String(f.uid) !== String(id)));
-      toast.success('Diagram permanently deleted from local storage');
-      return;
+      return true;
     }
 
     try {
@@ -368,13 +362,10 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
       const res = await apiFetch(`/api/diagrams/${identifier}/permanent`, { method: 'DELETE' });
       if (res.ok) {
         setDiagrams(prev => prev.filter(f => String(f.id) !== String(id) && String(f.uid) !== String(id)));
-        toast.success('Diagram permanently deleted');
-      } else {
-        toast.error('Failed to permanently delete diagram');
+        return true;
       }
-    } catch (err) {
-      toast.error('Error permanently deleting diagram');
-    }
+    } catch { /* The dialog says that nothing was deleted. */ }
+    return false;
   };
 
   const moveDiagramToProject = async (diagramId: number | string, projectId: number | string | null, options?: { silent?: boolean }) => {

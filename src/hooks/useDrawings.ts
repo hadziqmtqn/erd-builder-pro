@@ -241,7 +241,7 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
   const deleteDrawing = async (uid: string) => {
     if (isGuestCheck()) {
       let drawing = await localPersistence.getResource(uid);
-      // Fallback: MoveToTrashAlert passes uid (UUID), but IndexedDB key is id
+      // The uid is passed, but the key in IndexedDB is the id.
       if (!drawing) {
         const all = await localPersistence.getAllResources('drawings');
         drawing = all.find((d: any) => matchesDrawingId(d, uid)) || null;
@@ -253,7 +253,6 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
         setDrawings(prev => prev.filter(d => !matchesDrawingId(d, uid)));
         setDrawingsTotal(prev => Math.max(0, prev - 1));
         if (activeDrawingUid === uid) setActiveDrawingUid(null);
-        toast.success('Drawing moved to local trash');
       }
       return !!drawing;
     }
@@ -266,7 +265,6 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
         setDrawings(prev => prev.filter(d => !matchesDrawingId(d, uid)));
         setDrawingsTotal(prev => Math.max(0, prev - 1));
         if (activeDrawingUid === uid) setActiveDrawingUid(null);
-        toast.success('Drawing moved to trash');
         return true;
       }
     } catch (err) {}
@@ -377,8 +375,7 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
       await localPersistence.deleteResource(resourceId);
       await localPersistence.clearDraft(DraftType.DRAWINGS, resourceId);
       setDrawings(prev => prev.filter(d => !matchesDrawingId(d, uid)));
-      toast.success('Drawing permanently deleted from local');
-      return;
+      return true;
     }
 
     try {
@@ -387,9 +384,10 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
       const res = await apiFetch(`/api/drawings/${identifier}/permanent`, { method: 'DELETE' });
       if (res.ok) {
         setDrawings(prev => prev.filter(d => !matchesDrawingId(d, uid)));
-        toast.success('Drawing permanently deleted');
+        return true;
       }
-    } catch (err) {}
+    } catch { /* The dialog says that nothing was deleted. */ }
+    return false;
   };
 
   /**

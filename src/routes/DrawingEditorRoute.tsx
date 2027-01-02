@@ -1,8 +1,9 @@
 import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useOutletContext, useParams } from 'react-router-dom';
+import { OpeningFile } from '@/components/OpeningFile';
+import { knownFile } from '@/lib/known-files';
 import { FileLoadFailed, FileNotFound } from '@/components/FileLoadFailed';
-import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { FileCommentMarkersProvider, type FileCommentMarkerConfig } from '@/components/diagram/FileCommentMarkers';
 import type { TeamsState } from '@/hooks/useTeams';
 import { DRAWING_COMMENTS_ENABLED } from '@/lib/fileComments';
@@ -52,18 +53,13 @@ export function DrawingEditorRoute() {
 
   if (!isPublicView && !activeDrawingId) {
     if (id && (!processedUrlRef.current || isDrawingItemLoading)) {
-      return (
-        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-          <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading drawing...</p>
-        </div>
-      );
+      return <OpeningFile name={knownFile('drawings', id ?? '')?.title} />;
     }
     if (id && drawingLoadFailure?.uid === id) {
       return <FileLoadFailed kind="drawing" reason={drawingLoadFailure.reason} onRetry={() => void handleDrawingSelect(id)} />;
     }
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
+      <div className="flex-1 flex flex-col items-center justify-center">
         <p className="text-sm font-medium text-muted-foreground">Select a drawing to view</p>
       </div>
     );
@@ -72,12 +68,7 @@ export function DrawingEditorRoute() {
   if (!activeDrawing && !isDrawingItemLoading) return <FileNotFound kind="drawing" />;
 
   if (!activeDrawing) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-        <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-        <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading drawing...</p>
-      </div>
-    );
+    return <OpeningFile name={knownFile('drawings', id ?? '')?.title} />;
   }
 
   const drawingView = (
@@ -93,16 +84,8 @@ export function DrawingEditorRoute() {
   );
 
   return (
-    <div className="flex flex-col flex-1 overflow-hidden">
-      <ProjectFileTabs currentView="drawings" />
-      <Suspense fallback={
-      <div className="flex-1 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <span className="text-xs text-muted-foreground animate-pulse">Loading drawing...</span>
-        </div>
-      </div>
-    }>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <Suspense fallback={<OpeningFile name={knownFile('drawings', id ?? '')?.title} />}>
       {commentMarkers
         ? <FileCommentMarkersProvider key={[commentMarkers.projectId, commentMarkers.teamId, commentMarkers.featureType, commentMarkers.fileId].join(':')} config={commentMarkers}>{drawingView}</FileCommentMarkersProvider>
         : drawingView}
