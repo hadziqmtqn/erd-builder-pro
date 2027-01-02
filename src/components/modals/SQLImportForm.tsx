@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from 'sonner';
 import CodeMirror from '@uiw/react-codemirror';
 import { sql as sqlLang } from '@codemirror/lang-sql';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { codeEditorTheme } from '@/lib/codemirror-theme';
 import { parseSQLToERD } from '@/lib/sqlParser';
 import { importSQLTables, mergeSQLTables, type ErdCanvas } from '@/lib/sql-import-merge';
 import { FileCode, Upload, AlertCircle, Loader2 } from 'lucide-react';
@@ -140,6 +140,7 @@ export function SQLImportForm({
   return (
     <div className="space-y-4">
       <input
+        aria-label="Choose a .sql file"
         type="file"
         ref={fileInputRef}
         className="hidden"
@@ -173,10 +174,10 @@ export function SQLImportForm({
             <CodeMirror
               value={sql}
               height="280px"
-              theme={resolvedTheme === 'dark' ? oneDark : undefined}
+              theme={codeEditorTheme(resolvedTheme)}
               extensions={[sqlLang()]}
               placeholder="CREATE TABLE users (&#10;  id SERIAL PRIMARY KEY,&#10;  email VARCHAR(255) NOT NULL&#10;);"
-              className="border border-border/50 rounded-lg overflow-hidden text-xs"
+              className="border border-border rounded-lg overflow-hidden text-xs"
               basicSetup={{
                 lineNumbers: true,
                 foldGutter: false,
@@ -192,14 +193,14 @@ export function SQLImportForm({
             />
 
             {error && (
-              <div className="flex items-center gap-2 p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-[11px] animate-in fade-in slide-in-from-top-1">
+              <div className="flex items-center gap-2 p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs animate-in fade-in slide-in-from-top-1">
                 <AlertCircle className="w-3.5 h-3.5" />
                 {error}
               </div>
             )}
           </div>
 
-          <p className="text-[10px] text-muted-foreground italic bg-muted/30 p-2 rounded-md border border-border/50">
+          <p className="text-xs text-muted-foreground italic bg-muted/50 p-2 rounded-md border border-border">
             * Supports PostgreSQL and MySQL syntax. Ensure each statement ends with a semicolon (;).
           </p>
 

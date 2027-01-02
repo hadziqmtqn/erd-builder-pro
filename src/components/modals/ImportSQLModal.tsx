@@ -24,7 +24,7 @@ export function ImportSQLModal({
         <DialogHeader>
           <DialogTitle>Import SQL (Reverse Engineering)</DialogTitle>
           <DialogDescription>
-            Paste your SQL or upload a <code className="text-[10px] bg-muted px-1 rounded">.sql</code> file below.
+            Paste your SQL or upload a <code className="text-xs bg-muted px-1 rounded-sm">.sql</code> file below.
           </DialogDescription>
         </DialogHeader>
         <div className="px-6 pb-6">

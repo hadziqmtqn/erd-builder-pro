@@ -5,8 +5,7 @@ import { sql as sqlLang } from '@codemirror/lang-sql';
 import { php } from '@codemirror/lang-php';
 import { javascript } from '@codemirror/lang-javascript';
 import { go } from '@codemirror/lang-go';
-import { oneDark } from '@codemirror/theme-one-dark';
-import { goHighlightExtensions } from '@/lib/codemirror-go-highlight';
+import { codeEditorTheme } from '@/lib/codemirror-theme';
 import {
   Dialog,
   DialogContent,
@@ -198,12 +197,12 @@ export const TableDialog = ({
     switch (lang) {
       case 'sql': return [sqlLang()];
       case 'php': return [php()];
-      case 'go': return [go(), ...goHighlightExtensions(resolvedTheme)];
+      case 'go': return [go()];
       case 'prisma':
       case 'typescript': return [javascript({ typescript: true })];
       default: return [];
     }
-  }, [activeTab, resolvedTheme]);
+  }, [activeTab]);
 
   if (!entity) return null;
 
@@ -260,7 +259,7 @@ export const TableDialog = ({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="sm:max-w-md bg-popover border-border text-popover-foreground shadow-2xl"
+        className="sm:max-w-md bg-popover border-border text-popover-foreground"
         onDoubleClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
@@ -281,6 +280,7 @@ export const TableDialog = ({
               </div>
               {activeMainTab === 'properties' && (
                 <Button
+                  aria-label="Delete Table"
                   variant="ghost"
                   size="icon"
                   onClick={() => setIsDeleteAlertOpen(true)}
@@ -299,7 +299,7 @@ export const TableDialog = ({
                 onClick={() => setActiveMainTab('properties')}
                 className={cn(
                   'flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors',
-                  activeMainTab === 'properties' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                  activeMainTab === 'properties' ? 'bg-card text-foreground shadow-segment' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
                 )}
               >
                 <Table className="w-4 h-4" />
@@ -311,7 +311,7 @@ export const TableDialog = ({
                 onClick={() => setActiveMainTab('schema')}
                 className={cn(
                   'flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors',
-                  activeMainTab === 'schema' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                  activeMainTab === 'schema' ? 'bg-card text-foreground shadow-segment' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
                 )}
               >
                 <FileCode className="w-4 h-4" />
@@ -323,7 +323,7 @@ export const TableDialog = ({
                 onClick={() => setActiveMainTab('dbml')}
                 className={cn(
                   'flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors',
-                  activeMainTab === 'dbml' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                  activeMainTab === 'dbml' ? 'bg-card text-foreground shadow-segment' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
                 )}
               >
                 <FileCode className="w-4 h-4" />
@@ -349,14 +349,14 @@ export const TableDialog = ({
           {activeMainTab === 'schema' && <div className="m-0 flex flex-1 min-h-0 flex-col">
             <div className="px-6 pt-4 space-y-2 mb-3 overflow-x-auto scrollbar-hide w-full">
               {/* Category pills */}
-              <div className="flex gap-1 bg-muted/40 border border-border rounded-lg p-0.5 w-fit">
+              <div className="flex gap-1 bg-muted/50 border border-border rounded-lg p-0.5 w-fit">
                 {CATEGORIES.map(cat => (
                   <button
                     key={cat.id}
                     onClick={() => handleCategoryChange(cat.id)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[11px] font-semibold transition-all text-nowrap ${
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors text-nowrap ${
                       activeCategory === cat.id
-                        ? 'bg-background text-foreground shadow-sm'
+                        ? 'bg-card text-foreground shadow-segment'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -371,9 +371,9 @@ export const TableDialog = ({
                   <button
                     key={fmt.id}
                     onClick={() => setActiveTab(fmt.id)}
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-all text-nowrap ${
+                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors text-nowrap ${
                       activeTab === fmt.id
-                        ? 'bg-background text-foreground shadow-sm'
+                        ? 'bg-card text-foreground shadow-segment'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -388,7 +388,7 @@ export const TableDialog = ({
                 <CodeMirror
                   value={currentCode}
                   extensions={codeMirrorExtensions}
-                  theme={resolvedTheme === 'dark' ? oneDark : undefined}
+                  theme={codeEditorTheme(resolvedTheme)}
                   readOnly
                   height="100%"
                   basicSetup={{
@@ -406,7 +406,7 @@ export const TableDialog = ({
               </div>
             </div>
 
-            <DialogFooter className="sticky bottom-0 z-10 border-t border-border p-4 bg-muted/20 gap-3">
+            <DialogFooter className="sticky bottom-0 z-10 border-t border-border p-4 bg-popover gap-3">
               <div className="flex items-center gap-2 mr-auto">
                 <Button
                   variant="outline"
@@ -425,7 +425,7 @@ export const TableDialog = ({
                 >
                   {copied ? (
                     <>
-                      <Check className="w-3.5 h-3.5 mr-2 text-green-400" />
+                      <Check className="w-3.5 h-3.5 mr-2 text-success" />
                       Copied
                     </>
                   ) : (
@@ -439,7 +439,7 @@ export const TableDialog = ({
               <Button
                 size="default"
                 onClick={() => handleOpenChange(false)}
-                className="bg-secondary text-secondary-foreground hover:bg-secondary/80 font-bold"
+                variant="secondary"
               >
                 Close
               </Button>
@@ -452,7 +452,7 @@ export const TableDialog = ({
                 value={dbmlValue}
                 onChange={setDbmlValue}
                 extensions={[sqlLang()]}
-                theme={resolvedTheme === 'dark' ? oneDark : undefined}
+                theme={codeEditorTheme(resolvedTheme)}
                 height="100%"
                 basicSetup={{ lineNumbers: true, foldGutter: false }}
                 className="text-[13px] text-foreground/90 h-full"
@@ -462,7 +462,7 @@ export const TableDialog = ({
             <div className="px-6 py-2 text-xs text-destructive whitespace-pre-wrap min-h-8">
               {dbmlValidation.error}
             </div>
-            <DialogFooter className="sticky bottom-0 z-10 border-t border-border p-4 bg-muted/20 gap-3">
+            <DialogFooter className="sticky bottom-0 z-10 border-t border-border p-4 bg-popover gap-3">
               <Button
                 size="default"
                 onClick={applyDbml}

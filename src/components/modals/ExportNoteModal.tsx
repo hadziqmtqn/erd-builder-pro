@@ -62,7 +62,7 @@ export const ExportNoteModal = ({ isOpen, onClose, onExport }: ExportNoteModalPr
         <DialogHeader className="flex-row items-center justify-between">
           <DialogTitle className="text-xl pr-0">
             Export
-            <span className="ml-2 inline-flex items-center rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold leading-none tracking-wider text-muted-foreground uppercase">
+            <span className="ml-2 inline-flex items-center rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-semibold leading-none text-muted-foreground uppercase">
               experimental
             </span>
           </DialogTitle>
@@ -79,12 +79,12 @@ export const ExportNoteModal = ({ isOpen, onClose, onExport }: ExportNoteModalPr
                   "group relative flex min-h-24 flex-col items-center justify-center gap-2 rounded-lg border p-3 transition-colors",
                   selectedFormat === format.id 
                     ? "border-primary bg-accent text-accent-foreground" 
-                    : "border-border bg-background hover:bg-muted"
+                    : "border-border bg-card hover:bg-muted"
                 )}
               >
                 <div className={cn(
                   "flex size-10 items-center justify-center rounded-md bg-muted transition-colors",
-                  selectedFormat === format.id && "bg-background"
+                  selectedFormat === format.id && "bg-card"
                 )}>
                   <format.icon className="size-5 text-primary" />
                 </div>
@@ -92,7 +92,7 @@ export const ExportNoteModal = ({ isOpen, onClose, onExport }: ExportNoteModalPr
                   <span className="text-center text-xs font-semibold leading-tight">
                     {format.label}
                   </span>
-                  <span className="text-[10px] font-medium text-muted-foreground">{format.sub}</span>
+                  <span className="text-xs font-medium text-muted-foreground">{format.sub}</span>
                 </div>
                 
                 {selectedFormat === format.id && (
@@ -106,7 +106,7 @@ export const ExportNoteModal = ({ isOpen, onClose, onExport }: ExportNoteModalPr
 
           {selectedFormat === 'markdown' && (
             <div className="flex items-center gap-4 rounded-lg border border-border bg-muted/50 p-4 text-muted-foreground">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-background">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-card">
                 <FileEdit className="size-5 text-primary" />
               </div>
               <p className="text-sm leading-relaxed">
@@ -117,7 +117,7 @@ export const ExportNoteModal = ({ isOpen, onClose, onExport }: ExportNoteModalPr
           )}
 
           {isDesktopPrint && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-foreground">
+            <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-foreground">
               Direct printing from the desktop app is not fully available yet. Export a PDF to print it for now.
             </div>
           )}
@@ -133,7 +133,7 @@ export const ExportNoteModal = ({ isOpen, onClose, onExport }: ExportNoteModalPr
               <ChevronDown className="size-4 text-muted-foreground" />
             </div>
 
-            <div className="space-y-5 rounded-lg border border-border bg-muted/30 p-4">
+            <div className="space-y-5 rounded-lg border border-border bg-muted/50 p-4">
               {[
                 { id: 'includeTitle', label: 'Include Document Title', sub: 'Adds the title at the top of the exported file.' },
                 { id: 'includeMetadata', label: 'Include Metadata', sub: 'Includes project name and last updated timestamp.' },

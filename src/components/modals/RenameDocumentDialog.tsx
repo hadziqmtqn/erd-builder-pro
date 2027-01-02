@@ -258,7 +258,7 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
                       <label
                         key={type.value}
                         className={cn(
-                          'relative flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-border px-2 py-3 text-center text-xs font-medium transition-colors hover:bg-accent/50',
+                          'relative flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-border px-2 py-3 text-center text-xs font-medium transition-colors hover:bg-accent',
                           'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
                           view === type.value && 'border-primary bg-primary/5 text-foreground',
                           type.locked && 'text-muted-foreground',
@@ -275,7 +275,7 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
                         <Icon className="size-5" aria-hidden="true" />
                         <span>{type.label}</span>
                         {type.locked && (
-                          <span className="absolute right-1.5 top-1.5 rounded border border-primary/30 px-1 text-[9px] font-semibold uppercase text-primary">Pro</span>
+                          <span className="absolute right-1.5 top-1.5 rounded-sm border border-primary/30 px-1 text-xs font-semibold uppercase text-primary">Pro</span>
                         )}
                       </label>
                     );
@@ -307,7 +307,7 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
               </div>
             ) : (<>
             <Field>
-              <FieldLabel htmlFor="rename-input" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+              <FieldLabel htmlFor="rename-input" className="text-xs font-bold uppercase text-muted-foreground px-1">
                 {isCreate || view === 'db-client' ? 'Name' : 'New Name'}
               </FieldLabel>
               <Input
@@ -325,7 +325,7 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
             </Field>
 
             {view !== 'db-client' && <Field>
-              <FieldLabel htmlFor="document-project-select" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+              <FieldLabel htmlFor="document-project-select" className="text-xs font-bold uppercase text-muted-foreground px-1">
                 Project
               </FieldLabel>
               <div className="flex gap-2">
@@ -357,7 +357,7 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
                   <Button
                     type="button"
                     variant="outline"
-                    size="icon-lg"
+                    size="icon"
                     className="shrink-0"
                     aria-label={isAddingProject ? 'Cancel adding project' : 'Add a project'}
                     aria-expanded={isAddingProject}
@@ -384,7 +384,7 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
               )}
               {isCreate && isAddingProject && (
                 <div id="new-project-field" className="mt-3 space-y-2">
-                  <FieldLabel htmlFor="new-project-name" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                  <FieldLabel htmlFor="new-project-name" className="text-xs font-bold uppercase text-muted-foreground px-1">
                     New project name
                   </FieldLabel>
                   <div className="flex gap-2">
@@ -420,14 +420,14 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
           </div>
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" className="h-9" />}>
+          <DialogClose render={<Button variant="outline" className="h-8.5" />}>
             Cancel
           </DialogClose>
           {!isLockedType && !isDbClientCreate && (
             <Button
               disabled={isAddingProject || isCreatingProject || isSubmitting || !newName.trim() || isProjectMissing}
               onClick={handleSave}
-              className="h-9 px-6"
+              className="h-8.5 px-6"
             >
               {isCreate ? (isSubmitting ? 'Creating…' : 'Create') : 'Save Changes'}
             </Button>

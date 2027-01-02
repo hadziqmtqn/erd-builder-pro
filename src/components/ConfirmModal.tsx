@@ -44,9 +44,9 @@ export default function ConfirmModal({
           <div className={cn(
             "w-12 h-12 rounded-full flex items-center justify-center mb-2",
             variant === 'danger' && "bg-destructive/10 text-destructive",
-            variant === 'warning' && "bg-yellow-500/10 text-yellow-500",
+            variant === 'warning' && "bg-warning/10 text-warning",
             variant === 'info' && "bg-primary/10 text-primary",
-            variant === 'success' && "bg-emerald-500/10 text-emerald-500"
+            variant === 'success' && "bg-success/10 text-success"
           )}>
             <Icon className="w-6 h-6" />
           </div>
@@ -69,10 +69,10 @@ export default function ConfirmModal({
             onClick={onConfirm}
             className={cn(
               "w-full sm:w-auto",
-              variant === 'danger' && "bg-destructive hover:bg-destructive/90",
-              variant === 'warning' && "bg-yellow-500 hover:bg-yellow-600",
+              variant === 'danger' && "bg-destructive text-background hover:bg-destructive/90",
+              variant === 'warning' && "bg-warning text-background hover:bg-warning/85",
               variant === 'info' && "bg-primary hover:bg-primary/90",
-              variant === 'success' && "bg-emerald-500 hover:bg-emerald-600"
+              variant === 'success' && "bg-success text-background hover:bg-success/85"
             )}
           >
             {confirmText}

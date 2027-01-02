@@ -71,7 +71,7 @@ export function FeedbackDialog({
 
   return (
     <Dialog open={open} onOpenChange={(val) => { onOpenChange(val); if (!val) { setContent(""); } }}>
-      <DialogContent className="sm:max-w-106.25 border-border bg-popover/95 backdrop-blur-xl shadow-2xl">
+      <DialogContent className="sm:max-w-106.25 border-border bg-popover">
           <form onSubmit={handleSubmit} className="flex flex-col max-h-[inherit]">
             <DialogHeader>
               <DialogTitle className="text-xl font-bold">Kirim Masukan</DialogTitle>
@@ -83,7 +83,7 @@ export function FeedbackDialog({
               <div className="grid gap-2">
                 <Label htmlFor="category" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tipe Masukan</Label>
                 <Select value={category} onValueChange={(val) => val && setCategory(val)}>
-                  <SelectTrigger id="category" className="bg-white/5 border-white/10 focus:ring-primary/50">
+                  <SelectTrigger id="category">
                     <SelectValue placeholder="Pilih tipe">
                       {category === "suggestion" ? "Saran Fitur" : 
                        category === "bug" ? "Lapor Bug" : 
@@ -102,7 +102,7 @@ export function FeedbackDialog({
                 <textarea
                   id="content"
                   autoComplete="off"
-                  className="flex min-h-35 w-full rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm ring-offset-background placeholder:text-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 transition-all resize-none"
+                  className="flex min-h-35 w-full rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 transition-colors resize-none"
                   placeholder="Tuliskan masukan Anda di sini..."
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
@@ -117,7 +117,7 @@ export function FeedbackDialog({
                   type="email"
                   autoComplete="off"
                   placeholder="email@contoh.com"
-                  className="bg-muted/50 border-border focus:ring-primary/50 h-10 px-4"
+                  className="bg-muted/50 border-border focus:ring-primary/50 h-8.5 px-4"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
@@ -132,7 +132,7 @@ export function FeedbackDialog({
               >
                 Batal
               </Button>
-              <Button type="submit" disabled={loading} className="bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/20">
+              <Button type="submit" disabled={loading} className="bg-primary text-primary-foreground hover:bg-primary/90">
                 {loading ? "Mengirim..." : "Kirim Masukan"}
               </Button>
             </DialogFooter>

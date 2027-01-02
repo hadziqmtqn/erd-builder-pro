@@ -32,7 +32,7 @@ export const DiffPreviewModal: React.FC<DiffPreviewModalProps> = ({
           <div className="grid grid-cols-2 divide-x divide-border min-h-75">
             {/* Original */}
             <div className="flex flex-col">
-              <div className="sticky top-0 z-10 px-4 py-2 bg-muted/50 border-b text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+              <div className="sticky top-0 z-10 px-4 py-2 bg-popover border-b text-xs font-semibold text-muted-foreground uppercase">
                 Original
               </div>
               <div className="flex-1 px-5 py-4 prose prose-sm dark:prose-invert max-w-none text-sm [&_.tiptap-editor-content]:min-h-0! [&_img]:max-w-full [&_img]:h-auto">
@@ -42,7 +42,7 @@ export const DiffPreviewModal: React.FC<DiffPreviewModalProps> = ({
 
             {/* AI Changes */}
             <div className="flex flex-col">
-              <div className="sticky top-0 z-10 px-4 py-2 bg-green-50 dark:bg-green-950/20 border-b text-[11px] font-semibold text-green-700 dark:text-green-400 uppercase tracking-wider">
+              <div className="sticky top-0 z-10 px-4 py-2 bg-success/10 border-b text-xs font-semibold text-success uppercase">
                 AI Changes
               </div>
               <div className="flex-1 px-5 py-4 prose prose-sm dark:prose-invert max-w-none text-sm [&_.tiptap-editor-content]:min-h-0! [&_img]:max-w-full [&_img]:h-auto">
