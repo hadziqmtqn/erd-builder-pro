@@ -89,6 +89,11 @@ const RULES: Rule[] = [
     instead: 'bg-pane, bg-card or bg-popover, or a color mixed with one of them, because the content scrolls behind it',
   },
   {
+    name: 'tap area of its own',
+    pattern: /(?<![\w-])(?:before|after):-inset(?:-[xy])?-[\w.[\]]+/g,
+    instead: 'nothing: src/index.css enlarges the tap area of every button, and a second one moves it beside the button',
+  },
+  {
     name: 'native select',
     pattern: /<select[\s>]/g,
     instead: 'Select of src/components/ui/select.tsx',
@@ -158,6 +163,7 @@ describe('classes of the interface', () => {
     ['backdrop-blur', '<p className="backdrop-blur-sm">'],
     ['see-through sticky element', '<p className="sticky top-0 bg-success/10">'],
     ['see-through sticky element', '<p className="sticky top-0 bg-muted border-b">'],
+    ['tap area of its own', '<button className="after:absolute after:-inset-2">'],
     ['native select', '<select value={value}>'],
     ['muted text with an opacity', '<p className="text-muted-foreground/60">'],
     ['Radix import', "import * as Menu from '@radix-ui/react-menu';"],
