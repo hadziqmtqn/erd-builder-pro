@@ -4,6 +4,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useFileProject, type FileProjectOptions } from '@/hooks/useFileProject';
 import { useNewDbClient, type NewDbClientOptions } from '@/hooks/useNewDbClient';
 import type { ConnectionProblem } from '@/lib/connection-problems';
 import { usesOf } from '@/lib/connections';
@@ -11,7 +12,7 @@ import { ConnectionList } from './ConnectionList';
 import { DatabaseType, ServerFields, SqliteFields } from './ConnectionFields';
 import { DatabasePicker } from './DatabasePicker';
 import { DeleteConnection } from './DeleteConnection';
-import { FileFields, type ProjectChoice } from './FileFields';
+import { FileFields } from './FileFields';
 import { FirstSteps } from './FirstSteps';
 
 function ProblemAlert({ problem, action }: { problem: ConnectionProblem; action?: { label: string; onClick: () => void } }) {
@@ -27,16 +28,16 @@ function ProblemAlert({ problem, action }: { problem: ConnectionProblem; action?
   );
 }
 
-interface NewDbClientFormProps extends NewDbClientOptions {
-  project: ProjectChoice;
+interface NewDbClientFormProps extends FileProjectOptions, Omit<NewDbClientOptions, 'resolveProject'> {
   /** Whether the dialog stays open when it is closed in this way. */
   stays: RefObject<(reason: string) => boolean>;
   onClose: () => void;
 }
 
 /** Saved connections on the left; the databases or the settings of one of them, and the file to make, on the right. */
-export function NewDbClientForm({ project, stays, onClose, ...actions }: NewDbClientFormProps) {
-  const dialog = useNewDbClient(actions);
+export function NewDbClientForm({ stays, onClose, onCreated, onDeleted, ...projects }: NewDbClientFormProps) {
+  const project = useFileProject(projects);
+  const dialog = useNewDbClient({ resolveProject: project.resolve, onCreated, onDeleted });
   const { view, draft, selected, busy, problem, focus, picked } = dialog;
   const form = useRef<HTMLFormElement>(null);
 

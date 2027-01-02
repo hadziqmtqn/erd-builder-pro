@@ -738,8 +738,8 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
             open={isNewDbClientOpen}
             onOpenChange={setCreateDialogOpen}
             projects={selectableProjects.filter((project) => project.can_add_files !== false)}
-            projectId={renameProjectId}
-            onProjectChange={setRenameProjectId}
+            defaultProjectId={renameProjectId !== 'none' ? renameProjectId
+              : projects.find((project: any) => project.uid === selectedWorkspaceUid)?.id?.toString() ?? null}
             onProjectCreate={addProject}
           />
         )}
