@@ -2,8 +2,8 @@ import { cellJson, cellText } from './db-cell.js';
 
 type Row = Record<string, any>;
 type TableColumns = { columns?: { name: string; is_generated?: boolean; extra?: string | null; generated_sql?: string | null }[] };
-/** A foreign key as its own statement. `ref_table` is the `table_name` of the parent. */
-export type ForeignKeySql = { ref_table: string; sql: string };
+/** A foreign key as its own statement. `ref_table` is the `table_name` of the parent, `ref_columns` are the columns it points to. */
+export type ForeignKeySql = { ref_table: string; ref_columns: string[]; sql: string };
 
 export const quoteName = (dbType: string | null, name: string) =>
   dbType === 'mysql' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
@@ -59,14 +59,16 @@ export function insertFrame(dbType: string | null, timeZone: string | null) {
 
 /**
  * The foreign keys of a PostgreSQL file, for its end: a key can point to a later table, and two tables to each other.
- * `tables` are the ones that the file has with all their rows. A key to another table would stop the file in an empty
+ * `tables` are the ones that the file has with all their rows, and `columns` the only ones that those rows have, or null
+ * for all: a column that is left out gets other values. A key to anything else would stop the file in an empty
  * database, so it is only there as a comment.
  */
-export function foreignKeysSql(keys: ForeignKeySql[], tables: string[]): string {
-  const added = keys.filter(key => tables.includes(key.ref_table)).map(key => `${key.sql}\n`);
+export function foreignKeysSql(keys: ForeignKeySql[], tables: string[], columns: string[] | null = null): string {
+  const hasParents = (key: ForeignKeySql) => tables.includes(key.ref_table) && (!columns || key.ref_columns.every(name => columns.includes(name)));
+  const added = keys.filter(hasParents).map(key => `${key.sql}\n`);
   // A name can have a line end, which would end the comment.
-  const left = keys.filter(key => !tables.includes(key.ref_table)).map(key => `-- ${key.sql.replace(/[\r\n]+/g, ' ')}\n`);
-  if (left.length) left.unshift('-- Foreign keys that are left out, because this file does not have all the rows they point to:\n');
+  const left = keys.filter(key => !hasParents(key)).map(key => `-- ${key.sql.replace(/[\r\n]+/g, ' ')}\n`);
+  if (left.length) left.unshift('-- Foreign keys that are left out, because this file does not have all the values they point to:\n');
   return [...added, ...left].map((line, index) => index ? line : `\n${line}`).join('');
 }
 

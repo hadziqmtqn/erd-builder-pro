@@ -172,6 +172,36 @@ suite("BUG-168 the SQL of a PostgreSQL table", () => {
     expect(await nextRow(to, "serials")).toEqual({ id: "4", note: null });
   });
 
+  it("gives a file that runs when a sequence has counted past the last id that its column can hold", async () => {
+    await from.query(`CREATE TABLE up (id SERIAL, note TEXT); ${version < 100000 ? "" : "ALTER SEQUENCE up_id_seq AS bigint;"} INSERT INTO up VALUES (2147483647); SELECT setval('up_id_seq', 2147483650)`);
+    const file = await exportFile(["up"]);
+    expect(file).toContain("2147483647, true)");
+    await importFile(file);
+    await expect(nextRow(to, "up")).rejects.toThrow(/maximum value|out of range/);
+  });
+
+  it("keeps the id of a clone and of a renamed identity table", async () => {
+    await from.query("CREATE TABLE people (id SERIAL PRIMARY KEY); INSERT INTO people DEFAULT VALUES; CREATE TABLE people_copy (LIKE people INCLUDING ALL); INSERT INTO people_copy DEFAULT VALUES");
+    if (version >= 100000) await from.query("CREATE TABLE before (id INT GENERATED ALWAYS AS IDENTITY); INSERT INTO before DEFAULT VALUES; ALTER TABLE before RENAME TO renamed");
+    await importFile(await exportFile(["people", "people_copy", ...(version < 100000 ? [] : ["renamed"])]));
+    expect(await stored(to)).toEqual(await stored(from));
+    expect(await nextRow(to, "people")).toEqual({ id: 3 });
+  });
+
+  it("gives a partition with an identity column the next id of its own", async () => {
+    if (version < 170000) return;
+    await from.query(`CREATE TABLE logs (id INT GENERATED ALWAYS AS IDENTITY (INCREMENT BY 5), year INT) PARTITION BY LIST (year); CREATE TABLE logs_26 PARTITION OF logs FOR VALUES IN (26);
+      INSERT INTO logs (year) VALUES (26), (26)`);
+    await importFile(await exportFile(["logs", "logs_26"]));
+    expect(await nextRow(to, "logs_26")).toEqual({ id: 11, year: null });
+    expect(await nextRow(to, "logs")).toEqual({ id: 11, year: null });
+
+    const long = `logs_${"x".repeat(58)}`;
+    await from.query(`CREATE TABLE ${long} PARTITION OF logs FOR VALUES IN (27); INSERT INTO logs (year) VALUES (27)`);
+    await importFile(await exportFile([long]));
+    expect(await nextRow(to, long)).toEqual({ id: 16, year: null });
+  });
+
   it("gives the same file to a login that can only read the tables", async () => {
     await from.query(`
       CREATE TABLE users (id SERIAL PRIMARY KEY); CREATE TABLE orders (id SERIAL PRIMARY KEY, user_id INT CONSTRAINT orders_user REFERENCES users (id)); ALTER SEQUENCE orders_id_seq INCREMENT 5;

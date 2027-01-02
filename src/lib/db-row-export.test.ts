@@ -39,15 +39,21 @@ describe('identityOverride (BUG-168)', () => {
 });
 
 describe('foreignKeysSql (BUG-168)', () => {
-  const toUsers = { ref_table: 'users', sql: 'ALTER TABLE "a" ADD CONSTRAINT "x" FOREIGN KEY (u) REFERENCES public.users(id);' };
-  const toTeams = { ref_table: 'hr.teams', sql: 'ALTER TABLE "a" ADD CONSTRAINT "line\nDROP TABLE b;" FOREIGN KEY (t) REFERENCES hr.teams(id);' };
+  const toUsers = { ref_table: 'users', ref_columns: ['id'], sql: 'ALTER TABLE "a" ADD CONSTRAINT "x" FOREIGN KEY (u) REFERENCES public.users(id);' };
+  const toTeams = { ref_table: 'hr.teams', ref_columns: ['id'], sql: 'ALTER TABLE "a" ADD CONSTRAINT "line\nDROP TABLE b;" FOREIGN KEY (t) REFERENCES hr.teams(id);' };
 
   it('adds the keys to tables of the file, and leaves the others as a comment that no name can end', () => {
     expect(foreignKeysSql([toTeams, toUsers], ['a', 'users'])).toBe(`\n${toUsers.sql}
--- Foreign keys that are left out, because this file does not have all the rows they point to:
+-- Foreign keys that are left out, because this file does not have all the values they point to:
 -- ALTER TABLE "a" ADD CONSTRAINT "line DROP TABLE b;" FOREIGN KEY (t) REFERENCES hr.teams(id);
 `);
     expect(foreignKeysSql([], ['a'])).toBe('');
+  });
+
+  it('leaves a key of a table to itself as a comment when the rows do not have the column it points to', () => {
+    const toParent = { ref_table: 'a', ref_columns: ['id'], sql: 'ALTER TABLE "a" ADD CONSTRAINT "p" FOREIGN KEY (parent) REFERENCES public.a(id);' };
+    expect(foreignKeysSql([toParent], ['a'], ['id', 'parent'])).toBe(`\n${toParent.sql}\n`);
+    expect(foreignKeysSql([toParent], ['a'], ['parent', 'note'])).toContain(`\n-- ${toParent.sql}\n`);
   });
 });
 

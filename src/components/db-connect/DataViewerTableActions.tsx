@@ -204,7 +204,7 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
       }
       if (multiJson) parts.push(targetTables.length ? '\n}' : '}');
       // Chosen rows can point to rows of the same table that are not in the file.
-      parts.push(foreignKeysSql(foreignKeys, rowsOverride && includeContents ? [] : targetTables.map(item => item.table_name)), frame.end);
+      parts.push(foreignKeysSql(foreignKeys, rowsOverride && includeContents ? [] : targetTables.map(item => item.table_name), singleExport && includeContents ? selectedColumns : null), frame.end);
       const ext = format === 'sql' ? 'sql' : format;
       let blob = new Blob(parts, { type: format === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8' });
       if (format === 'sql' && gzip) blob = await gzipBlob(blob);
