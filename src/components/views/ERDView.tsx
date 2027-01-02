@@ -132,6 +132,7 @@ import { afterResize, useERDCanvasFocus } from '@/hooks/useERDCanvasFocus';
 import { useERDFit, type LastView } from '@/hooks/useERDFit';
 import { useERDPanelPlace } from '@/hooks/useERDPanelPlace';
 import { useERDPanels } from '@/hooks/useERDPanels';
+import { useGoToTable } from '@/lib/go-to-table';
 import { OpeningFile } from '@/components/OpeningFile';
 import { ALWAYS_RENDERED_NODES } from '@/lib/canvas-limits';
 import { FileCanvas } from '@/components/FileCanvas';
@@ -372,6 +373,14 @@ const ERDViewComponent = ({
     userMoved();
     afterResize(() => goTo(id, coveredHeight()));
   };
+  // Search goes to a table as a click on it does: its editor opens, or the canvas shows it when nothing can be edited now.
+  useGoToTable(activeDiagram && !isProductionDb ? `erd:${activeDiagram.uid ?? activeDiagram.id}` : null, id => {
+    if (!canEdit || pendingDiff) { showTableOnCanvas(id); return; }
+    editTable(id);
+    // The table can be open already, somewhere outside the canvas.
+    userMoved();
+    afterResize(() => reveal([id], coveredHeight()));
+  });
   const viewRelationship = (id: string) => {
     const edge = edgesRef.current.find(item => item.id === id);
     if (!edge) return;

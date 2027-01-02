@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Eye, Link2, Loader2, Sparkles } from 'lucide-react';
+import { Eye, Link2, Loader2, Search, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Capsule, CapsuleButton, CapsuleLine } from '@/components/ui/capsule';
 import { Kbd } from '@/components/ui/kbd';
@@ -24,6 +24,8 @@ interface MainHeaderProps {
   discussions?: ReactNode;
   /** The notification bell (NOT-001.2) on a phone; on larger screens it is in the sidebar. */
   notificationBell?: ReactNode;
+  /** Shows the Search icon of a phone; on larger screens Search is in the sidebar. */
+  onOpenSearch?: () => void;
   tabsRef?: (element: HTMLDivElement | null) => void;
   /** Left out where AI Chat is not available. */
   assistant?: AssistantToggle;
@@ -34,7 +36,7 @@ const FILE_PAGE = /^\/(notes|diagrams|drawings|flowcharts|db-client)\/[^/]+$/;
 const HAS_FILE_ROW = /^\/(notes|diagrams|drawings|flowcharts)\/[^/]+$/;
 
 /** The top bar: capsules that float over the page. It only holds what belongs to the whole window; the row of a file has the rest. */
-export const MainHeader = memo(({ documentPath, featureLabel, breadcrumbLabel, projectName, discussions, notificationBell, tabsRef, assistant }: MainHeaderProps) => {
+export const MainHeader = memo(({ documentPath, featureLabel, breadcrumbLabel, projectName, discussions, notificationBell, onOpenSearch, tabsRef, assistant }: MainHeaderProps) => {
   const location = useLocation();
   const path = documentPath ?? location.pathname;
   const isFilePage = FILE_PAGE.test(path);
@@ -49,6 +51,7 @@ export const MainHeader = memo(({ documentPath, featureLabel, breadcrumbLabel, p
       </Capsule>
       <div ref={tabsRef} className={isFilePage ? 'flex min-w-0 flex-1 items-center gap-2' : 'hidden'} />
       {!isFilePage && <span className="flex-1" />}
+      {onOpenSearch && <CapsuleButton size="bar-icon" aria-label="Search" aria-haspopup="dialog" className="pointer-events-auto -mr-2 md:hidden" onClick={onOpenSearch}><Search /></CapsuleButton>}
       {/* On a phone only the Dashboard and the pages beside it have this bar, with the bell at its end. */}
       {notificationBell && <span className="pointer-events-auto contents">{notificationBell}</span>}
       <Capsule className="empty:hidden">
