@@ -222,9 +222,9 @@ export function SettingsModal() {
           Manage your application settings and AI configuration.
         </DialogDescription>
         
-        <SidebarProvider className="items-start min-h-0! h-full">
+        <SidebarProvider className="items-stretch min-h-0! h-full">
           {/* Sidebar */}
-          <Sidebar collapsible="none" className="w-55 border-r border-border bg-muted/50 hidden md:flex h-full">
+          <Sidebar collapsible="none" className="w-55 border-r border-border bg-muted/30 hidden md:flex h-auto">
             <SidebarContent className="pt-4 px-2 pb-0">
               <div className="px-4 py-2 mb-2">
                 <h2 className="text-sm font-bold flex items-center gap-2">

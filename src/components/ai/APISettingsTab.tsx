@@ -274,7 +274,7 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
                 className={`w-5 h-5 rounded-sm border-2 flex items-center justify-center transition-colors ${
                   selectedConfig?.is_enabled 
                     ? 'bg-primary border-primary' 
-                    : 'border-muted-foreground/40 hover:border-muted-foreground/60'
+                    : 'border-muted-foreground hover:border-foreground'
                 }`}
               >
                 {selectedConfig?.is_enabled && <Check className="w-3 h-3 text-background" />}

@@ -364,10 +364,10 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
             </AlertDialogDescription>
           </AlertDialogBody>
           <AlertDialogFooter className="px-6 py-4 bg-muted/50 border-t border-border gap-3">
-            <AlertDialogCancel className="h-9 px-4 text-sm font-medium">Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="px-4">Cancel</AlertDialogCancel>
             <AlertDialogAction 
               onClick={executeDelete}
-              className="h-9 px-5 text-sm font-semibold bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+              className="px-5 font-semibold bg-destructive hover:bg-destructive/90 text-destructive-foreground"
             >
               Delete
             </AlertDialogAction>

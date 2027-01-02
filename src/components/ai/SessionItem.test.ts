@@ -10,13 +10,19 @@ describe('SH-002 conversation list controls', () => {
   it('keeps a shared conversation readable without offering deletion', () => {
     const html = renderToStaticMarkup(createElement(SessionItem, { session, isActive: false, onClick: vi.fn() }));
     expect(html).toContain('Shared QA conversation');
-    expect(html).toContain('role="button"');
+    expect(html).toContain('aria-label="Open conversation: Shared QA conversation"');
     expect(html).not.toContain('Delete session');
   });
 
   it('offers the existing delete action when the creator callback is supplied', () => {
     const html = renderToStaticMarkup(createElement(SessionItem, { session, isActive: false, onClick: vi.fn(), onDelete: vi.fn() }));
     expect(html).toContain('Delete session');
+  });
+
+  it('puts the delete button beside the button that opens the conversation, not inside it', () => {
+    const html = renderToStaticMarkup(createElement(SessionItem, { session, isActive: false, onClick: vi.fn(), onDelete: vi.fn() }));
+    expect(html).not.toContain('role="button"');
+    expect(html).not.toMatch(/<button(?:(?!<\/button>).)*<button/s);
   });
 });
 

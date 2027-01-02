@@ -34,7 +34,7 @@ export const SelectionBar = memo(function SelectionBar({
         <button
           aria-label="Clear selection"
           onClick={onClear}
-          className="size-4 flex items-center justify-center rounded-sm hover:bg-primary/10 text-muted-foreground hover:text-foreground transition-colors"
+          className="-my-1.5 -mr-1.5 size-7 flex items-center justify-center rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
           title="Clear selection"
         >
           <X className="size-3" />
