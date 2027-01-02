@@ -17,7 +17,7 @@ function render({ isReadOnly = false, isConnectable = true, active = [] as strin
     h(EntityNodeProvider, { value: { isReadOnly, sourceType: undefined, setSelectedNodeId: () => {} } },
       h(ActiveColumnsContext.Provider, { value: columns }, node))));
 }
-const handles = (html: string) => html.match(/<div data-handleid[^>]*>/g) ?? [];
+const handles = (html: string): string[] => html.match(/<div data-handleid[^>]*>/g) ?? [];
 /** The class of React Flow, not the variants that look for it. */
 const isConnectable = (handle: string) => / connectable /.test(handle);
 

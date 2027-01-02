@@ -37,20 +37,22 @@ const Empty = ({ children }: { children: string }) => <p className="px-4 py-10 t
 
 /** What the panel shows while nothing is being edited: every table and every relationship of the file. */
 export function ERDPanelList({ nodes, edges, tab, onTabChange, search, onSearchChange, activeId, onShow, onEdit, onOpenRelationship, onClose }: ERDPanelListProps) {
+  // Without the relationships whose table is gone, so the number in the tab is the number of rows.
+  const relationships = useMemo(() => buildERDRelationshipRows(nodes, edges), [nodes, edges]);
   return (
     <>
       <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
         <Tabs value={tab} onValueChange={value => onTabChange(value as ListTab)} className="min-w-0 flex-1">
           <TabsList aria-label="Tables and relationships" className="w-full">
             <TabsTrigger value="tables">Tables <Count>{nodes.length}</Count></TabsTrigger>
-            <TabsTrigger value="relationships">Relationships <Count>{edges.length}</Count></TabsTrigger>
+            <TabsTrigger value="relationships">Relationships <Count>{relationships.length}</Count></TabsTrigger>
           </TabsList>
         </Tabs>
         <Button type="button" variant="ghost" size="icon" aria-label="Close panel" title="Close" onClick={onClose} className="size-7.5 shrink-0 rounded-full pointer-coarse:size-11"><X /></Button>
       </div>
       {tab === 'tables'
         ? <TableRows nodes={nodes} search={search} onSearchChange={onSearchChange} activeId={activeId} onShow={onShow} onEdit={onEdit} />
-        : <RelationshipRows nodes={nodes} edges={edges} activeId={activeId} onOpen={onOpenRelationship} />}
+        : <RelationshipRows relationships={relationships} activeId={activeId} onOpen={onOpenRelationship} />}
     </>
   );
 }
@@ -96,9 +98,9 @@ function TableRows({ nodes, search, onSearchChange, activeId, onShow, onEdit }: 
   );
 }
 
-function RelationshipRows({ nodes, edges, activeId, onOpen }: { nodes: Node<Entity>[]; edges: Edge[]; activeId: string | null; onOpen: (edgeId: string) => void }) {
-  const rows = useMemo(() => buildERDRelationshipRows(nodes, edges)
-    .sort((a, b) => a.toTable.localeCompare(b.toTable) || a.fromTable.localeCompare(b.fromTable) || a.fromColumn.localeCompare(b.fromColumn)), [nodes, edges]);
+function RelationshipRows({ relationships, activeId, onOpen }: { relationships: ReturnType<typeof buildERDRelationshipRows>; activeId: string | null; onOpen: (edgeId: string) => void }) {
+  const rows = useMemo(() => [...relationships]
+    .sort((a, b) => a.toTable.localeCompare(b.toTable) || a.fromTable.localeCompare(b.fromTable) || a.fromColumn.localeCompare(b.fromColumn)), [relationships]);
   return (
     <div data-name-tips="left" className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-3">
       {rows.map(({ id, toTable: parent, fromTable: child, fromColumn: column, type }) => {

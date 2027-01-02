@@ -277,10 +277,10 @@ export interface WorkspaceContextValue {
   updateNote: any;
   updateDrawing: any;
   updateFlowchart: any;
-  moveDiagramToProject: (id: any, projectId: string | number | null) => Promise<boolean | undefined>;
-  moveNoteToProject: (id: any, projectId: string | number | null) => Promise<boolean | undefined>;
-  moveDrawingToProject: (id: any, projectId: string | number | null) => Promise<boolean | undefined>;
-  moveFlowchartToProject: (id: any, projectId: string | number | null) => Promise<boolean | undefined>;
+  moveDiagramToProject: (id: any, projectId: string | number | null, options?: { silent?: boolean }) => Promise<boolean | undefined>;
+  moveNoteToProject: (id: any, projectId: string | number | null, options?: { silent?: boolean }) => Promise<boolean | undefined>;
+  moveDrawingToProject: (id: any, projectId: string | number | null, options?: { silent?: boolean }) => Promise<boolean | undefined>;
+  moveFlowchartToProject: (id: any, projectId: string | number | null, options?: { silent?: boolean }) => Promise<boolean | undefined>;
   deleteDiagram: any;
   deleteNote: any;
   deleteDrawing: any;

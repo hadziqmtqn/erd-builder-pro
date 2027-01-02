@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react';
+import { useCallback, type ReactNode, type RefObject } from 'react';
 import { useCutNameTip } from '@/components/ui/cut-name';
 import type { ERDPanelPlace } from '@/hooks/useERDPanelPlace';
 import { useRightPanelInset } from '@/hooks/useRightPanelInset';
@@ -17,9 +17,10 @@ export function ERDPanel({ label, place, panelRef, children }: { label: string; 
   const { side, size, above, grip } = place;
   const names = useCutNameTip();
   const { ref, inset } = useRightPanelInset();
+  const setPanel = useCallback((element: HTMLElement | null) => { panelRef.current = element; ref(element); }, [panelRef, ref]);
   return (
     <aside
-      ref={element => { panelRef.current = element; ref(element); }}
+      ref={setPanel}
       aria-label={label}
       data-side={side}
       className={cn('@container/panel nowheel nodrag flex flex-col overflow-hidden bg-pane text-foreground', PLACES[side])}

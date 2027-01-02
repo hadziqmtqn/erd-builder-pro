@@ -22,8 +22,9 @@ export function useColumnVisibility(storageKey: string, defaults: ColumnDef[]) {
   }, [visible, storageKey]);
 
   const toggle = useCallback((colId: string) => {
-    setVisible(prev => ({ ...prev, [colId]: !prev[colId] }));
-  }, []);
+    // A stored choice can be older than the column, or come from a table without it: then the column shows by its default.
+    setVisible(prev => ({ ...prev, [colId]: !(prev[colId] ?? defaults.find(c => c.id === colId)?.defaultVisible) }));
+  }, [defaults]);
 
   const visibleCols = useCallback(
     () => defaults.filter(c => !c.hideable || (visible[c.id] ?? c.defaultVisible)),

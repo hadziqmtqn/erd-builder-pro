@@ -1,9 +1,13 @@
+import type { WorkspaceContextValue } from '@/providers/WorkspaceContext';
+import type { FileTypeKey } from './file-types';
+
 export type PaneFile = { type: 'notes' | 'erd' | 'flowchart' | 'drawings'; uid: string; title: string; projectId: string; previewSchema?: string };
 export const PANE_REQUEST = 'workspace:open-file-pane';
 export const PANE_FLUSH_CHILDREN = 'workspace:flush-child-panes';
 export const NOTE_PANE_SNAPSHOT = 'workspace:note-editor-snapshot';
 export const PANE_RESERVE = 'workspace:reserve-file-pane';
 export const PANE_RELEASE = 'workspace:release-file-pane';
+export const PANE_FIND = 'workspace:find-file-pane';
 export const paneKey = (file: PaneFile) => `${file.type}:${file.uid}`;
 /** A press or focus on a pane's close button (`data-pane-close`) must not focus the pane it is about to close (BUG-041). */
 export const focusesPane = (target: EventTarget | null) =>
@@ -93,6 +97,16 @@ export async function createInFilePane<T>(
     if (detail.handled) window.dispatchEvent(new Event(PANE_RELEASE));
     throw error;
   }
+}
+
+/** A file that is open in a pane. Each pane has its own workspace, which holds the newest content and name of the file. */
+export interface OpenPane { workspace: WorkspaceContextValue; isSplit: boolean; flush: () => Promise<void>; close: () => void }
+
+/** The pane that shows a file, also for a part of the page outside the panes, such as the sidebar. */
+export function findFilePane(file: { type: FileTypeKey; uid: string }): OpenPane | null {
+  const detail: { key: string; pane: OpenPane | null } = { key: `${file.type}:${file.uid}`, pane: null };
+  window.dispatchEvent(new CustomEvent(PANE_FIND, { detail }));
+  return detail.pane;
 }
 
 export async function flushChildPanes() {

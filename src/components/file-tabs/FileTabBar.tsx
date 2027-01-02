@@ -4,6 +4,7 @@ import { Tabs, TabsList } from '@/components/ui/tabs';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useElementWidth } from '@/hooks/useElementWidth';
 import { useIsTouch } from '@/hooks/useIsTouch';
+import type { FileAction } from '@/hooks/useFileActions';
 import { arrangeTabs } from '@/lib/file-tabs';
 import { useRecentFiles } from '@/lib/recent-files';
 import { FileTab } from './FileTab';
@@ -24,6 +25,8 @@ export interface FileTabBarProps {
   onSplit: (file: ProjectTab) => void;
   onRename?: (name: string) => void;
   onCopyPath: (file: ProjectTab) => void;
+  /** Pin or unpin; null where files cannot be pinned. */
+  pinOf: (file: ProjectTab) => FileAction | null;
   onCreate?: (type: NewFileType) => void;
   onSeeAll: () => void;
 }
@@ -34,7 +37,7 @@ const BUTTON_GAP = 2;
 const CAPSULE_GAP = 8;
 
 /** The open files and the ones used last, as tabs of an equal width; the others in one list beside them. */
-export function FileTabBar({ files, open, active, projectName, splitBlocked, isCreating, onSelect, onSplit, onRename, onCopyPath, onCreate, onSeeAll }: FileTabBarProps) {
+export function FileTabBar({ files, open, active, projectName, splitBlocked, isCreating, onSelect, onSplit, onRename, onCopyPath, pinOf, onCreate, onSeeAll }: FileTabBarProps) {
   const [box, setBox] = useState<HTMLElement | null>(null);
   const available = useElementWidth(box);
   const isTouch = useIsTouch();
@@ -55,7 +58,7 @@ export function FileTabBar({ files, open, active, projectName, splitBlocked, isC
               <TabsList variant="line" aria-label={`Files in ${projectName}`} className="min-w-0 justify-start">
                 {shown.map(file => (
                   <FileTab key={file.key} file={file} width={width} isOpen={open.includes(file.key)} splitBlocked={file.pane ? splitBlocked : undefined}
-                    onSplit={() => onSplit(file)} onRename={file.key === active ? onRename : undefined} onCopyPath={() => onCopyPath(file)} />
+                    onSplit={() => onSplit(file)} onRename={file.key === active ? onRename : undefined} onCopyPath={() => onCopyPath(file)} pin={pinOf(file)} />
                 ))}
               </TabsList>
             </Tabs>

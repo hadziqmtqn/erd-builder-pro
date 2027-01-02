@@ -34,4 +34,10 @@ describe('ERD-014.3 list in the panel', () => {
   it('lists a relationship from its parent to its child', () => {
     expect(render({ tab: 'relationships' })).toContain('aria-label="users to orders, 1:N, linked by user_id"');
   });
+
+  it('counts only the relationships that it lists', () => {
+    const html = render({ tab: 'relationships', edges: [...edges, { ...edges[0], id: 'e2', target: 'gone' }] });
+    expect(html.match(/linked by/g)).toHaveLength(1);
+    expect(html).toMatch(/Relationships <span[^>]*>1</);
+  });
 });
