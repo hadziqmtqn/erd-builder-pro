@@ -273,7 +273,7 @@ export async function updateAccount(req: ExpressRequest, res: ExpressResponse): 
       return;
     }
     if ((result as any).error) {
-      res.status(400).json({ error: (result as any).error });
+      res.status(400).json({ error: (result as any).error, code: (result as any).code });
       return;
     }
 

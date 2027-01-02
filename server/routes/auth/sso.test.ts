@@ -85,11 +85,11 @@ describe("Cloud SSO", () => {
         clearCookie: () => undefined,
         redirect: (value: string) => { redirect = value; },
       } as unknown as Response);
-      return new URL(redirect).searchParams.get("error");
+      return new URL(redirect).searchParams.get("sso_error");
     };
 
-    expect(await redirectFor({ error: "access_denied", state: "state-1" })).toBe("Sign-in was cancelled");
-    expect(await redirectFor({ error: "access_denied", state: "forged" })).toBe("Invalid or expired SSO response");
+    expect(await redirectFor({ error: "access_denied", state: "state-1" })).toBe("cancelled");
+    expect(await redirectFor({ error: "access_denied", state: "forged" })).toBe("expired");
   });
 
   it("reports the HTTP status when a proxy redirects the issuer requests", async () => {
@@ -118,11 +118,11 @@ describe("Cloud SSO", () => {
         clearCookie: () => undefined,
         redirect: (value: string) => { redirect = value; },
       } as unknown as Response);
-      return new URL(redirect).searchParams.get("error");
+      return new URL(redirect).searchParams.get("sso_error");
     };
 
-    expect(await callback()).toBe("Unable to complete SSO login");
-    expect(await callback()).toBe("Unable to complete SSO login");
+    expect(await callback()).toBe("failed");
+    expect(await callback()).toBe("failed");
 
     expect(fetchMock.mock.calls.map(([, init]) => init.redirect)).toEqual(["manual", "manual", "manual"]);
     expect(logError.mock.calls.map(([fields]) => fields)).toEqual([
@@ -139,6 +139,6 @@ describe("Cloud SSO", () => {
     )).toBe("https://account.example.com/email/verify?source=cloud_sso");
 
     expect(ssoFailureRedirect(new Error("token exchange failed"), "https://cloud.example.com", "https://account.example.com"))
-      .toBe("https://cloud.example.com/?error=Unable%20to%20complete%20SSO%20login");
+      .toBe("https://cloud.example.com/?sso_error=failed");
   });
 });

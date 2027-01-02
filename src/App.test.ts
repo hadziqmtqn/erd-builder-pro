@@ -18,8 +18,8 @@ vi.mock('./routes/DashboardRoute', () => ({ DashboardRoute: () => 'DASHBOARD' })
 vi.mock('./routes/NotFoundRoute', () => ({ NotFoundRoute: () => 'NOT FOUND' }));
 vi.mock('./routes/ProjectFilesRoute', () => ({ ProjectFilesRoute: () => null, LegacyTableRedirect: () => null }));
 vi.mock('./components/Login', () => ({ Login: () => 'LOGIN' }));
-vi.mock('./components/OAuthConsent', () => ({ OAuthConsent: () => null }));
-vi.mock('./components/ForcePasswordChange', () => ({ ForcePasswordChange: () => null }));
+vi.mock('./components/OAuthConsent', () => ({ OAuthConsent: () => 'CONSENT' }));
+vi.mock('./components/ForcePasswordChange', () => ({ ForcePasswordChange: () => 'NEW PASSWORD' }));
 vi.mock('./components/AccountMatchDialog', () => ({ AccountMatchDialog: () => null }));
 vi.mock('./components/modals/SettingsModal', () => ({ SettingsModal: () => null }));
 vi.mock('./components/modals/AboutDialog', () => ({ AboutDialog: () => null }));
@@ -65,4 +65,11 @@ it('keeps other paths as they were', () => {
   expect(render('/')).toBe('DASHBOARD');
   expect(render('/view/unknown/u1')).toBe('NOT FOUND');
   expect(mocks.workspace).not.toHaveBeenCalledWith(true);
+});
+
+it('asks for a new password before anything else, the MCP consent included (ERD-014.23)', () => {
+  mocks.auth = { isAuthenticated: true, user: { id: 'u1', mustChangePassword: true }, isGuest: false };
+  for (const path of ['/', '/oauth/consent']) expect(render(path)).toBe('NEW PASSWORD');
+  mocks.auth = { isAuthenticated: true, user: { id: 'u1' }, isGuest: false };
+  expect(render('/oauth/consent')).toBe('CONSENT');
 });

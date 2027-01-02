@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { motion } from "framer-motion";
-import { Database, Share2 } from 'lucide-react';
+import { Share2 } from 'lucide-react';
+import { Connecting } from '@/components/entry/StartScreens';
 
 interface AppInitializationProps {
   type: 'init' | 'public';
@@ -38,26 +39,7 @@ export function AppInitialization({ type, view = 'Document' }: AppInitialization
     mediaQuery.addEventListener('change', handler);
     return () => mediaQuery.removeEventListener('change', handler);
   }, []);
-  if (type === 'init') {
-    return (
-      <div className="h-screen w-screen bg-background flex flex-col items-center justify-center gap-6 overflow-hidden">
-        <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="relative">
-          <div className="w-20 h-20 rounded-2xl bg-primary flex items-center justify-center">
-            <Database className="w-10 h-10 text-primary-foreground animate-bounce" />
-          </div>
-          <div className="absolute -inset-4 border-2 border-primary/20 rounded-3xl animate-[spin_3s_linear_infinite]" />
-        </motion.div>
-        <div className="text-center z-10">
-          <h2 className="text-xl font-bold text-foreground mb-2">Preparing your workspace...</h2>
-          <div className="flex items-center justify-center gap-1.5">
-            {[0, 1, 2].map((i) => (
-              <motion.div key={i} animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1.5, repeat: Infinity, delay: i * 0.2 }} className="w-1.5 h-1.5 rounded-full bg-primary" />
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (type === 'init') return <Connecting />;
 
   return (
     <div className="h-screen w-screen bg-background flex flex-col items-center justify-center gap-6 overflow-hidden">
