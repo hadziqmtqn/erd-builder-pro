@@ -4,13 +4,14 @@ const flow = vi.hoisted(() => ({ view: { x: 0, y: 0, zoom: 1 }, setViewport: vi.
 vi.mock('@xyflow/react', () => ({ useReactFlow: () => ({ getViewport: () => flow.view, setViewport: flow.setViewport }) }));
 
 import { run, step } from '@/lib/testing-react';
+import { tableRect } from './useERDCanvasFocus';
 import { useERDFit } from './useERDFit';
 
 const table = (id: string, x: number, y: number) => ({ id, position: { x, y }, measured: { width: 220, height: 200 }, data: { id, name: id, columns: [] } }) as any;
 const nodes = [table('a', 0, 0), table('b', 1500, 900), table('c', 3000, 1800)];
 const open = (isPhone: boolean, more = {}) => {
   const size = isPhone ? { width: 390, height: 600 } : { width: 1000, height: 700 };
-  const camera = { canvasSize: () => size, glide: async (view: typeof flow.view) => { flow.setViewport(view); }, stop() {} } as any;
+  const camera = { canvasSize: () => size, glide: async (view: typeof flow.view) => { flow.setViewport(view); }, stop() {}, rectOf: tableRect } as any;
   const canvasRef = { current: null };
   return run(() => useERDFit({ canvasRef, area: null, camera, nodes, isReady: true, isPhone, ...more }));
 };

@@ -382,7 +382,7 @@ function Content({ pane, document }: { pane: CompanionPane; document: any }) {
       companionMode
       activeFlowchartId={document.uid ?? document.id}
       activeFlowchart={document}
-      handleFlowchartChange={(nodes, edges) => void saveFlowchart({ ...document, data: JSON.stringify({ nodes, edges }) }).then(() => triggerDebouncedSync())}
+      handleFlowchartChange={async (nodes, edges) => { const saved = await saveFlowchart({ ...document, data: JSON.stringify({ nodes, edges }) }); triggerDebouncedSync(); return saved; }}
       saveFlowchart={saveFlowchart}
       triggerDebouncedSync={triggerDebouncedSync}
     />

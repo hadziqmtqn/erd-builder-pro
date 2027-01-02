@@ -27,13 +27,31 @@ interface ERDPanelListProps {
   onClose: () => void;
 }
 
-const ROW = 'flex h-9.5 items-center rounded-lg text-sm pointer-coarse:h-11';
-const ROW_BUTTON = 'flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/45 focus-visible:ring-inset';
+export const ROW = 'flex h-9.5 items-center rounded-lg text-sm pointer-coarse:h-11';
+export const ROW_BUTTON = 'flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/45 focus-visible:ring-inset';
 /** In a narrow panel a longer name needs the place of the word "columns". */
 const LONG_NAME = 20;
 
-const Count = ({ children }: { children: number }) => <span className="text-xs text-muted-foreground tabular-nums">{children}</span>;
-const Empty = ({ children }: { children: string }) => <p className="px-4 py-10 text-center text-[13px] text-muted-foreground">{children}</p>;
+export const Count = ({ children }: { children: number }) => <span className="text-xs text-muted-foreground tabular-nums">{children}</span>;
+export const Empty = ({ children }: { children: string }) => <p className="px-4 py-10 text-center text-[13px] text-muted-foreground">{children}</p>;
+
+/** The search field above the rows of a panel. */
+export const ListSearch = ({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) => (
+  <div className="relative mx-3 mb-2 shrink-0">
+    <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+    <input
+      type="search"
+      data-list-search
+      aria-label={label}
+      placeholder={label}
+      autoComplete="off"
+      spellCheck={false}
+      value={value}
+      onChange={event => onChange(event.target.value)}
+      className="h-8.5 w-full rounded-full bg-muted pr-3.5 pl-9 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/45 pointer-coarse:h-11 pointer-coarse:text-base"
+    />
+  </div>
+);
 
 /** What the panel shows while nothing is being edited: every table and every relationship of the file. */
 export function ERDPanelList({ nodes, edges, tab, onTabChange, search, onSearchChange, activeId, onShow, onEdit, onOpenRelationship, onClose }: ERDPanelListProps) {
@@ -63,20 +81,7 @@ function TableRows({ nodes, search, onSearchChange, activeId, onShow, onEdit }: 
   useScrollActiveRowIntoView(listRef);
   return (
     <>
-      <div className="relative mx-3 mb-2 shrink-0">
-        <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input
-          type="search"
-          data-list-search
-          aria-label="Search tables or columns"
-          placeholder="Search tables or columns"
-          autoComplete="off"
-          spellCheck={false}
-          value={search}
-          onChange={event => onSearchChange(event.target.value)}
-          className="h-8.5 w-full rounded-full bg-muted pr-3.5 pl-9 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/45 pointer-coarse:h-11 pointer-coarse:text-base"
-        />
-      </div>
+      <ListSearch label="Search tables or columns" value={search} onChange={onSearchChange} />
       <div ref={listRef} data-name-tips="left" className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {tables.map(({ id, data: { name, color, columns } }) => {
           return (

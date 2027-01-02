@@ -32,7 +32,7 @@ function Acceptance() {
     localStorage.setItem(storageKey, next);
     setData(next);
   }, []);
-  const workspace = useMemo(() => ({ resolvedTheme: theme, setFlowchartExportHandler: () => {}, syncDrafts: async () => {}, hasPendingSyncs: false, isLocalSaving: false }), [theme]);
+  const workspace = useMemo(() => ({ resolvedTheme: theme, setFlowchartExportHandler: () => {}, syncDrafts: async () => {}, hasPendingSyncs: false, isLocalSaving: false, waitingTableEditRef: { current: null } }), [theme]);
   const parsed = JSON.parse(data);
   return <WorkspaceContext.Provider value={workspace as any}>
     <div className={theme === 'dark' ? 'dark' : ''} style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>

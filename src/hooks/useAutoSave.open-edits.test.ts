@@ -42,7 +42,7 @@ function openWorkspace() {
     editFlowchart: (id = 'b') => flowchart.handleFlowchartChange([{ id }], []),
     editNote: note.handleNoteChange,
     flush: (view: string) => useAutoSave({
-      ...shared, view, isLocalSavingRef, activeNoteUid: 'note', activeFlowchartId: 'flow', notes: notes.current, flowcharts: flowcharts.current,
+      ...shared, view, isLocalSavingRef, activeNoteUid: 'note', activeFlowchartId: 'flow', notes: notes.current, flowchartsRef: flowcharts,
       drawings: [], nodes: [], edges: [], viewportRef: { current: {} },
       flowchartsSaveTimeoutRef: flowchart.flowchartsSaveTimeoutRef, flowchartEdits,
     } as unknown as UseAutoSaveParams).flushPendingSaves(),

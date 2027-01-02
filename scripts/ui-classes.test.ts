@@ -43,7 +43,6 @@ const RULES: Rule[] = [
       // Colors the user picks, and the colors that are stored with an element.
       'src/components/editor/menus/TextBubbleMenu.tsx': 7,
       'src/components/notes/NotesCompanionPane.tsx': 1,
-      'src/components/views/FlowchartView.tsx': 5,
       // The picture that is exported.
       'src/components/flowchart/FlowchartExportModal.tsx': 4,
     },

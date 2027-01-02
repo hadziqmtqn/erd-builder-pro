@@ -515,7 +515,7 @@ export function WorkspaceProvider({
     isRefreshing, isERDItemLoading,
     activeNoteUid, notes, saveNote,
     activeDrawingId, drawings, saveDrawing: saveDrawingNow,
-    activeFlowchartId, flowcharts, saveFlowchart,
+    activeFlowchartId, flowchartsRef, saveFlowchart,
     flowchartsSaveTimeoutRef, flowchartEdits,
     syncDrafts,
   });

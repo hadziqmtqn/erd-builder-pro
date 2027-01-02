@@ -13,12 +13,12 @@ export const tableRect = (node: Node<Entity>): PanelRect => ({ ...node.position,
 /** After the canvas got its new size and the code that watches that size has run. */
 export const afterResize = (run: () => void) => requestAnimationFrame(() => requestAnimationFrame(run));
 
-/** Camera moves of one ERD canvas. They start from the size of the canvas as it is now. */
-export function useERDCanvasFocus(canvasRef: RefObject<HTMLElement | null>) {
-  const { getNodes, getViewport, setViewport } = useReactFlow<Node<Entity>>();
+/** Camera moves of one canvas. They start from the size of the canvas as it is now. `rectOf` must be stable. */
+export function useERDCanvasFocus(canvasRef: RefObject<HTMLElement | null>, rectOf: (node: Node<any>) => PanelRect = tableRect) {
+  const { getNodes, getViewport, setViewport } = useReactFlow();
 
   const canvasSize = useCallback(() => ({ width: canvasRef.current?.clientWidth ?? 0, height: canvasRef.current?.clientHeight ?? 0 }), [canvasRef]);
-  const rects = useCallback((ids: string[]) => getNodes().filter(({ id }) => ids.includes(id)).map(tableRect), [getNodes]);
+  const rects = useCallback((ids: string[]) => getNodes().filter(({ id }) => ids.includes(id)).map(rectOf), [getNodes, rectOf]);
 
   // A glide that was followed by another move must not land anymore.
   const moveRef = useRef(0);
@@ -58,5 +58,5 @@ export function useERDCanvasFocus(canvasRef: RefObject<HTMLElement | null>) {
     if (table && width > 0) void glide(showTable(table, { width, height }, getViewport().zoom, covered));
   }, [canvasSize, getViewport, glide, rects]);
 
-  return { reveal, goTo, glide, stop, canvasSize, rects };
+  return { reveal, goTo, glide, stop, canvasSize, rects, rectOf };
 }

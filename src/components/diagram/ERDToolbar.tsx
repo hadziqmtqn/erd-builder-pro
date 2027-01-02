@@ -30,7 +30,7 @@ interface ERDToolbarProps {
   zoom: ERDZoom;
 }
 
-interface Tool { label: string; icon: LucideIcon; onClick?: () => void; disabled?: boolean; isOn?: boolean }
+export interface Tool { label: string; icon: LucideIcon; onClick?: () => void; disabled?: boolean; isOn?: boolean }
 
 const Tip = ({ label, children }: { label: string; children: ReactElement<{ disabled?: boolean }> }) => (
   <Tooltip>
@@ -38,19 +38,35 @@ const Tip = ({ label, children }: { label: string; children: ReactElement<{ disa
     <TooltipContent side="top" sideOffset={8}>{label}</TooltipContent>
   </Tooltip>
 );
-const ToolButton = ({ label, icon: Icon, onClick, disabled, isOn }: Tool) => (
+export const ToolButton = ({ label, icon: Icon, onClick, disabled, isOn }: Tool) => (
   <Tip label={label}>
     <CapsuleButton size="bar-icon" aria-label={label} aria-pressed={isOn} disabled={disabled} onClick={onClick}><Icon /></CapsuleButton>
   </Tip>
 );
 
-/** The tools of an ERD, at the bottom of its canvas. `data-bottom-bar` keeps messages above it. */
+/** The place of the tools at the bottom of a canvas. `data-bottom-bar` keeps messages above it. */
+export function CanvasTools({ children }: { children: ReactNode }) {
+  const { ref, inset } = useRightPanelInset();
+  return (
+    <div ref={ref} className="pointer-events-none absolute bottom-3 left-0 z-10 @container/tools" style={{ right: inset }}>
+      <div data-bottom-bar className="mx-auto flex w-fit max-w-full justify-center gap-2 px-3">{children}</div>
+    </div>
+  );
+}
+
+/** Undo and Redo, with their keys on a computer. */
+export function historyTools(isPhone: boolean, { undo, redo, canUndo, canRedo }: { undo?: () => void; redo?: () => void; canUndo?: boolean; canRedo?: boolean }): [Tool, Tool] {
+  const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent);
+  return [
+    { label: isPhone ? 'Undo' : `Undo (${isMac ? '⌘Z' : 'Ctrl+Z'})`, icon: Undo2, onClick: undo, disabled: !canUndo },
+    { label: isPhone ? 'Redo' : `Redo (${isMac ? '⇧⌘Z' : 'Ctrl+Y'})`, icon: Redo2, onClick: redo, disabled: !canRedo },
+  ];
+}
+
+/** The tools of an ERD, at the bottom of its canvas. */
 export function ERDToolbar({ isReadOnly, isProductionDb, isPhone, tableCount, onOpenTables, addEntity, onImportSQL, onAutoLayout, isTextOpen,
   onOpenDBML, onOpenRepository, handleSync, isSyncing, handleExportImage, undo, redo, canUndo, canRedo, zoom }: ERDToolbarProps) {
-  const { ref, inset } = useRightPanelInset();
-  const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent);
-  const undoTool: Tool = { label: isPhone ? 'Undo' : `Undo (${isMac ? '⌘Z' : 'Ctrl+Z'})`, icon: Undo2, onClick: undo, disabled: !canUndo };
-  const redoTool: Tool = { label: isPhone ? 'Redo' : `Redo (${isMac ? '⇧⌘Z' : 'Ctrl+Y'})`, icon: Redo2, onClick: redo, disabled: !canRedo };
+  const [undoTool, redoTool] = historyTools(isPhone, { undo, redo, canUndo, canRedo });
   const tools: Tool[] = isReadOnly ? [] : [
     { label: 'Import SQL', icon: FileInput, onClick: onImportSQL },
     { label: 'Edit as text (DBML)', icon: CodeXml, onClick: onOpenDBML, isOn: isTextOpen },
@@ -62,11 +78,7 @@ export function ERDToolbar({ isReadOnly, isProductionDb, isPhone, tableCount, on
   ] : [];
   const layoutTool: Tool[] = onAutoLayout && (!isReadOnly || isProductionDb) ? [{ label: 'Auto Layout', icon: WandSparkles, onClick: onAutoLayout }] : [];
 
-  const bar = (children: ReactNode) => (
-    <div ref={ref} className="pointer-events-none absolute bottom-3 left-0 z-10 @container/tools" style={{ right: inset }}>
-      <div data-bottom-bar className="mx-auto flex w-fit max-w-full justify-center gap-2 px-3">{children}</div>
-    </div>
-  );
+  const bar = (children: ReactNode) => <CanvasTools>{children}</CanvasTools>;
   const addTable = (
     <Button type="button" onClick={addEntity} className="h-8.5 rounded-full px-3.5 pointer-coarse:h-11 @max-[21rem]/tools:px-2.5">
       <Plus /><span className="@max-[21rem]/tools:sr-only">Add table</span>
@@ -105,7 +117,7 @@ export function ERDToolbar({ isReadOnly, isProductionDb, isPhone, tableCount, on
 }
 
 /** What has no place in the toolbar of a phone. */
-function MoreTools({ tools }: { tools: Tool[] }) {
+export function MoreTools({ tools }: { tools: Tool[] }) {
   const [isOpen, setIsOpen] = useState(false);
   return (
     <>

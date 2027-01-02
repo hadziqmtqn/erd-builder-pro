@@ -21,7 +21,7 @@ function Acceptance() {
   const [view, setView] = useState('flowchart');
   const [data, setData] = useState(JSON.stringify(flow));
   const save = useCallback((nodes: any[], edges: any[]) => setData(JSON.stringify({ nodes, edges })), []);
-  const workspace = useMemo(() => ({ resolvedTheme: 'light', setFlowchartExportHandler: () => {}, syncDrafts: async () => {}, hasPendingSyncs: false, isLocalSaving: false }), []);
+  const workspace = useMemo(() => ({ resolvedTheme: 'light', setFlowchartExportHandler: () => {}, syncDrafts: async () => {}, hasPendingSyncs: false, isLocalSaving: false, waitingTableEditRef: { current: null } }), []);
   return <WorkspaceContext.Provider value={workspace as any}><div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
     <header className="flex gap-6 p-4"><button onClick={() => setView('flowchart')}>Flowchart tab</button><button onClick={() => setView('erd')}>ERD Builder tab</button><output>Active: {view}</output></header>
     <Boundary><ReactFlowProvider>{view === 'flowchart'
