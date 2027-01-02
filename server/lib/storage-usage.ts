@@ -1,5 +1,6 @@
 import { isLocalPostgres, isSsoAuthMode } from "./config.js";
 import { parseStoredCloudEntitlement } from "./cloud-entitlement.js";
+import { forgetReferences, forgetReferencesOf } from "./library-references.js";
 import { prisma } from "./prisma.js";
 import { currentTeamScope, fileScopeWhere } from "./team-scope.js";
 
@@ -234,6 +235,7 @@ export async function requestObjectDeletion(userId: string, key: string): Promis
     where: { key, status: { in: ["pending", "committed"] } },
     data: { status: "deleted", deletedAt: now, unreferencedSince: now },
   });
+  forgetReferencesOf(key);
   return "deleted";
 }
 
@@ -258,6 +260,7 @@ export async function restoreDeletedObject(userId: string, key: string): Promise
     }
     await db.storageObject.update({ where: { key }, data: { status: "committed", deletedAt: null, unreferencedSince: new Date() } });
   });
+  forgetReferences({ type: object.scopeType, id: object.scopeId });
   return true;
 }
 

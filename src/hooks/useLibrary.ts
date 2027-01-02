@@ -46,6 +46,8 @@ export function useLibrary({ tab, sort, q, page }: LibraryQuery) {
       notify.success(`${what} restored`, { id: MESSAGE });
     } else if (response?.status === 409) {
       notify.error(`${what} not restored`, { id: MESSAGE, description: 'There is not enough storage left. Free some space first.' });
+    } else if (response?.status === 404) {
+      notify.error(`${what} not restored`, { id: MESSAGE, description: count === 1 ? 'It is no longer under Deleted, or you can no longer restore it.' : 'They are no longer under Deleted, or you can no longer restore them.' });
     } else {
       notify.error(`${what} not restored`, { id: MESSAGE, description: 'Look under Deleted in the Library.', action: offer('Try again', () => restore(body, count)) });
     }
@@ -62,15 +64,22 @@ export function useLibrary({ tab, sort, q, page }: LibraryQuery) {
       notify.success('Image deleted', { id: MESSAGE, description: `You can restore it until ${dayText(restoreUntil(new Date()))}.`, action: offer('Undo', () => restore({ key: item.key }, 1)) });
     } else if (response?.status === 409) {
       notify.error('Image not deleted', { id: MESSAGE, description: 'A file uses it again.' });
+    } else if (response?.status === 404) {
+      notify.error('Image not deleted', { id: MESSAGE, description: 'It is no longer in the Library, or you can no longer delete it.' });
     } else {
       notify.error('Image not deleted', { id: MESSAGE, description: 'The server did not answer. Nothing was changed.', action: offer('Try again', () => remove(item)) });
     }
     reload();
   };
 
-  /** Deletes the unused images of every page. False when nothing was changed. */
+  /** Deletes the unused images of every page. False when it can be tried again. */
   const removeUnused = async (): Promise<boolean> => {
     const response = await send('DELETE', '/api/library/unused').catch(() => null);
+    if (response?.status === 404) {
+      notify.error('No image was deleted', { id: MESSAGE, description: 'You can no longer delete the unused images of this workspace.' });
+      reload();
+      return true;
+    }
     if (!response?.ok) return false;
     const { deleted, bytes, deleted_at } = await response.json() as { deleted: number; bytes: number; deleted_at: string };
     if (deleted === 0) notify.info('No image was deleted', { id: MESSAGE, description: 'Every image is in use.' });

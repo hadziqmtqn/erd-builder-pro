@@ -1,3 +1,4 @@
+import { filesUsing, forgetReferences, freshReferences, keysInVersions, recentReferences, type FileKind, type Uses } from "./library-references.js";
 import { prisma } from "./prisma.js";
 import { buildS3Client, generateSignedUrl, getEnvStorageConfig } from "./storage.js";
 import { StorageQuotaError, UNREFERENCED_COUNT_DAYS, lockScope, scopeUsage, storageLimitBytes, type StorageScopeType } from "./storage-usage.js";
@@ -9,8 +10,6 @@ import { fileScopeWhere } from "./team-scope.js";
  */
 
 type Scope = { type: StorageScopeType; id: string };
-type FileKind = "notes" | "drawings";
-type Uses = Record<FileKind, Set<number>>;
 type StoredImage = {
   key: string; feature: string; mimeType: string; bytes: number; status: "committed" | "deleted"; documentUid: string | null;
   uploadedBy: string | null; createdAt: Date; deletedAt: Date | null; unreferencedSince: Date | null;
@@ -22,89 +21,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** A new image counts as used for this long, because the file that it was added to may not be saved yet. */
 const NEW_IMAGE_MS = 10 * 60 * 1000;
 const PREVIEW_SECONDS = 900;
-/** The pattern of the nightly cleanup (`STORAGE_KEY_PATTERN`) for PostgreSQL. */
-const KEY_PATTERN = String.raw`erd-builder-pro/[^?#"'\s<>\\)]+`;
-
-/** LIKE patterns for the folders of these keys, so that only files with an image of this workspace are searched. */
-function folderPatterns(keys: string[]): string[] {
-  const folders = new Set(keys.map((key) => key.slice(0, key.lastIndexOf("/") + 1)));
-  return [...folders].map((folder) => `%${folder.replace(/[\\%_]/g, "\\$&")}%`);
-}
-
-/** Finds the keys that a text holds, as the check before a delete does: a key also counts when more text follows it. */
-function keyFinder(keys: string[]): (found: string) => string[] {
-  const known = new Set(keys);
-  const more = new Map<string, string[]>();
-  return (found) => {
-    if (known.has(found)) return [found];
-    if (!more.has(found)) more.set(found, keys.filter((key) => found.startsWith(key)));
-    return more.get(found)!;
-  };
-}
-
-/** The Notes and Drawings of every workspace, those in the Trash too, that use each key. */
-async function filesUsing(keys: string[]): Promise<Map<string, Uses>> {
-  const uses = new Map<string, Uses>();
-  if (keys.length === 0) return uses;
-  const rows: Array<{ kind: FileKind; id: number; found: string }> = await (prisma as any).$queryRawUnsafe(`
-    SELECT DISTINCT 'notes' AS kind, n."id", m[1] AS found FROM "notes" n CROSS JOIN LATERAL regexp_matches(n."content", $1, 'g') AS m WHERE n."content" LIKE ANY($2::text[])
-    UNION ALL
-    SELECT DISTINCT 'drawings', d."id", m[1] FROM "drawings" d CROSS JOIN LATERAL regexp_matches(d."data", $1, 'g') AS m WHERE d."data" LIKE ANY($2::text[])`,
-  KEY_PATTERN, folderPatterns(keys));
-  const keysIn = keyFinder(keys);
-  for (const { kind, id, found } of rows) {
-    for (const key of keysIn(found)) {
-      if (!uses.has(key)) uses.set(key, { notes: new Set(), drawings: new Set() });
-      uses.get(key)![kind].add(Number(id));
-    }
-  }
-  return uses;
-}
-
-/** The keys that a stored version of a file still holds: restoring that version has to bring its images back (H1, Q20). */
-async function keysInVersions(keys: string[]): Promise<Set<string>> {
-  if (keys.length === 0) return new Set();
-  const rows: Array<{ found: string }> = await (prisma as any).$queryRawUnsafe(`
-    SELECT DISTINCT m[1] AS found FROM "entity_changes" c CROSS JOIN LATERAL regexp_matches(c."changes", $1, 'g') AS m
-     WHERE c."entity_type" IN ('notes', 'note', 'drawings', 'drawing') AND c."changes" LIKE ANY($2::text[])`,
-  KEY_PATTERN, folderPatterns(keys));
-  const keysIn = keyFinder(keys);
-  return new Set(rows.flatMap(({ found }) => keysIn(found)));
-}
-
-type References = { uses: Map<string, Uses>; inVersions: Set<string> };
-
-async function findReferences(live: string[]): Promise<References> {
-  const uses = await filesUsing(live);
-  return { uses, inVersions: await keysInVersions(live.filter((key) => !uses.has(key))) };
-}
-
-const REUSE_MS = 30 * 1000;
-const lastReferences = new Map<string, { at: number; found: References }>();
-
-/**
- * Finding the references reads the files of every workspace, so the next page and a search use what the first page found
- * a moment ago. What is deleted or restored is always read again, and a delete never uses this.
- */
-async function recentReferences(scope: Scope, live: string[], mayReuse: boolean): Promise<References> {
-  const now = Date.now();
-  for (const [id, { at }] of lastReferences) if (now - at > REUSE_MS) lastReferences.delete(id);
-  const id = `${scope.type}:${scope.id}`;
-  const last = mayReuse ? lastReferences.get(id) : undefined;
-  if (last) return last.found;
-  const found = await findReferences(live);
-  lastReferences.set(id, { at: now, found });
-  return found;
-}
 
 /** Every image of the workspace with what it is now. */
-async function imagesOf(scope: Scope, references: (live: string[]) => Promise<References> = findReferences): Promise<LibraryImage[]> {
+async function imagesOf(scope: Scope, references = freshReferences): Promise<LibraryImage[]> {
   const rows: StoredImage[] = await (prisma as any).storageObject.findMany({
     where: { scopeType: scope.type, scopeId: scope.id, status: { in: ["committed", "deleted"] } },
     select: { key: true, feature: true, mimeType: true, bytes: true, status: true, documentUid: true, uploadedBy: true, createdAt: true, deletedAt: true, unreferencedSince: true },
   });
   const live = rows.filter((row) => row.status === "committed").map((row) => row.key);
-  const { uses, inVersions } = await references(live);
+  const { uses, inVersions } = await references(scope, live);
   const newSince = Date.now() - NEW_IMAGE_MS;
   return rows.map((row) => {
     const isUsed = uses.has(row.key) || inVersions.has(row.key) || row.createdAt.getTime() > newSince;
@@ -154,7 +79,7 @@ export type LibraryQuery = { tab: "all" | LibraryStatus; sort: "size" | "date"; 
 
 /** One page of the Library. The numbers on the tabs are for the whole workspace, whatever is searched for. */
 export async function listLibrary(scope: Scope, userId: string, isManager: boolean, query: LibraryQuery) {
-  const images = await imagesOf(scope, (live) => recentReferences(scope, live, query.skip > 0 || query.q !== ""));
+  const images = await imagesOf(scope, query.skip > 0 || query.q ? recentReferences : freshReferences);
   const inTab = images.filter((image) => query.tab === "all" ? image.state !== "deleted" : image.state === query.tab);
   const uploaderIds = [...new Set(inTab.map((image) => image.uploadedBy).filter(Boolean))];
   const uploaders = uploaderIds.length ? await (prisma as any).user.findMany({ where: { id: { in: uploaderIds } }, select: { id: true, name: true, email: true } }) : [];
@@ -205,13 +130,14 @@ export async function deleteUnused(scope: Scope): Promise<{ deleted: number; byt
   if (usedAgain.size) {
     await (prisma as any).storageObject.updateMany({ where: { ...ours, key: { in: [...usedAgain] }, status: "deleted", deletedAt }, data: { status: "committed", deletedAt: null, unreferencedSince: null } });
   }
+  forgetReferences(scope);
   const gone = images.filter((image) => !usedAgain.has(image.key));
   return { deleted: gone.length, bytes: summaryOf(gone).unused_bytes, deletedAt };
 }
 
 /** Takes back what `deleteUnused` deleted at this moment. Like a new upload, it has to fit the limit. */
 export async function restoreDeletedAt(scope: Scope, deletedAt: Date): Promise<number> {
-  return (prisma as any).$transaction(async (db: any) => {
+  const restored = await (prisma as any).$transaction(async (db: any) => {
     const where = { scopeType: scope.type, scopeId: scope.id, status: "deleted", deletedAt };
     const limit = await storageLimitBytes(scope, db);
     if (limit !== null) {
@@ -221,4 +147,6 @@ export async function restoreDeletedAt(scope: Scope, deletedAt: Date): Promise<n
     }
     return (await db.storageObject.updateMany({ where, data: { status: "committed", deletedAt: null, unreferencedSince: new Date() } })).count;
   });
+  forgetReferences(scope);
+  return restored;
 }

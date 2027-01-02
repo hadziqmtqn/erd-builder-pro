@@ -77,7 +77,7 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 ## Library and Usage (ERD-014.11)
 
 - Both exist only in Cloud (`user.isSso`). Any other mode shows "not found" for `/library` and has no Usage tab.
-- `server/lib/library.ts` reads from the files at that moment whether an image is used. Do not use `unreferenced_since` for that: the cleanup sets it only once a day. Library and Usage take their numbers from the same function, so they never differ.
+- `server/lib/library.ts` reads from the files at that moment whether an image is used. Do not use `unreferenced_since` for that: the cleanup sets it only once a day. Library and Usage take their numbers from the same function, so they never differ. Only the next page and a search reuse what the first page found, for at most 30 seconds (`server/lib/library-references.ts`); call `forgetReferences` after every delete and restore.
 - An image names only files that the user may open in the active workspace. When something else uses it, it is "In use" without a name or a number, with the same text as for an older version and for an upload of the last ten minutes (`whyKept` in `src/lib/library.ts`, BUG-225).
 - "Delete all" sends no list: the server finds the unused images of every page again. Its answer holds the moment of the delete, and Undo restores exactly what was deleted at that moment.
 - Sizes come from `formatBytes` (`src/lib/storage-size.ts`), a limit is drawn with `Meter`, and dates write the month as a word.

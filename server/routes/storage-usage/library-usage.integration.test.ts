@@ -272,4 +272,56 @@ describe.skipIf(!enabled)("Library usage names only files of the active workspac
     } finally { vi.unstubAllEnvs(); }
     expect((await ask("POST", "/library/restore", { body: { key: keyOf("mine.png") } })).status).toBe(200);
   });
+
+  it("knows at once that a restored image is used, also in a search and on the next page right after the first page", async () => {
+    await fixture.db.storageObject.deleteMany();
+    await makeManager(users.colleague);
+    const request = { userId: users.colleague };
+    const deletedAt = new Date(Date.now() - 2 * HOUR);
+    for (let n = 0; n < 50; n++) await image2(`n${n}.png`, { bytes: 90 });
+    for (const name of ["one.png", "two.png", "three.png"]) await image2(name, { status: "deleted", deletedAt: name === "one.png" ? new Date(Date.now() - HOUR) : deletedAt });
+    await note({ title: "Plan", content: showing("one.png", "two.png", "three.png"), projectId: project.id, userId: users.member });
+    const used = { status: "in_use", can_delete: false, files: [{ title: "Plan" }] };
+    const expectUsed = async (...expected: string[]) => {
+      const search = await ask("GET", "/library?q=plan", request);
+      expect(names(search).sort()).toEqual([...expected].sort());
+      expect(search.body.counts).toMatchObject({ in_use: expected.length, unused: 50 });
+      const next = await ask("GET", "/library?page=2", request);
+      expect(names(next).sort()).toEqual([...expected].sort());
+      for (const item of [...search.body.items, ...next.body.items]) expect(item).toMatchObject(used);
+    };
+
+    expect((await ask("GET", "/library", request)).body.counts).toMatchObject({ in_use: 0, unused: 50, deleted: 3 });
+    expect((await ask("POST", "/library/restore", { ...request, body: { key: keyOf("one.png") } })).status).toBe(200);
+    await expectUsed("one.png");
+    await ask("GET", "/library", request);
+    // The nightly cleanup brings an image back without a request.
+    await fixture.db.storageObject.update({ where: { key: keyOf("two.png") }, data: { status: "committed", deletedAt: null } });
+    await expectUsed("one.png", "two.png");
+    await ask("GET", "/library", request);
+    expect((await ask("POST", "/library/restore", { ...request, body: { deleted_at: deletedAt.toISOString() } })).body).toMatchObject({ restored: 1 });
+    await expectUsed("one.png", "two.png", "three.png");
+  });
+
+  it("forgets what the first page found when an image was deleted or restored", async () => {
+    await fixture.db.storageObject.deleteMany();
+    await makeManager(users.colleague);
+    const request = { userId: users.colleague };
+    await image2("a.png");
+    const status = async () => (await ask("GET", "/library?q=member", request)).body.items.map((item: any) => item.status);
+    const putBack = (title: string) => note({ title, content: showing("a.png"), projectId: project.id, userId: users.member });
+
+    await ask("GET", "/library", request);
+    await ask("DELETE", "/library", { ...request, body: { key: keyOf("a.png") } });
+    const first = await putBack("Plan");
+    await ask("POST", "/library/restore", { ...request, body: { key: keyOf("a.png") } });
+    expect(await status()).toEqual(["in_use"]);
+
+    await fixture.db.note.delete({ where: { id: first.id } });
+    await ask("GET", "/library", request);
+    const batch = (await ask("DELETE", "/library/unused", request)).body;
+    await putBack("Spec");
+    await ask("POST", "/library/restore", { ...request, body: { deleted_at: batch.deleted_at } });
+    expect(await status()).toEqual(["in_use"]);
+  });
 });
