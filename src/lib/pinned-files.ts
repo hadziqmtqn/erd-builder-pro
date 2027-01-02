@@ -71,6 +71,7 @@ async function store(file: ListedFile, isPinned: boolean): Promise<void> {
 /** Pins or unpins a file: the sidebar shows it at once. False when it could not be stored; then it is as it was before. */
 export async function setPinned(file: ListedFile, isPinned: boolean): Promise<boolean> {
   if (!pins) return false;
+  const scope = loader.current;
   const place = pins.findIndex(pin => fileKey(pin) === fileKey(file));
   const without = () => (pins ?? []).filter(pin => fileKey(pin) !== fileKey(file));
   if (isPinned !== place >= 0) show(isPinned ? [...pins, file] : without());
@@ -78,6 +79,8 @@ export async function setPinned(file: ListedFile, isPinned: boolean): Promise<bo
   const write = writes.then(() => store(file, isPinned));
   writes = write.catch(() => undefined);
   const isStored = await write.then(() => true, () => false);
+  // Another workspace is open by now: its list never held this file.
+  if (loader.current !== scope) return isStored;
   if (!isStored && pins) {
     const rest = without();
     if (!isPinned) rest.splice(place < 0 ? rest.length : place, 0, file);

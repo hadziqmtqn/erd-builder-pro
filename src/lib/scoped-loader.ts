@@ -11,6 +11,9 @@ export class ScopedLoader<T> {
 
   constructor(private readonly options: { load: (isGuest: boolean) => Promise<T>; show: (value: T | null) => void }) {}
 
+  /** The same object as long as the same list is on screen. */
+  get current(): LoadScope | null { return this.scope; }
+
   readonly follow = (scope: LoadScope | null): void => {
     const isSame = scope && this.scope && scope.userId === this.scope.userId && scope.workspace === this.scope.workspace && scope.isGuest === this.scope.isGuest;
     if (isSame) return void this.reload();

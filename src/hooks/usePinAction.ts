@@ -15,7 +15,7 @@ export function usePinAction() {
     if (!pins) return null;
     const isPinned = pins.some(pin => fileKey(pin) === fileKey(file));
     // The sidebar of a phone is closed, so only there a message has to say that it worked.
-    const change = async () => { if (await setPinned(file, !isPinned) && isPhone) notify.success(isPinned ? 'Unpinned' : 'Pinned to sidebar'); };
+    const change = async () => { if (await setPinned(file, !isPinned) && isPhone) notify.success(isPinned ? 'Unpinned' : 'Pinned to sidebar', { id: `pin:${fileKey(file)}` }); };
     return { key: 'pin', label: isPinned ? 'Unpin' : 'Pin to sidebar', icon: isPinned ? PinOff : Pin, disabled: !isOnline && !isGuest, onSelect: () => void change() };
   };
 }

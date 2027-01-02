@@ -113,7 +113,8 @@ export function ProjectFilesRoute() {
   const newFileMenu = (trigger: ReactElement) =>
     <NewFileMenu projectName={projectName ?? 'this project'} isCreating={isCreating} locked={locked} onCreate={fileType => void create(fileType)} trigger={trigger} />;
   // The server refuses a new file from a Viewer, and from a creator that a Manager limited (BUG-056).
-  const canAdd = !isUnassigned && project !== null && (project.can_add_files ?? project.canAddFiles) !== false;
+  const isLimited = isLimitedCreator(project, user?.id, isGuest);
+  const canAdd = !isUnassigned && project !== null && role !== 'viewer' && !isLimited;
   const newFileButton = (className: string) => newFileMenu(
     <Button size="lg" disabled={!isOnline} className={cn('text-sm', className)}>
       {isCreating ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}New file<ChevronDown className="size-4" aria-hidden="true" />
@@ -149,7 +150,7 @@ export function ProjectFilesRoute() {
     <div className="-mx-3 -mt-1 -mb-3 flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto p-4 max-md:px-3 max-md:pb-24">
         <ProjectHeader name={projectName} isUnassigned={isUnassigned} count={projectId ? countOf(projectCounts, projectId) : null}
-          role={isTeam && (role === 'viewer' || role === 'commenter') ? role : null} isLimitedCreator={isLimitedCreator(project, user?.id, isGuest)}
+          role={isTeam && (role === 'viewer' || role === 'commenter') ? role : null} isLimitedCreator={isLimited}
           action={canAdd && !isPhone && newFileButton('shrink-0')} />
 
         <Tabs value={type} onValueChange={value => updateParams({ type: value === 'all' ? null : String(value), page: null })} className="-mx-3 shrink-0 overflow-x-auto overflow-y-hidden px-3">

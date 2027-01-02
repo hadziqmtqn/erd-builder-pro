@@ -73,7 +73,7 @@ export function FileThumbnail({ type, className }: { type: FileTypeKey; classNam
   const Picture = PICTURES[type];
   return (
     <span aria-hidden="true" className={cn('block overflow-hidden bg-muted/60 ring-1 ring-border ring-inset', className)}>
-      <svg viewBox="0 0 260 128" preserveAspectRatio="xMidYMid slice" className="size-full"><Picture /></svg>
+      <svg viewBox="0 0 260 128" preserveAspectRatio="xMidYMax meet" className="size-full"><Picture /></svg>
     </span>
   );
 }
