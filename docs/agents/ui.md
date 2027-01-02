@@ -57,6 +57,7 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - A list of items with many properties, such as columns, shows one row per item and opens the form of one item in its place (`table-editor/column-row.tsx`). The form stands directly in it, without "More settings".
 - Tools are in one capsule at the bottom center of the canvas (`ERDToolbar`), the zoom in a second one next to it (`ERDZoomBar`). Only the main action has a label; the other buttons have a tooltip. On a phone the capsule holds at most four buttons and the rest is in a `BottomSheet`.
 - The form of a panel goes from one to two columns with `@min-[30rem]/panel:`, because its width does not follow the screen.
+- A Flowchart (ERD-014.8) has the same panel, toolbar and zoom: `FlowchartPanel` and `FlowchartToolbar` are made of the parts that `ERDToolbar` and `ERDPanelList` export. Change a shared part there, and look at both editors.
 - A name that may not fit uses `CutName`: it cuts the middle and keeps the last word. Put `useCutNameTip` once on the element around the names, not one tooltip per name.
 
 ## Files in lists (ERD-014.5)
