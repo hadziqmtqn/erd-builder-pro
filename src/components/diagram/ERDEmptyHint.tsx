@@ -10,7 +10,7 @@ interface ERDEmptyHintProps {
 /** First step on an empty ERD canvas (ERD-007.3). It goes away by itself once the diagram has a table. */
 export function ERDEmptyHint({ onAddTable, onImportSQL, onOpenDBML }: ERDEmptyHintProps) {
   return <div className="absolute inset-0 z-[5] flex items-center justify-center p-6 pointer-events-none">
-    <div role="note" aria-label="Start your diagram" className="pointer-events-auto max-w-sm rounded-xl border bg-background/95 p-5 text-center shadow-lg backdrop-blur">
+    <div role="note" aria-label="Start your diagram" className="pointer-events-auto max-w-sm rounded-xl border bg-pane p-5 text-center shadow-card">
       <h2 className="text-sm font-semibold">Start with a table</h2>
       <p className="mt-1.5 text-xs text-muted-foreground">
         A table holds one kind of thing, such as customers or orders. Add one, give it a name and columns,

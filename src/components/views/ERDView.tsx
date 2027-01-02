@@ -187,7 +187,6 @@ const ERDViewComponent = ({
   const { getViewport, getNodes, getEdges, setViewport, setCenter } = useReactFlow();
   const { resolvedTheme, activeDiagram, flushPendingSaves, syncDrafts, hasPendingSyncs, isLocalSaving,
     handleEdgeUpdate, handleEdgeFlip, deleteEdge } = useWorkspace();
-  const bgColor = resolvedTheme === 'dark' ? '#222' : '#ccc';
   const isProductionDb = isDbClient;
 
   // The server rejects a comment anchor it has not saved yet (a table or relationship added moments ago),
@@ -854,12 +853,12 @@ const ERDViewComponent = ({
   }, [nodes, startDiff, pendingErdDiffTrigger, isReadOnly, isProductionDb, waitForDbmlParser, dbmlParserLoads]);
 
   const content = (
-    <div className="flex-1 min-w-0 relative flex flex-col overflow-hidden border rounded-xl bg-muted/20" style={{ contain: 'paint layout' }}>
+    <div className="flex-1 min-w-0 relative flex flex-col overflow-hidden border rounded-xl bg-background" style={{ contain: 'paint layout' }}>
       <PrepareCommentAnchor prepare={prepareAnchor} />
 
       {isReadOnly && isProductionDb && (
         <div className="absolute bottom-4 inset-x-0 z-20 flex justify-center pointer-events-none">
-          <div className="flex items-center gap-2 px-4 py-2 bg-amber-500/10 border border-amber-500/30 rounded-lg pointer-events-auto text-sm text-amber-700 dark:text-amber-400 shadow-lg">
+          <div className="flex items-center gap-2 px-4 py-2 bg-warning/10 border border-warning/30 rounded-lg pointer-events-auto text-sm text-warning shadow-card">
             <EyeOff className="h-4 w-4 shrink-0" />
             <span>Schema is read-only. Layout changes do not modify the database.</span>
           </div>
@@ -877,7 +876,7 @@ const ERDViewComponent = ({
         handleExportImage={handleExportImage} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo}
       />}
       {isLoading && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/60 backdrop-blur-[1px] transition-opacity duration-150">
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-popover transition-opacity duration-150">
           <div className="w-5 h-5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
         </div>
       )}
@@ -927,7 +926,7 @@ const ERDViewComponent = ({
           deleteKeyCode={null}
         >
 
-          <Background variant={BackgroundVariant.Lines} gap={50} size={1} color={bgColor} />
+          <Background variant={BackgroundVariant.Dots} gap={22} size={2} color="var(--canvas-dot)" />
           {!panels.popoverFloating && <Controls position="bottom-left" showInteractive={false} fitViewOptions={fitViewOptions} />}
         </ReactFlow>
       </div>

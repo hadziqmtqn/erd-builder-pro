@@ -71,7 +71,7 @@ export function FlowchartExportModal({
           <DialogTitle>Export Flowchart</DialogTitle>
         </DialogHeader>
         <DialogBody className="flex-1 flex flex-col min-h-0">
-          <div className="flex-1 rounded-lg border border-border overflow-hidden bg-muted/10 mb-4 relative">
+          <div className="flex-1 rounded-lg border border-border overflow-hidden bg-muted/50 mb-4 relative">
             <ReactFlowProvider>
               <ReactFlow
                 nodes={nodes}

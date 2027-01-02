@@ -33,7 +33,8 @@ const csvCell = (value: any) => {
 };
 const rowValues = (row: Record<string, any>, columns: string[]) => columns.map(column => row[column]);
 // Overlay at the cell edge so the action button never takes width from narrow (50 px default) columns.
-const CELL_ACTION_CLASS = 'absolute right-1 top-1/2 size-6 -translate-y-1/2 bg-background/90';
+// It lies over the value, so its background is solid in every state.
+const CELL_ACTION_CLASS = 'absolute right-1 top-1/2 size-6 -translate-y-1/2 bg-card hover:bg-[color-mix(in_oklab,var(--foreground)_5%,var(--card))] aria-expanded:bg-[color-mix(in_oklab,var(--foreground)_5%,var(--card))]';
 
 type DataViewerRecordRowProps = {
   activeTable: string;
@@ -128,13 +129,13 @@ export const DataViewerRecordRow = memo(function DataViewerRecordRow({
       aria-label={!renderCells && !canSelectRows ? 'Show record' : undefined}
       onFocusCapture={rowVisibility.reveal}
       key={rowKeyValue}
-      className={`cursor-pointer transition-none hover:bg-muted/50 ${isActive ? 'bg-muted/70' : isSelected ? 'bg-primary/10' : ''}`}
+      className={`cursor-pointer transition-none hover:bg-muted ${isActive ? 'bg-muted' : isSelected ? 'bg-primary/10' : ''}`}
       onMouseDown={e => { if (e.shiftKey || e.metaKey || e.ctrlKey) e.preventDefault(); }}
       onClick={e => handleSelectRow(row, e)}
     >
       {canSelectRows && (
         <TableCell className="w-10 px-3" onClick={e => e.stopPropagation()}>
-          <Checkbox checked={isSelected} onClick={e => onToggleSelectedRow(row, !isSelected, e)} />
+          <Checkbox aria-label="Select row" checked={isSelected} onClick={e => onToggleSelectedRow(row, !isSelected, e)} />
         </TableCell>
       )}
       {!renderCells ? <TableCell aria-hidden="true" colSpan={columns.length} className="p-0" /> : <>
@@ -162,6 +163,7 @@ export const DataViewerRecordRow = memo(function DataViewerRecordRow({
             <div className={`flex min-w-0 items-center ${isEditing ? '' : 'gap-2'}`}>
               {isEditing ? (
                 <input
+                  aria-label={column}
                   autoFocus
                   value={draft ? (isDefaultValue(draft.value) ? '' : draft.value ?? '') : draftValue(column, val, columnHelpers)}
                   onChange={e => onDraftCell(row, column, e.target.value)}
@@ -171,14 +173,14 @@ export const DataViewerRecordRow = memo(function DataViewerRecordRow({
                     if (e.key === 'Escape') setEditingColumn(null);
                     if (e.key === 'Enter') setEditingColumn(null);
                   }}
-                  className="h-7 min-w-0 flex-1 rounded border border-primary/50 bg-background px-1.5 font-mono text-sm outline-none"
+                  className="h-7 min-w-0 flex-1 rounded-sm border border-primary/50 bg-card px-1.5 font-mono text-sm outline-none"
                 />
               ) : (
                 <span data-fit className="min-w-0 flex-1 truncate">
                   {displayValue === null ? (
-                    <span className="text-muted-foreground/40 italic">NULL</span>
+                    <span className="text-muted-foreground italic">NULL</span>
                   ) : isDefaultValue(displayValue) ? (
-                    <span className="italic text-primary/70">DEFAULT</span>
+                    <span className="italic text-primary">DEFAULT</span>
                   ) : (
                     formatRawCellValue(displayValue)
                   )}
@@ -186,9 +188,10 @@ export const DataViewerRecordRow = memo(function DataViewerRecordRow({
               )}
               {!isEditing && fk && val !== null && val !== undefined && (
                 <Button
+                  aria-label={`Open ${fk.ref_table}.${fk.ref_column} = ${formatRawCellValue(val)}`}
                   variant="ghost"
                   size="icon-xs"
-                  className="size-6 shrink-0 opacity-60 hover:opacity-100"
+                  className="size-7 shrink-0 opacity-60 hover:opacity-100"
                   onClick={e => {
                     e.stopPropagation();
                     if (warnUnsaved()) openRelatedRecord(fk.ref_table, fk.ref_column, val);

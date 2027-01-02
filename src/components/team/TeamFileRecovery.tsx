@@ -8,13 +8,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FILE_TYPE_LOOK } from "@/lib/file-type-look";
 import { recoveryFileKey, useTeamRecovery, type RecoveryType } from "@/hooks/useTeamRecovery";
 
-const features: Record<RecoveryType, { label: string; color: string }> = {
-  erd: { label: "ERD Builder", color: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200" },
-  notes: { label: "Notes", color: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200" },
-  drawings: { label: "Drawings", color: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200" },
-  flowchart: { label: "Flowchart", color: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" },
+const features: Record<RecoveryType, { label: string }> = {
+  erd: { label: "ERD Builder" },
+  notes: { label: "Notes" },
+  drawings: { label: "Drawings" },
+  flowchart: { label: "Flowchart" },
 };
 const dateLabel = (date: string | null) => date ? new Date(date).toLocaleDateString() : "—";
 
@@ -61,7 +62,7 @@ export function TeamFileRecovery({ teamId }: { teamId: string }) {
                 : files.map((file) => <TableRow key={recoveryFileKey(file)} data-state={recovery.selected.has(recoveryFileKey(file)) ? "selected" : undefined}>
                   <TableCell className="pl-4"><Checkbox aria-label={`Select ${file.name} in ${file.projectName}`} checked={recovery.selected.has(recoveryFileKey(file))} onCheckedChange={(checked) => recovery.select([recoveryFileKey(file)], checked)} disabled={recovery.processing} /></TableCell>
                   <TableCell className="max-w-80 whitespace-normal font-medium">{file.name}</TableCell>
-                  <TableCell><Badge variant="secondary" className={features[file.type].color}>{features[file.type].label}</Badge></TableCell>
+                  <TableCell><Badge variant="secondary" className={FILE_TYPE_LOOK[file.type].tile}>{features[file.type].label}</Badge></TableCell>
                   <TableCell className="max-w-64 whitespace-normal text-muted-foreground">{file.projectName}</TableCell>
                   <TableCell className="text-muted-foreground">{dateLabel(file.updatedAt)}</TableCell>
                   <TableCell>{file.recovery ? <div className="space-y-1"><Badge variant="outline">Recovered</Badge><p className="text-xs text-muted-foreground">{file.recovery.teamName} · {dateLabel(file.recovery.at)}</p></div> : <span className="text-muted-foreground">Not copied</span>}</TableCell>
@@ -85,7 +86,7 @@ export function TeamFileRecovery({ teamId }: { teamId: string }) {
         </div>
       </div>
       {recovery.selected.size > 500 && <p role="alert" className="text-sm text-destructive">Choose up to 500 files per recovery.</p>}
-      <details className="text-sm text-muted-foreground"><summary className="w-fit cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-ring">What will be copied?</summary><p className="mt-2 max-w-3xl">File contents and ERD structure are copied into new projects. Existing media references are kept. Copies start private and are owned by you; discussion, comment and AI histories stay with the source.</p></details>
+      <details className="text-sm text-muted-foreground"><summary className="w-fit cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-ring">What will be copied?</summary><p className="mt-2 max-w-3xl">File contents and ERD structure are copied into new projects. Existing media references are kept. Copies start private and are owned by you; discussion, comment and AI histories stay with the source.</p></details>
       <ConfirmModal isOpen={confirmOpen} title="Recover selected files?" message={`Copy ${recovery.selected.size} files into new projects in ${destination?.name || "the destination Team"}? Members of that Team will be able to access the copies. The quarantined originals will stay stored.`} confirmText="Recover files" variant="info" onCancel={() => setConfirmOpen(false)} onConfirm={() => { setConfirmOpen(false); void recovery.recover(); }} />
     </section>
   );

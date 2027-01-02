@@ -110,7 +110,7 @@ export function ERDSettingsDialog({
           </TabsList>
           <TabsContent value="general" className="space-y-4">
             <Field>
-              <FieldLabel htmlFor="settings-name" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+              <FieldLabel htmlFor="settings-name" className="text-xs font-bold uppercase text-muted-foreground px-1">
                 Name
               </FieldLabel>
               <Input
@@ -127,11 +127,11 @@ export function ERDSettingsDialog({
               />
             </Field>
             <Field>
-              <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+              <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                 Project
               </FieldLabel>
               <Select value={selectedProjectId} onValueChange={(value) => value !== null && setSelectedProjectId(value)}>
-                <SelectTrigger className="h-9">
+                <SelectTrigger aria-label="Project" className="h-8.5">
                   <SelectValue>
                     {selectedProjectId === "none" ? "Uncategorized" : projects.find(p => p.id.toString() === selectedProjectId)?.name || "Select Project"}
                   </SelectValue>
@@ -153,7 +153,7 @@ export function ERDSettingsDialog({
               <Button
                 disabled={!newName.trim()}
                 onClick={handleRenameSave}
-                className="h-9 px-6"
+                className="h-8.5 px-6"
               >
                 Save Changes
               </Button>

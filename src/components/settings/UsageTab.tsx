@@ -36,7 +36,7 @@ export function formatBytes(bytes: number): string {
 
 function Meter({ used, limit }: { used: number; limit: number }) {
   const percent = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
-  const tone = percent >= 100 ? "bg-destructive" : percent >= 80 ? "bg-amber-500" : "bg-primary";
+  const tone = percent >= 100 ? "bg-destructive" : percent >= 80 ? "bg-warning" : "bg-primary";
   return (
     <div className="h-2 w-full overflow-hidden rounded-full bg-muted" role="meter" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${percent}% used`}>
       <div className={`h-full ${tone}`} style={{ width: `${percent}%` }} />
@@ -104,7 +104,7 @@ export function UsageTab({ onClose }: { onClose?: () => void }) {
             Documents {formatBytes(storage.document_bytes)} · Images {formatBytes(storage.asset_bytes)}. Files in the Trash count until they are deleted.
           </p>
           {percent >= 80 && (
-            <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+            <p className="text-sm font-medium text-warning">
               {percent >= 100 ? "Storage is full: new files and uploads are refused. Existing files stay editable." : "Storage is almost full."}
             </p>
           )}

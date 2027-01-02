@@ -102,13 +102,13 @@ export const ImportNoteModal = ({ isOpen, onClose, onImport }: ImportNoteModalPr
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[550px] p-0 overflow-hidden border-none shadow-2xl bg-popover text-foreground">
+      <DialogContent className="sm:max-w-[550px] p-0 overflow-hidden border-none bg-popover text-foreground">
         <DialogHeader className="p-6 pb-0 flex flex-row items-center justify-between border-none bg-transparent">
           <div className="flex items-center gap-3">
             <Upload className="w-5 h-5 text-muted-foreground" />
             <DialogTitle className="text-xl font-semibold flex items-center gap-2 pr-0">
               Import Into 
-              <Badge className="bg-primary/10 text-primary border-primary/20 font-medium px-2 py-0 text-[10px] uppercase tracking-wider">
+              <Badge className="bg-primary/10 text-primary border-primary/20 font-medium px-2 py-0 text-xs uppercase">
                 Experimental
               </Badge>
             </DialogTitle>
@@ -116,7 +116,7 @@ export const ImportNoteModal = ({ isOpen, onClose, onImport }: ImportNoteModalPr
         </DialogHeader>
 
         <DialogBody className="p-6 pt-4 space-y-6">
-          <div className="bg-muted/40 border border-border rounded-xl p-4 flex gap-3 text-muted-foreground">
+          <div className="bg-muted/50 border border-border rounded-bubble p-4 flex gap-3 text-muted-foreground">
             <Info className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
             <p className="text-sm leading-relaxed">
               Select a single file <span className="text-foreground font-semibold">(.md, .docx, .txt)</span>.<br />
@@ -129,8 +129,8 @@ export const ImportNoteModal = ({ isOpen, onClose, onImport }: ImportNoteModalPr
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             className={cn(
-              "relative border-2 border-dashed rounded-2xl p-16 transition-all duration-300 flex flex-col items-center justify-center gap-5 group cursor-pointer",
-              isDragging ? "border-primary bg-primary/5 shadow-lg" : "border-border bg-muted/40 hover:border-primary/50 hover:bg-muted/60",
+              "relative border-2 border-dashed rounded-xl p-16 transition-colors flex flex-col items-center justify-center gap-5 group cursor-pointer",
+              isDragging ? "border-primary bg-primary/5 shadow-card" : "border-border bg-muted/50 hover:border-primary/50 hover:bg-muted",
               isUploading && "pointer-events-none opacity-50"
             )}
             onClick={() => !isUploading && fileInputRef.current?.click()}
@@ -144,7 +144,7 @@ export const ImportNoteModal = ({ isOpen, onClose, onImport }: ImportNoteModalPr
               </div>
             ) : (
               <>
-                <div className="w-20 h-20 rounded-2xl bg-muted border border-border flex items-center justify-center group-hover:scale-110 group-hover:bg-accent transition-all duration-300 shadow-xl">
+                <div className="w-20 h-20 rounded-2xl bg-muted border border-border flex items-center justify-center group-hover:scale-110 group-hover:bg-accent transition duration-300 shadow-card">
                   <FileType className="w-9 h-9 text-muted-foreground group-hover:text-foreground" />
                 </div>
                 <div className="text-center">
@@ -154,7 +154,7 @@ export const ImportNoteModal = ({ isOpen, onClose, onImport }: ImportNoteModalPr
               </>
             )}
             
-            <input 
+            <input aria-label="Choose a file to import" 
               type="file" 
               ref={fileInputRef} 
               className="hidden" 

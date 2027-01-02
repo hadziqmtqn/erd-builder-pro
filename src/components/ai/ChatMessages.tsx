@@ -167,7 +167,7 @@ export const ChatMessages = memo(function ChatMessages({
           <div className="h-full flex flex-col items-center justify-center text-center py-16">
             {!hasSessions ? (
               <>
-                <MessageSquare className="size-10 text-muted-foreground/20 mb-4" />
+                <MessageSquare className="size-10 text-muted-foreground mb-4" />
                 <h4 className="text-sm font-semibold">AI Assistant</h4>
                 <p className="text-xs text-muted-foreground mt-1 max-w-50">
                   Select a conversation or start a new chat
@@ -178,18 +178,18 @@ export const ChatMessages = memo(function ChatMessages({
                 </Button>
               </>
             ) : (
-              <p className="text-xs text-muted-foreground/50 font-medium">
+              <p className="text-xs text-muted-foreground font-medium">
                 Select a conversation to continue
               </p>
             )}
           </div>
         ) : isMessagesLoading ? (
           <div className="flex items-center justify-center py-16">
-            <Loader2 className="size-6 animate-spin text-muted-foreground/40" />
+            <Loader2 className="size-6 animate-spin text-muted-foreground" />
           </div>
         ) : !hasMessages ? (
           <div className="flex flex-col items-center justify-center text-center py-16">
-            <Bot className="size-10 text-muted-foreground/20 mb-3" />
+            <Bot className="size-10 text-muted-foreground mb-3" />
             <p className="text-xs text-muted-foreground font-medium">Send a message to start chatting</p>
           </div>
         ) : (
@@ -199,7 +199,7 @@ export const ChatMessages = memo(function ChatMessages({
                 <button
                   onClick={loadMoreMessages}
                   disabled={isLoadingMore}
-                  className="text-[10px] font-medium text-muted-foreground/50 hover:text-muted-foreground transition-colors disabled:opacity-30 cursor-pointer"
+                  className="text-xs font-medium text-muted-foreground hover:text-muted-foreground transition-colors disabled:opacity-30 cursor-pointer"
                 >
                   {isLoadingMore ? 'Loading...' : 'Load earlier messages'}
                 </button>
@@ -229,10 +229,10 @@ export const ChatMessages = memo(function ChatMessages({
 
                   {/* Bubble + actions */}
                   <div className={`flex flex-col gap-1.5 max-w-[85%] min-w-0 ${isUser ? 'items-end' : 'items-start'}`}>
-                    <div className={`rounded-xl px-3.5 py-2.5 text-xs leading-relaxed w-full ${
+                    <div className={`rounded-bubble px-3.5 py-2.5 text-xs leading-relaxed w-full ${
                       isUser
                         ? 'bg-primary text-primary-foreground'
-                        : 'bg-muted/50 border border-border/40'
+                        : 'bg-muted/50 border border-border'
                     }`}>
                       {isUser ? (
                         <UserMessageBody
@@ -250,34 +250,35 @@ export const ChatMessages = memo(function ChatMessages({
 
                     {/* Timestamp */}
                     {!isStreamingMsg && msg.created_at && (
-                      <span className="text-[10px] text-muted-foreground/40 px-1 block">
+                      <span className="text-xs text-muted-foreground px-1 block">
                         {formatTime(msg.created_at)}
                       </span>
                     )}
 
                     {/* User message actions (resend + copy) */}
                     {isUser && !isStreamingMsg && msg.id !== 'streaming' && (
-                      <div className="flex items-center gap-1.5 h-8 mt-1 overflow-hidden transition-all duration-300 ease-in-out opacity-0 group-hover/msg:opacity-100 group-hover/msg:translate-y-0 -translate-y-2 pointer-events-none group-hover/msg:pointer-events-auto">
+                      <div className="flex items-center gap-1.5 h-8 mt-1 overflow-hidden transition duration-300 ease-in-out opacity-0 group-hover/msg:opacity-100 group-hover/msg:translate-y-0 -translate-y-2 pointer-events-none group-hover/msg:pointer-events-auto">
                         {idx === messages.length - 1 && !isPlanResponse(msg.content) && (
                           <button
                             onClick={() => sendMessage(msg.content, msg.selection_text)}
-                            className="flex items-center justify-center size-8 bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20 rounded-md shadow-sm transition-all"
+                            className="flex items-center justify-center size-8 bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20 rounded-md transition-colors"
                             title="Resend"
                           >
                             <span className="text-sm leading-none">&#8635;</span>
                           </button>
                         )}
                         <button
+                          aria-label="Copy message"
                           onClick={() => {
                             navigator.clipboard.writeText(msg.content);
                             setCopiedMsgId(msgKey);
                             setTimeout(() => setCopiedMsgId(null), 2000);
                           }}
-                          className="flex items-center justify-center size-8 bg-muted/40 border border-border/40 text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-md shadow-sm transition-all"
+                          className="flex items-center justify-center size-8 bg-muted/50 border border-border text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors"
                           title="Copy message"
                         >
                           {copiedMsgId === msgKey ? (
-                            <Check className="size-4 text-green-500" />
+                            <Check className="size-4 text-success" />
                           ) : (
                             <Copy className="size-4" />
                           )}
@@ -316,11 +317,12 @@ export const ChatMessages = memo(function ChatMessages({
       {/* Scroll-to-bottom FAB */}
       {showScrollButton && (
         <button
+          aria-label="Scroll to bottom"
           onClick={scrollToBottom}
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 size-9 rounded-full bg-background/70 backdrop-blur-sm border border-border/40 flex items-center justify-center shadow-lg hover:bg-background/90 hover:border-border/60 transition-all cursor-pointer z-10"
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 size-8.5 rounded-full bg-popover border border-border flex items-center justify-center shadow-float hover:bg-background/90 hover:border-input transition cursor-pointer z-10"
           title="Scroll to bottom"
         >
-          <ChevronDown className="size-4 text-muted-foreground/70" />
+          <ChevronDown className="size-4 text-muted-foreground" />
         </button>
       )}
 

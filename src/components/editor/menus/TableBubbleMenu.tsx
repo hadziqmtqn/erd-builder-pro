@@ -98,7 +98,7 @@ export function TableBubbleMenu({ editor }: TableBubbleMenuProps) {
           && (editor.isActive('table') || editor.state.selection instanceof CellSelection);
       }}
       {...({ tippyOptions: { duration: 100, zIndex: 9999, placement: 'top', appendTo: () => document.body } } as any)}
-      className="flex gap-0.5 p-1 bg-popover border border-border shadow-lg rounded-md overflow-hidden"
+      className="flex gap-0.5 p-1 bg-popover border border-border shadow-float rounded-md overflow-hidden"
     >
       <TooltipProvider delay={200}>
         {/* Alignment Controls */}
@@ -112,9 +112,10 @@ export function TableBubbleMenu({ editor }: TableBubbleMenuProps) {
               <TooltipTrigger 
                 render={
                   <button
+                    aria-label={item.label}
                     type="button"
                     onClick={() => editor.chain().focus().setTextAlign(item.value).run()}
-                    className={`h-8 w-8 flex items-center justify-center rounded-sm transition-colors ${
+                    className={`size-8 flex items-center justify-center rounded-sm transition-colors ${
                       editor.isActive({ textAlign: item.value }) 
                         ? 'bg-primary text-primary-foreground' 
                         : 'hover:bg-accent text-popover-foreground'
@@ -124,7 +125,7 @@ export function TableBubbleMenu({ editor }: TableBubbleMenuProps) {
                   </button>
                 }
               />
-              <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+              <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
                 {item.label}
               </TooltipContent>
             </Tooltip>
@@ -146,13 +147,13 @@ export function TableBubbleMenu({ editor }: TableBubbleMenuProps) {
                 </DropdownMenu.Trigger>
               }
             />
-            <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+            <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
               Table Settings & Operations
             </TooltipContent>
           </Tooltip>
 
           <DropdownMenu.Content 
-            className="bg-popover border border-border p-1.5 rounded-lg shadow-lg z-[10000] min-w-[180px] flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100" 
+            className="bg-popover border border-border p-1.5 rounded-lg shadow-float z-[10000] min-w-[180px] flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100" 
             sideOffset={5} 
             align="start"
           >
@@ -164,7 +165,7 @@ export function TableBubbleMenu({ editor }: TableBubbleMenuProps) {
                 <ChevronRight className="w-4 h-4 opacity-50" />
               </DropdownMenu.SubTrigger>
               <DropdownMenu.Portal>
-                <DropdownMenu.SubContent className="bg-popover border border-border p-1.5 rounded-lg shadow-lg z-[10001] min-w-[160px] flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100" sideOffset={8}>
+                <DropdownMenu.SubContent className="bg-popover border border-border p-1.5 rounded-lg shadow-float z-[10001] min-w-[160px] flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100" sideOffset={8}>
                   <DropdownMenu.Item
                     onSelect={() => editor.chain().focus().addRowBefore().run()}
                     className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none"
@@ -181,7 +182,7 @@ export function TableBubbleMenu({ editor }: TableBubbleMenuProps) {
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     onSelect={() => editor.chain().focus().deleteRow().run()}
-                    className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none text-destructive hover:text-destructive focus:text-destructive"
+                    className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none text-destructive focus:text-destructive"
                   >
                     <Trash2 className="w-4 h-4" />
                     <span>{isMultiRowSelection ? 'Delete Selected Rows' : 'Delete Row'}</span>
@@ -221,7 +222,7 @@ export function TableBubbleMenu({ editor }: TableBubbleMenuProps) {
                 <ChevronRight className="w-4 h-4 opacity-50" />
               </DropdownMenu.SubTrigger>
               <DropdownMenu.Portal>
-                <DropdownMenu.SubContent className="bg-popover border border-border p-1.5 rounded-lg shadow-lg z-[10001] min-w-[160px] flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100" sideOffset={8}>
+                <DropdownMenu.SubContent className="bg-popover border border-border p-1.5 rounded-lg shadow-float z-[10001] min-w-[160px] flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100" sideOffset={8}>
                   <DropdownMenu.Item
                     onSelect={() => editor.chain().focus().addColumnBefore().run()}
                     className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none"
@@ -238,7 +239,7 @@ export function TableBubbleMenu({ editor }: TableBubbleMenuProps) {
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     onSelect={() => editor.chain().focus().deleteColumn().run()}
-                    className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none text-destructive hover:text-destructive focus:text-destructive"
+                    className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none text-destructive focus:text-destructive"
                   >
                     <Trash2 className="w-4 h-4" />
                     <span>Delete Column</span>
@@ -288,7 +289,7 @@ export function TableBubbleMenu({ editor }: TableBubbleMenuProps) {
             
             <DropdownMenu.Item
               onSelect={() => editor.chain().focus().deleteTable().run()}
-              className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none text-destructive hover:text-destructive focus:text-destructive"
+              className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none text-destructive focus:text-destructive"
             >
               <Trash2 className="w-4 h-4" />
               <span className="flex-1">Delete Table</span>

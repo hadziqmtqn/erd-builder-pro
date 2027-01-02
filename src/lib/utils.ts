@@ -1,5 +1,16 @@
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+// The names that index.css adds to the theme, so that `cn` knows which classes replace each other.
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: {
+      radius: ["tile", "menu", "bubble"],
+      shadow: ["pane", "card", "float", "segment"],
+      "inset-shadow": ["highlight"],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

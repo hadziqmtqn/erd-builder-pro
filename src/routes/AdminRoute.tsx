@@ -29,7 +29,7 @@ function TrashRoute() {
       <div className="flex-1 flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <span className="text-xs text-muted-foreground/60 animate-pulse">Loading trash...</span>
+          <span className="text-xs text-muted-foreground animate-pulse">Loading trash...</span>
         </div>
       </div>
     }>

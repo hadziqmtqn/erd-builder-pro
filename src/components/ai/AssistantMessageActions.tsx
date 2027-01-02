@@ -1,4 +1,5 @@
-import { Replace, ArrowDownToLine, Copy, Check, Database, GitBranch, FileText } from 'lucide-react';
+import { Replace, ArrowDownToLine, Copy, Check, Database, FileText } from 'lucide-react';
+import { FILE_TYPE_LOOK } from '@/lib/file-type-look';
 import { hasColumnMutations, hasFlowchartJSON, hasSchemaContent, extractSchemaContent, extractFlowchartJSON } from './chatUtils';
 
 export type ApplyTarget = Pick<AssistantMessageActionsProps, 'hasContentHandler' | 'contentHandlerStrategies' | 'contentCheckType' | 'lastActionId' | 'applyContent'>;
@@ -46,13 +47,14 @@ export function AssistantMessageActions({
   const showDivider = showSchemaButton || showFlowchartButton;
 
   return (
-    <div className="flex items-center gap-1.5 h-8 mt-1 overflow-hidden transition-all duration-300 ease-in-out opacity-0 group-hover/msg:opacity-100 group-hover/msg:translate-y-0 -translate-y-2 pointer-events-none group-hover/msg:pointer-events-auto focus-within:opacity-100 focus-within:translate-y-0 focus-within:pointer-events-auto">
+    <div className="flex items-center gap-1.5 h-8 mt-1 overflow-hidden transition duration-300 ease-in-out opacity-0 group-hover/msg:opacity-100 group-hover/msg:translate-y-0 -translate-y-2 pointer-events-none group-hover/msg:pointer-events-auto focus-within:opacity-100 focus-within:translate-y-0 focus-within:pointer-events-auto">
       {showApplyButtons && (
         <>
           {contentHandlerStrategies.includes('replace') && (
             <button
+              aria-label="Replace All"
               onClick={() => applyContent(content, 'replace', applyActionId)}
-              className="flex items-center justify-center size-8 bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20 rounded-md shadow-sm transition-all"
+              className="flex items-center justify-center size-8 bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20 rounded-md transition-colors"
               title="Replace All"
             >
               <Replace className="size-4" />
@@ -61,8 +63,9 @@ export function AssistantMessageActions({
 
           {contentHandlerStrategies.includes('append') && (
             <button
+              aria-label="Append"
               onClick={() => applyContent(content, 'append', applyActionId)}
-              className="flex items-center justify-center size-8 bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 rounded-md shadow-sm transition-all"
+              className="flex items-center justify-center size-8 bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 rounded-md transition-colors"
               title="Append"
             >
               <ArrowDownToLine className="size-4" />
@@ -77,8 +80,9 @@ export function AssistantMessageActions({
 
       {/* Notes button: ALWAYS visible */}
       <button
+        aria-label="Save as Note"
         onClick={() => onOpenNoteDialog(content)}
-        className="flex items-center justify-center size-8 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 border border-amber-500/20 rounded-md shadow-sm transition-all cursor-pointer"
+        className="flex items-center justify-center size-8 bg-card text-feature-notes hover:bg-muted border border-input rounded-md transition-colors cursor-pointer"
         title="Save as Note"
       >
         <FileText className="size-4" />
@@ -86,11 +90,12 @@ export function AssistantMessageActions({
 
       {showSchemaButton && (
         <button
+          aria-label="Create or update ERD from this DBML schema"
           onClick={() => {
             const schema = extractSchemaContent(content);
             if (schema) onOpenErdDialog(schema);
           }}
-          className="flex items-center justify-center size-8 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 border border-indigo-500/20 rounded-md shadow-sm transition-all cursor-pointer"
+          className="flex items-center justify-center size-8 bg-card text-feature-erd hover:bg-muted border border-input rounded-md transition-colors cursor-pointer"
           title="Create or update ERD from this DBML schema"
         >
           <Database className="size-4" />
@@ -99,14 +104,15 @@ export function AssistantMessageActions({
 
       {showFlowchartButton && (
         <button
+          aria-label="Create or update Flowchart"
           onClick={() => {
             const json = extractFlowchartJSON(content);
             if (json) onOpenFlowchartDialog(json);
           }}
-          className="flex items-center justify-center size-8 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20 rounded-md shadow-sm transition-all cursor-pointer"
+          className="flex items-center justify-center size-8 bg-card text-feature-flowchart hover:bg-muted border border-input rounded-md transition-colors cursor-pointer"
           title="Create or update Flowchart"
         >
-          <GitBranch className="size-4" />
+          <FILE_TYPE_LOOK.flowchart.icon className="size-4" />
         </button>
       )}
 
@@ -115,12 +121,13 @@ export function AssistantMessageActions({
       )}
 
       <button
+        aria-label="Copy message"
         onClick={() => onCopy(msgId)}
-        className="flex items-center justify-center size-8 bg-muted/40 border border-border/40 text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-md shadow-sm transition-all"
+        className="flex items-center justify-center size-8 bg-muted/50 border border-border text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors"
         title="Copy message"
       >
         {copiedMsgId === msgId ? (
-          <Check className="size-4 text-green-500" />
+          <Check className="size-4 text-success" />
         ) : (
           <Copy className="size-4" />
         )}

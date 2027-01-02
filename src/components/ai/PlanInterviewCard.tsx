@@ -126,7 +126,7 @@ export function PlanInterviewCard({ sessionUid, messages, isStreaming, onSubmit,
   if (!entry && !pendingInitialRequest) return null;
   if (collapsed) {
     return (
-      <div className="shrink-0 border-t bg-background px-3 py-2">
+      <div className="shrink-0 border-t bg-pane px-3 py-2">
         <Button variant="outline" size="sm" className="w-full" onClick={() => setCollapsedPreference(false)}>
           Open Plan interview{entries.length ? ` · ${entries.length} ${entries.length === 1 ? 'question' : 'questions'}` : ''}
         </Button>
@@ -136,7 +136,7 @@ export function PlanInterviewCard({ sessionUid, messages, isStreaming, onSubmit,
   if (!entry && pendingInitialRequest) {
     const needsResume = pendingInitialRequest.delivery_status === 'needs-resume' && !isStreaming;
     return (
-      <div className="shrink-0 border-t bg-background p-3">
+      <div className="shrink-0 border-t bg-pane p-3">
         <Card size="sm">
           <CardHeader>
             <CardTitle className="text-sm">Plan interview</CardTitle>
@@ -182,20 +182,20 @@ export function PlanInterviewCard({ sessionUid, messages, isStreaming, onSubmit,
   };
 
   return (
-    <div className="shrink-0 border-t bg-background p-3">
+    <div className="shrink-0 border-t bg-pane p-3">
       <Card size="sm" className="max-h-[55vh] overflow-y-auto">
         <CardHeader className="border-b">
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="text-sm">{entry.question.question}</CardTitle>
             <div className="flex shrink-0 items-center gap-1">
-              <Button variant="ghost" size="icon-xs" disabled={page === 0} onClick={() => setPage(value => value - 1)} title="Previous question">
+              <Button aria-label="Previous question" variant="ghost" size="icon-xs" disabled={page === 0} onClick={() => setPage(value => value - 1)} title="Previous question">
                 <ChevronLeft />
               </Button>
               <span className="text-xs tabular-nums text-muted-foreground">{page + 1} of {entries.length}</span>
-              <Button variant="ghost" size="icon-xs" disabled={page === entries.length - 1} onClick={() => setPage(value => value + 1)} title="Next question">
+              <Button aria-label="Next question" variant="ghost" size="icon-xs" disabled={page === entries.length - 1} onClick={() => setPage(value => value + 1)} title="Next question">
                 <ChevronRight />
               </Button>
-              <Button variant="ghost" size="icon-xs" onClick={() => setCollapsedPreference(true)} title="Collapse Plan interview">
+              <Button aria-label="Collapse Plan interview" variant="ghost" size="icon-xs" onClick={() => setCollapsedPreference(true)} title="Collapse Plan interview">
                 <X />
               </Button>
             </div>
@@ -222,7 +222,7 @@ export function PlanInterviewCard({ sessionUid, messages, isStreaming, onSubmit,
               >
                 {entry.question.options.map(option => (
                   <label key={option} className="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 text-xs text-muted-foreground has-[[data-checked]]:bg-muted has-[[data-checked]]:text-foreground">
-                    <Radio.Root value={option} className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-background outline-none data-checked:border-primary data-checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/50">
+                    <Radio.Root value={option} className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground bg-card outline-none data-checked:border-primary data-checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/50">
                       <Radio.Indicator className="size-1.5 rounded-full bg-primary-foreground" />
                     </Radio.Root>
                     <span>{entry.question.recommendedOptions.includes(option) && <Badge variant="secondary" className="mr-1">Recommended</Badge>}{option}</span>
@@ -230,7 +230,7 @@ export function PlanInterviewCard({ sessionUid, messages, isStreaming, onSubmit,
                 ))}
                 {entry.question.allowCustom && (
                   <label className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-xs text-muted-foreground has-[[data-checked]]:bg-muted has-[[data-checked]]:text-foreground">
-                    <Radio.Root value={CUSTOM_OPTION} className="flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-background outline-none data-checked:border-primary data-checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/50">
+                    <Radio.Root value={CUSTOM_OPTION} className="flex size-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground bg-card outline-none data-checked:border-primary data-checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/50">
                       <Radio.Indicator className="size-1.5 rounded-full bg-primary-foreground" />
                     </Radio.Root>
                     Other answer

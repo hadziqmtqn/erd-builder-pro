@@ -1,6 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
-import { Database, GitBranch, PenTool, PanelRightOpen } from 'lucide-react';
+import { PanelRightOpen } from 'lucide-react';
+import { FileTypeTile } from '@/components/FileTypeIcon';
 
 export type CompanionType = 'erd' | 'flowchart' | 'drawing';
 export type NotesCompanionEventDetail = {
@@ -18,19 +19,17 @@ export function openNotesCompanion(type: CompanionType, uid: string, title?: str
   }));
 }
 
-const iconByType = { erd: Database, flowchart: GitBranch, drawing: PenTool };
 const labelByType = { erd: 'ERD Builder', flowchart: 'Flowchart', drawing: 'Drawing' };
 
 function CompanionReferenceView({ node }: NodeViewProps) {
   const type = node.attrs.targetType as CompanionType;
-  const Icon = iconByType[type] ?? Database;
   const title = String(node.attrs.title || 'Untitled');
   const uid = String(node.attrs.targetUid || '');
 
   return (
-    <NodeViewWrapper contentEditable={false} className="not-prose my-4 flex items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2.5">
+    <NodeViewWrapper contentEditable={false} className="not-prose my-4 flex items-center justify-between gap-3 rounded-lg border bg-muted/50 px-3 py-2.5">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Icon className="size-4" /></span>
+        <FileTypeTile type={labelByType[type] ? type : 'erd'} />
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium">{title}</span>
           <span className="block text-xs text-muted-foreground">{labelByType[type] ?? 'Companion file'}</span>
@@ -38,7 +37,7 @@ function CompanionReferenceView({ node }: NodeViewProps) {
       </div>
       <button
         type="button"
-        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium hover:bg-accent"
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium hover:bg-accent"
         onClick={() => uid && openNotesCompanion(type, uid, title)}
       >
         <PanelRightOpen className="size-3.5" /> Open preview

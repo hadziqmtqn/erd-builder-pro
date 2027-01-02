@@ -67,9 +67,9 @@ export function McpServerTab() {
     // ERD-009: local OAuth grants mcp:write, so agents can propose changes; Supabase Auth stays read-only.
     const canWrite = Boolean(runtime.configured && runtime.scopes?.includes('mcp:write'));
     const connection = runtime.configured && runtime.url ? (
-      <div className="rounded-lg border bg-muted/30 px-4 py-3">
+      <div className="rounded-lg border bg-muted/50 px-4 py-3">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Public MCP URL (Streamable HTTP)</p>
+          <p className="text-xs font-medium uppercase text-muted-foreground">Public MCP URL (Streamable HTTP)</p>
           <Button variant="ghost" size="xs" onClick={() => void copy('public-url', runtime.url!)}>
             {copied === 'public-url' ? <Check /> : <Copy />}
             {copied === 'public-url' ? 'Copied' : 'Copy'}
@@ -78,7 +78,7 @@ export function McpServerTab() {
         <code className="mt-1 block break-all text-xs">{runtime.url}</code>
       </div>
     ) : (
-      <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-700 dark:text-amber-300">
+      <p className="rounded-lg border border-warning/30 bg-warning/5 p-4 text-sm text-warning">
         Public MCP is not configured. Set MCP_PUBLIC_URL on the Web App server and restart it to publish the connection URL.
       </p>
     );
@@ -147,8 +147,8 @@ export function McpServerTab() {
             </InfoTip>
           </div>
 
-          <div className="rounded-lg border bg-muted/30 px-4 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">MCP Server (STDIO) launcher</p>
+          <div className="rounded-lg border bg-muted/50 px-4 py-3">
+            <p className="text-xs font-medium uppercase text-muted-foreground">MCP Server (STDIO) launcher</p>
             <code className="mt-1 block break-all text-xs">{runtime.command}</code>
           </div>
 
@@ -173,9 +173,9 @@ export function McpServerTab() {
           </div>
 
           <div role="tabpanel" aria-label={activeConfig.label} className="pt-2">
-            <div className="overflow-hidden rounded-lg border bg-muted/40">
+            <div className="overflow-hidden rounded-lg border bg-muted/50">
               <div className="flex items-center justify-between border-b px-3 py-2">
-                <span className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <span className="flex items-center gap-1 text-xs font-medium uppercase text-muted-foreground">
                   {activeConfig.language}
                   <InfoTip label={`How to use the ${activeConfig.label} setup`}>{activeConfig.description}</InfoTip>
                 </span>

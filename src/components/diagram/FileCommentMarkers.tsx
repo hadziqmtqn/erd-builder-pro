@@ -102,12 +102,12 @@ export function FileCommentMarker({ anchor }: { anchor: FileCommentAnchor }) {
   const stateLabel = marker.status === "resolved" ? ", resolved" : marker.unreadCount ? ", " + marker.unreadCount + " unread" : "";
   const statusClass = marker.status === "resolved"
     ? "bg-foreground text-background"
-    : "bg-sky-500 text-white dark:bg-sky-400 dark:text-slate-950";
+    : "bg-info text-background";
 
   return (
     <button
       type="button"
-      className="flex size-11 shrink-0 items-center justify-center rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-500"
+      className="flex size-11 shrink-0 items-center justify-center rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-info"
       aria-label={label + " comments" + stateLabel}
       title={label + " comments" + stateLabel}
       onPointerDown={(event) => event.stopPropagation()}
@@ -123,9 +123,9 @@ export function FileCommentMarker({ anchor }: { anchor: FileCommentAnchor }) {
         }));
       }}
     >
-      <span className={"flex size-5 items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none shadow-sm " + statusClass}>
+      <span className={"flex size-5 items-center justify-center rounded-full px-1 text-xs font-bold leading-none " + statusClass}>
         {marker.status === "resolved"
-          ? <Check aria-hidden="true" className="size-2.5 stroke-[3]" />
+          ? <Check aria-hidden="true" className="size-2.5" />
           : marker.unreadCount > 0
             ? marker.unreadCount > 3 ? "3+" : marker.unreadCount
             : <MessageSquare aria-hidden="true" className="size-3" />}

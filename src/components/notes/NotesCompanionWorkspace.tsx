@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Database, GitBranch, Maximize2, PenTool, X } from 'lucide-react';
+import { Maximize2, X } from 'lucide-react';
+import { FileTypeIcon } from '../FileTypeIcon';
 import { Button } from '@/components/ui/button';
 
 export type CompanionPane = {
@@ -37,7 +38,6 @@ export function NotesCompanionWorkspace({ panes, note, renderPane, onClose, onOp
   }, []);
 
   const pane = panes[0];
-  const Icon = pane?.type === 'erd' ? Database : pane?.type === 'flowchart' ? GitBranch : PenTool;
   return (
     <div ref={hostRef} className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
       <section
@@ -48,20 +48,20 @@ export function NotesCompanionWorkspace({ panes, note, renderPane, onClose, onOp
       </section>
       {pane && <>
         <div
-          className="group relative flex w-2 shrink-0 cursor-col-resize items-center justify-center bg-border/20 hover:bg-primary/10"
+          className="group relative flex w-2 shrink-0 cursor-col-resize items-center justify-center bg-border hover:bg-primary/10"
           onPointerDown={() => { draggingRef.current = true; }}
         >
           <span className="h-14 w-px bg-border group-hover:bg-primary" />
         </div>
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l bg-card">
-          <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b bg-muted/20 px-3">
+          <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b bg-muted/50 px-3">
             <div className="flex min-w-0 items-center gap-2">
-              <Icon className="size-4 shrink-0 text-muted-foreground" />
+              <FileTypeIcon type={pane.type} />
               <span className="truncate text-sm font-semibold">{pane.title}</span>
             </div>
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="icon-xs" onClick={() => onOpenFull(pane)} title="Open full editor"><Maximize2 /></Button>
-              <Button variant="ghost" size="icon-xs" onClick={() => onClose(pane)} title="Close preview"><X /></Button>
+              <Button aria-label="Open full editor" variant="ghost" size="icon-xs" onClick={() => onOpenFull(pane)} title="Open full editor"><Maximize2 /></Button>
+              <Button aria-label="Close preview" variant="ghost" size="icon-xs" onClick={() => onClose(pane)} title="Close preview"><X /></Button>
             </div>
           </header>
           <div className="min-h-0 flex-1">{renderPane(pane)}</div>

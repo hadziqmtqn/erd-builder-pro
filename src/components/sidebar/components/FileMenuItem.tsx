@@ -71,7 +71,7 @@ export const FileMenuItem = React.memo(function FileMenuItem({
       {item.is_public && (
         <div className="absolute right-8 inset-y-0 flex items-center z-10 pointer-events-none">
           <div 
-            className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_6px_rgba(34,197,94,0.6)]" 
+            className="w-1.5 h-1.5 rounded-full bg-success" 
             title="Publicly Shared"
           />
         </div>

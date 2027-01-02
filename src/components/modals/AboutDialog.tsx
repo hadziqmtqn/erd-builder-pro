@@ -184,7 +184,7 @@ export function AboutDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm bg-background border-border/40 shadow-2xl">
+      <DialogContent className="max-w-sm">
         <DialogTitle className="sr-only">About ERD Builder Pro</DialogTitle>
         <DialogDescription className="sr-only">
           Application information and credits.
@@ -226,7 +226,7 @@ export function AboutDialog({
           {/* Check for Updates Section — Tauri only */}
           {isTauri && (
             <div className="w-full">
-              <div className="w-full border-t border-border/40 mb-3" />
+              <div className="w-full border-t border-border mb-3" />
 
               {isChecking ? (
                 <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground py-1">
@@ -235,7 +235,7 @@ export function AboutDialog({
                 </div>
               ) : hasUpdate && latestVersion ? (
                 <div className="flex flex-col items-center gap-2">
-                  <div className="flex items-center gap-2 text-xs text-amber-500">
+                  <div className="flex items-center gap-2 text-xs text-warning">
                     <Download className="size-3.5" />
                     <span>Update <strong>v{latestVersion}</strong> available</span>
                   </div>
@@ -256,14 +256,14 @@ export function AboutDialog({
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-2">
-                  <div className="flex items-center gap-2 text-xs text-emerald-500">
+                  <div className="flex items-center gap-2 text-xs text-success">
                     <CheckCircle2 className="size-3.5" />
                     <span>You're up to date</span>
                   </div>
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+                    className="h-7 text-xs gap-1 text-muted-foreground hover:text-foreground"
                     onClick={handleCheckUpdate}
                   >
                     <RefreshCw className="size-3" />
@@ -275,10 +275,10 @@ export function AboutDialog({
           )}
 
           {/* Divider */}
-          <div className="w-full border-t border-border/40" />
+          <div className="w-full border-t border-border" />
 
           {/* Credits */}
-          <div className="text-[10px] text-center text-muted-foreground/60 leading-relaxed">
+          <div className="text-xs text-center text-muted-foreground leading-relaxed">
             <p>Built with React, Tauri, Express &amp; Prisma.</p>
             <p className="mt-0.5">&copy; {new Date().getFullYear()} Bekenweb.</p>
           </div>
@@ -288,7 +288,7 @@ export function AboutDialog({
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+              className="h-7 text-xs gap-1 text-muted-foreground hover:text-foreground"
               onClick={() => {
                 openExternalUrl('https://github.com/hadziqmtqn/erd-builder-pro');
               }}
@@ -299,7 +299,7 @@ export function AboutDialog({
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 text-[11px] gap-1 text-rose-500 hover:text-rose-600"
+              className="h-7 text-xs gap-1 text-muted-foreground hover:text-foreground"
               onClick={() => {
                 openExternalUrl('https://trakteer.id/khadziq_muttaqin/tip');
               }}

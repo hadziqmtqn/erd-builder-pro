@@ -14,7 +14,7 @@ interface RightChatSidebarProps {
  */
 export function RightChatSidebar({ open, children }: RightChatSidebarProps) {
   return (
-    <aside ref={setRightPanel} hidden={!open} className="fixed right-3 top-19 bottom-3 z-40 flex w-96 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl animate-in slide-in-from-right duration-200">
+    <aside ref={setRightPanel} hidden={!open} className="fixed right-3 top-19 bottom-3 z-40 flex w-96 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-float animate-in slide-in-from-right duration-200">
       {children}
     </aside>
   );

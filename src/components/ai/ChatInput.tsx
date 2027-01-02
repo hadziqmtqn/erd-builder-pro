@@ -1,7 +1,8 @@
 import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { Sparkles, Send, StopCircle, SquareTerminal, CircleHelp, Database, Lightbulb, StickyNote, LayoutPanelLeft, Wand2, FileText, Code, GitBranch, FileDown, File, AtSign, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { Sparkles, Send, StopCircle, SquareTerminal, CircleHelp, Database, Lightbulb, StickyNote, LayoutPanelLeft, Wand2, FileText, Code, GitBranch, FileDown, AtSign, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { AIAction, ViewType } from '@/components/ai/AIActions';
 import { Button } from '@/components/ui/button';
+import { FileTypeIcon } from '@/components/FileTypeIcon';
 
 interface MentionFile {
   name: string;
@@ -61,13 +62,6 @@ function getPlaceholder(actionId: string | null | undefined, hasProject: boolean
     default:                      return hasProject ? 'Ask anything... Type @ to reference a file' : 'Ask anything...';
   }
 }
-
-const MENTION_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  note: FileText,
-  diagram: Database,
-  flowchart: GitBranch,
-  drawing: File,
-};
 
 export interface ChatInputProps {
   hasActiveSession: boolean;
@@ -244,9 +238,10 @@ export const ChatInput = memo(function ChatInput({
   if (!hasActiveSession) return null;
 
   return (
-    <div className="shrink-0 border-t bg-background p-3">
-      <div className="relative rounded-2xl border border-input bg-card p-2 shadow-sm transition-shadow focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
+    <div className="shrink-0 border-t bg-pane p-3">
+      <div className="relative rounded-bubble border border-input bg-card p-2 shadow-card transition-shadow focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
         <textarea
+          aria-label="Message to the AI assistant"
           ref={inputRef}
           defaultValue=""
           onInput={handleInput}
@@ -261,7 +256,7 @@ export const ChatInput = memo(function ChatInput({
         {mentionOpen && filtered.length > 0 && (
           <div
             ref={mentionRef}
-            className="absolute z-100 w-60 rounded-lg border border-border bg-popover shadow-xl overflow-hidden"
+            className="absolute z-100 w-60 rounded-lg border border-border bg-popover shadow-float overflow-hidden"
             style={{
               bottom: '48px',
               left: '8px',
@@ -269,7 +264,6 @@ export const ChatInput = memo(function ChatInput({
           >
             <div className="max-h-45 overflow-y-auto py-1">
               {filtered.map((file, idx) => {
-                const Icon = MENTION_ICONS[file.type] || FileText;
                 const isActive = idx === mentionIndex;
                 return (
                   <button
@@ -277,12 +271,12 @@ export const ChatInput = memo(function ChatInput({
                     onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); insertMention(file); }}
                     onMouseEnter={() => setMentionIndex(idx)}
                     className={`flex items-center gap-2 w-full px-3 py-1.5 text-xs text-left transition-colors ${
-                      isActive ? 'bg-accent text-accent-foreground' : 'text-foreground hover:bg-accent/50'
+                      isActive ? 'bg-accent text-accent-foreground' : 'text-foreground hover:bg-accent'
                     }`}
                   >
-                    <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <FileTypeIcon type={file.type} className="size-3.5" />
                     <span className="flex-1 truncate">{file.name}</span>
-                    <span className="text-[9px] uppercase text-muted-foreground/50 font-medium shrink-0">{file.type}</span>
+                    <span className="text-xs uppercase text-muted-foreground font-medium shrink-0">{file.type}</span>
                   </button>
                 );
               })}
@@ -292,7 +286,7 @@ export const ChatInput = memo(function ChatInput({
 
         <div className="mt-1 flex items-center gap-1">
           {mentionFiles.length > 0 && (
-            <Button ref={mentionTriggerRef} variant="outline" size="icon-xs" onClick={openMentionPicker} title="Reference a file">
+            <Button aria-label="Reference a file" ref={mentionTriggerRef} variant="outline" size="icon-xs" onClick={openMentionPicker} title="Reference a file">
               <AtSign className="size-3.5" />
             </Button>
           )}
@@ -316,14 +310,14 @@ export const ChatInput = memo(function ChatInput({
               className="group relative"
             >
               <summary className={`inline-flex list-none items-center gap-1.5 h-7 rounded-full border px-2.5 text-xs font-medium cursor-pointer [&::-webkit-details-marker]:hidden ${
-                activeAction ? 'border-primary/30 bg-primary/10 text-primary' : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                activeAction ? 'border-primary/30 bg-primary/10 text-primary' : 'border-border bg-card text-muted-foreground hover:bg-muted'
               }`}>
                 <SlidersHorizontal className="size-3.5" />
                 <span className="max-w-28 truncate">{activeToolAction?.label || actionGroup?.toolsLabel || 'Tools'}</span>
                 <ChevronDown className="size-3 transition-transform group-open:rotate-180" />
               </summary>
-              <div className="absolute bottom-8 left-0 z-50 w-64 rounded-xl border bg-popover p-1.5 shadow-lg">
-                <p className="px-2 py-1 text-[10px] font-medium text-muted-foreground">{actionGroup?.heading || 'AI actions'}</p>
+              <div className="absolute bottom-8 left-0 z-50 w-64 rounded-menu border bg-popover p-1.5 shadow-float">
+                <p className="px-2 py-1 text-xs font-medium text-muted-foreground">{actionGroup?.heading || 'AI actions'}</p>
                 <button
                   onClick={() => {
                     onClearAction();
@@ -334,7 +328,7 @@ export const ChatInput = memo(function ChatInput({
                   <SlidersHorizontal className="mt-0.5 size-3 text-muted-foreground" />
                   <span>
                     <span className="block text-xs font-medium">No tool</span>
-                    <span className="block text-[10px] leading-relaxed text-muted-foreground">Use general chat without an action mode.</span>
+                    <span className="block text-xs leading-relaxed text-muted-foreground">Use general chat without an action mode.</span>
                   </span>
                 </button>
                 {toolActions.map(action => (
@@ -349,15 +343,16 @@ export const ChatInput = memo(function ChatInput({
                     <span className="mt-0.5 text-muted-foreground">{getActionIcon(action.id)}</span>
                     <span className="min-w-0">
                       <span className="block text-xs font-medium">{action.label}</span>
-                      <span className="block text-[10px] leading-relaxed text-muted-foreground">{action.description}</span>
+                      <span className="block text-xs leading-relaxed text-muted-foreground">{action.description}</span>
                     </span>
                   </button>
                 ))}
               </div>
             </details>
           )}
-          <span className="ml-1 text-[10px] text-muted-foreground/50">{isStreaming ? 'Generating...' : 'Enter to send'}</span>
+          <span className="ml-1 text-xs text-muted-foreground">{isStreaming ? 'Generating...' : 'Enter to send'}</span>
           <Button
+            aria-label={isStreaming ? 'Stop generating' : 'Send message'}
             variant={isStreaming ? 'outline' : 'default'}
             size="icon"
             className="ml-auto size-8 rounded-full"

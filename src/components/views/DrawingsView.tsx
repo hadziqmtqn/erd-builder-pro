@@ -26,7 +26,7 @@ export const DrawingsView = React.memo(({
 
   if (showLoader) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
         <Loader2 className="w-6 h-6 text-primary animate-spin" />
         <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Opening drawing...</p>
       </div>
@@ -37,7 +37,7 @@ export const DrawingsView = React.memo(({
   if (!activeDrawing) return null;
 
   return (
-    <div className="flex-1 border rounded-xl overflow-hidden bg-background">
+    <div className="flex-1 border rounded-xl overflow-hidden bg-card">
       <ExcalidrawEditor 
         key={activeDrawingId} 
         drawing={activeDrawing} 

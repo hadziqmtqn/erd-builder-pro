@@ -47,9 +47,9 @@ export function StorageConfigTab() {
   if (!isDesktopApp) {
     return (
       <div className="p-4 md:p-8">
-        <Card className="border-border/50 bg-background/50 backdrop-blur-sm">
+        <Card className="border-border bg-pane">
           <CardContent className="py-12 text-center">
-            <HardDrive className="w-8 h-8 mx-auto text-muted-foreground/40" />
+            <HardDrive className="w-8 h-8 mx-auto text-muted-foreground" />
             <p className="text-muted-foreground mt-4 text-sm">
               Storage configuration is only available in the desktop app or CLI mode.
             </p>
@@ -171,7 +171,7 @@ export function StorageConfigTab() {
   if (isLoading) {
     return (
       <div className="p-4 md:p-8">
-        <Card className="border-border/50 bg-background/50 backdrop-blur-sm">
+        <Card className="border-border bg-pane">
           <CardContent className="py-12 text-center">
             <RefreshCw className="w-6 h-6 animate-spin mx-auto text-muted-foreground" />
             <p className="text-muted-foreground mt-4 text-sm">Loading storage configuration...</p>
@@ -187,10 +187,10 @@ export function StorageConfigTab() {
 
   return (
     <div className="p-6 space-y-6">
-      <Card className="border border-border/50 bg-background/50 backdrop-blur-sm shadow-lg">
-        <CardHeader className="border-b border-border/30 pb-6">
+      <Card className="border border-border bg-pane shadow-card">
+        <CardHeader className="border-b border-border pb-6">
           <div className="flex items-center gap-3">
-            <Cloud className="w-6 h-6 text-blue-500" />
+            <Cloud className="w-6 h-6 text-info" />
             <CardTitle className="text-xl md:text-2xl font-bold">Storage Configuration</CardTitle>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
@@ -201,9 +201,9 @@ export function StorageConfigTab() {
         <CardContent className="space-y-6 p-4 md:p-6">
           {/* Source Indicator */}
           {isFromEnv && (
-            <div className="flex items-center gap-3 p-3 rounded-lg bg-blue-500/10 border border-blue-500/20">
-              <Info className="w-4 h-4 text-blue-500 shrink-0" />
-              <p className="text-xs text-blue-600 dark:text-blue-400">
+            <div className="flex items-center gap-3 p-3 rounded-lg bg-info/10 border border-info/30">
+              <Info className="w-4 h-4 text-info shrink-0" />
+              <p className="text-xs text-info">
                 Pre-filled from environment variables. Save to override with custom settings.
               </p>
             </div>
@@ -213,8 +213,8 @@ export function StorageConfigTab() {
           {status.type && (
             <div className={`flex items-center gap-3 p-4 rounded-lg border ${
               status.type === 'success'
-                ? 'bg-green-500/10 border-green-500/20 text-green-600 dark:text-green-400'
-                : 'bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400'
+                ? 'bg-success/10 border-success/30 text-success'
+                : 'bg-destructive/10 border-destructive/30 text-destructive'
             }`}>
               {status.type === 'success' ? (
                 <CheckCircle2 className="w-5 h-5 shrink-0" />
@@ -227,7 +227,7 @@ export function StorageConfigTab() {
 
           {/* Storage Type */}
           <Field>
-            <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+            <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
               <HardDrive className="size-3" />
               Storage Provider
             </FieldLabel>
@@ -235,7 +235,7 @@ export function StorageConfigTab() {
               value={config.type}
               onValueChange={(val: 'r2' | 's3-compatible' | null, _ev) => val && updateField('type', val)}
             >
-              <SelectTrigger className="h-9 text-sm">
+              <SelectTrigger aria-label="Storage provider" className="h-8.5 text-sm">
                 <SelectValue>
                   {config.type === 'r2' ? (
                     <span className="flex items-center gap-2">
@@ -270,17 +270,18 @@ export function StorageConfigTab() {
           {/* R2-specific: Account ID */}
           {config.type === 'r2' && (
             <Field>
-              <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+              <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
                 <Globe className="size-3" />
                 Account ID
               </FieldLabel>
               <Input
+                aria-label="Account ID"
                 placeholder="Your Cloudflare R2 Account ID"
                 value={config.accountId || ''}
                 onChange={(e) => updateField('accountId', e.target.value)}
-                className="h-9 text-sm font-mono"
+                className="h-8.5 text-sm font-mono"
               />
-              <p className="text-[11px] text-muted-foreground/70 mt-1 px-1">
+              <p className="text-xs text-muted-foreground mt-1 px-1">
                 Found in your Cloudflare dashboard under R2 → Account ID.
               </p>
             </Field>
@@ -290,27 +291,29 @@ export function StorageConfigTab() {
           {config.type === 's3-compatible' && (
             <>
               <Field>
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
                   <Globe className="size-3" />
                   Endpoint URL
                 </FieldLabel>
                 <Input
+                  aria-label="Endpoint URL"
                   placeholder="https://s3.us-east-1.amazonaws.com"
                   value={config.endpoint || ''}
                   onChange={(e) => updateField('endpoint', e.target.value)}
-                  className="h-9 text-sm font-mono"
+                  className="h-8.5 text-sm font-mono"
                 />
               </Field>
               <Field>
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
                   <Globe className="size-3" />
                   Region
                 </FieldLabel>
                 <Input
+                  aria-label="Region"
                   placeholder="us-east-1"
                   value={config.region || ''}
                   onChange={(e) => updateField('region', e.target.value)}
-                  className="h-9 text-sm font-mono"
+                  className="h-8.5 text-sm font-mono"
                 />
               </Field>
             </>
@@ -318,22 +321,24 @@ export function StorageConfigTab() {
 
           {/* Access Key ID */}
           <Field>
-            <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+            <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
               <KeyRound className="size-3" />
               Access Key ID
             </FieldLabel>
             <div className="relative">
               <Input
+                aria-label="Access key ID"
                 type={showAccessKey ? 'text' : 'password'}
                 placeholder="Your access key ID"
                 value={config.accessKeyId}
                 onChange={(e) => updateField('accessKeyId', e.target.value)}
-                className="h-9 text-sm font-mono pr-10"
+                className="h-8.5 text-sm font-mono pr-10"
               />
               <button
+                aria-label={showAccessKey ? 'Hide access key ID' : 'Show access key ID'}
                 type="button"
                 onClick={() => setShowAccessKey(!showAccessKey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground transition-colors"
               >
                 {showAccessKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -342,22 +347,24 @@ export function StorageConfigTab() {
 
           {/* Secret Access Key */}
           <Field>
-            <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+            <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
               <KeyRound className="size-3" />
               Secret Access Key
             </FieldLabel>
             <div className="relative">
               <Input
+                aria-label="Secret access key"
                 type={showSecret ? 'text' : 'password'}
                 placeholder="Your secret access key"
                 value={config.secretAccessKey}
                 onChange={(e) => updateField('secretAccessKey', e.target.value)}
-                className="h-9 text-sm font-mono pr-10"
+                className="h-8.5 text-sm font-mono pr-10"
               />
               <button
+                aria-label={showSecret ? 'Hide secret access key' : 'Show secret access key'}
                 type="button"
                 onClick={() => setShowSecret(!showSecret)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground transition-colors"
               >
                 {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -366,31 +373,33 @@ export function StorageConfigTab() {
 
           {/* Bucket Name */}
           <Field>
-            <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+            <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
               <FolderOpen className="size-3" />
               Bucket Name
             </FieldLabel>
             <Input
+              aria-label="Bucket name"
               placeholder="your-bucket-name"
               value={config.bucketName}
               onChange={(e) => updateField('bucketName', e.target.value)}
-              className="h-9 text-sm font-mono"
+              className="h-8.5 text-sm font-mono"
             />
           </Field>
 
           {/* Public URL (optional) */}
           <Field>
-            <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+            <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
               <Link className="size-3" />
               Public URL (optional)
             </FieldLabel>
             <Input
+              aria-label="Public URL"
               placeholder="https://cdn.yourdomain.com"
               value={config.publicUrl || ''}
               onChange={(e) => updateField('publicUrl', e.target.value)}
-              className="h-9 text-sm font-mono"
+              className="h-8.5 text-sm font-mono"
             />
-            <p className="text-[11px] text-muted-foreground/70 mt-1 px-1">
+            <p className="text-xs text-muted-foreground mt-1 px-1">
               {config.type === 's3-compatible'
                 ? 'Optional. If set, overrides the auto-constructed endpoint URL. Useful for custom CDN/domain. If empty, URL is built from Endpoint + Bucket.'
                 : 'Optional public URL prefix for direct image access (e.g., custom domain or CDN). If empty, R2 public URL is auto-constructed.'
@@ -399,12 +408,12 @@ export function StorageConfigTab() {
           </Field>
         </CardContent>
 
-        <CardFooter className="bg-muted/5 border-t border-border/30 p-4 md:px-6 md:py-4 flex flex-col sm:flex-row gap-3 sm:justify-end">
+        <CardFooter className="bg-muted/50 border-t border-border p-4 md:px-6 md:py-4 flex flex-col sm:flex-row gap-3 sm:justify-end">
           <button
             type="button"
             onClick={handleTest}
             disabled={isTesting || !config.bucketName || !config.accessKeyId || !config.secretAccessKey}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border text-sm font-medium whitespace-nowrap transition-colors h-10 px-4 bg-background hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border text-sm font-medium whitespace-nowrap transition-colors h-8.5 px-4 bg-card hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none"
           >
             {isTesting ? (
               <>

@@ -253,13 +253,13 @@ export default function PropertiesPanel({
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="shrink-0 border-b border-border bg-background px-4 py-3">
+      <div className="shrink-0 border-b border-border bg-pane px-4 py-3">
         <div className="mb-3 flex min-w-0 items-center gap-2 text-xs">
           {onBackToTables ? <>
             <button type="button" onClick={onBackToTables} className="flex shrink-0 items-center gap-1 font-medium text-muted-foreground hover:text-foreground">
               <ArrowLeft className="size-3.5" /> Tables
             </button>
-            <span className="text-muted-foreground/50">/</span>
+            <span className="text-muted-foreground">/</span>
             <span className="truncate font-medium text-foreground">{editingEntity.name}</span>
           </> : <span className="truncate font-medium text-foreground">{editingEntity.name}</span>}
           <Button
@@ -299,7 +299,7 @@ export default function PropertiesPanel({
               className={cn(
                 'flex flex-1 items-center justify-center rounded-md px-3 py-2 text-xs font-semibold transition-colors',
                 activeEditorTab === value
-                  ? 'bg-background text-foreground shadow-sm'
+                  ? 'bg-card text-foreground shadow-segment'
                   : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
               )}
             >
@@ -321,42 +321,44 @@ export default function PropertiesPanel({
         />
       ) : (
       <>
-      <div className="shrink-0 bg-background pt-6 px-6 pb-4 border-b border-border/50 shadow-sm z-10">
+      <div className="shrink-0 bg-pane pt-6 px-6 pb-4 border-b border-border shadow-pane z-10">
         {/* Entity Settings */}
         <section className="space-y-4">
           <div className="space-y-2">
-            <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Table Name</Label>
+            <Label className="text-xs font-bold uppercase text-muted-foreground">Table Name</Label>
             <div className="relative">
               <Type className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-10" />
               <Input
+                aria-label="Table name"
                 type="text"
                 value={editingEntity.name}
                 onChange={(e) => handleEntityNameChange(e.target.value)}
                 onBlur={() => syncWithParent(editingEntity)}
                 data-table-name-input={editingEntity.id}
-                className="pl-10 h-10 transition-all focus:ring-1"
+                className="pl-10 h-8.5 transition-colors focus:ring-1"
               />
             </div>
           </div>
 
           <div className="space-y-2">
-            <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Theme Color</Label>
+            <Label className="text-xs font-bold uppercase text-muted-foreground">Theme Color</Label>
             <div className="flex flex-wrap gap-2 pt-1">
               {THEME_COLORS.map(color => (
                 <button
+                  aria-label={`Use table color ${color}`}
                   key={color}
                   onClick={() => handleColorChange(color)}
                   className={cn(
-                    "w-7 h-7 rounded-full border-2 transition-all shadow-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                    editingEntity.color === color ? "border-foreground scale-110 shadow-md" : "border-transparent hover:scale-105"
+                    "w-7 h-7 rounded-full border-2 transition-colors ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                    editingEntity.color === color ? "border-foreground scale-110 shadow-card" : "border-transparent hover:scale-105"
                   )}
                   style={{ backgroundColor: color }}
                 />
               ))}
               <label
                 className={cn(
-                  "relative w-7 h-7 rounded-full border-2 transition-all shadow-sm cursor-pointer ring-offset-background focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
-                  !THEME_COLORS.includes(editingEntity.color) ? "border-foreground scale-110 shadow-md" : "hover:scale-105"
+                  "relative w-7 h-7 rounded-full border-2 transition-colors cursor-pointer ring-offset-background focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
+                  !THEME_COLORS.includes(editingEntity.color) ? "border-foreground scale-110 shadow-card" : "hover:scale-105"
                 )}
                 style={{
                   borderColor: !THEME_COLORS.includes(editingEntity.color) ? undefined : editingEntity.color,
@@ -365,6 +367,7 @@ export default function PropertiesPanel({
                 title="Custom color"
               >
                 <Input
+                  aria-label="Custom table color"
                   type="color"
                   value={editingEntity.color}
                   onChange={(e) => handleColorChange(e.target.value)}
@@ -377,14 +380,15 @@ export default function PropertiesPanel({
       </div>
 
       {/* Columns Settings Header */}
-      <div className="shrink-0 flex items-center justify-between bg-popover/95 py-2 px-6 border-b border-border/50 z-10 shadow-sm">
+      <div className="shrink-0 flex items-center justify-between bg-popover/95 py-2 px-6 border-b border-border z-10 shadow-pane">
           <div className="flex items-center gap-2">
-            <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Columns ({editingEntity.columns.length})</Label>
+            <Label className="text-xs font-bold uppercase text-muted-foreground">Columns ({editingEntity.columns.length})</Label>
             <Button
+              aria-label="Normalize (PKs to top)"
               variant="ghost"
               size="icon"
               onClick={normalizeColumns}
-              className="h-6 w-6 text-muted-foreground hover:text-primary transition-colors"
+              className="size-7 text-muted-foreground hover:text-primary transition-colors"
               title="Normalize (PKs to top)"
             >
               <Wand2 className="w-3.5 h-3.5" />
@@ -392,7 +396,7 @@ export default function PropertiesPanel({
             <Popover open={auditColumnMenuOpen} onOpenChange={setAuditColumnMenuOpen}>
               <PopoverTrigger
                 render={
-                  <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-primary" title="Generate audit columns" aria-label="Generate audit columns">
+                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-primary" title="Generate audit columns" aria-label="Generate audit columns">
                     <Clock3 className="w-3.5 h-3.5" />
                   </Button>
                 }
@@ -413,7 +417,7 @@ export default function PropertiesPanel({
                           onCheckedChange={checked => setAuditColumnSelection(current => ({ ...current, [column.name]: checked === true }))}
                         />
                         <span className={cn(exists && 'text-muted-foreground line-through')}>{column.name}</span>
-                        {exists && <span className="ml-auto text-[10px] text-muted-foreground">Exists</span>}
+                        {exists && <span className="ml-auto text-xs text-muted-foreground">Exists</span>}
                       </label>
                     );
                   })}
@@ -424,9 +428,9 @@ export default function PropertiesPanel({
               </PopoverContent>
             </Popover>
           </div>
-          <Button 
+          <Button aria-label="Add column" 
             onClick={addColumn}
-            className="h-8 w-8 rounded-full shadow-sm hover:shadow-md transition-all bg-white text-black hover:bg-white/90"
+            className="size-8 rounded-full hover:shadow-card transition bg-primary text-primary-foreground hover:bg-primary/90"
             size="icon"
           >
             <Plus className="w-4 h-4" />
@@ -440,7 +444,7 @@ export default function PropertiesPanel({
               key={col.id}
               data-column-id={col.id}
               className={cn(
-                'gap-1 p-2 bg-muted/10 border border-border/30 shadow-none hover:border-primary/30 transition-all',
+                'gap-1 p-2 bg-muted/50 border border-border shadow-none hover:border-primary/30 transition',
                 draggedColumnId === col.id && 'opacity-50',
                 dropTarget?.id === col.id && dropTarget.position === 'before' && 'border-t-2 border-t-primary',
                 dropTarget?.id === col.id && dropTarget.position === 'after' && 'border-b-2 border-b-primary',
@@ -455,12 +459,13 @@ export default function PropertiesPanel({
                   onPointerMove={handleColumnPointerMove}
                   onPointerUp={(event) => handleColumnPointerUp(event, col.id)}
                   onPointerCancel={clearColumnDrag}
-                  className="h-7 w-6 shrink-0 touch-none select-none cursor-grab rounded text-muted-foreground hover:bg-primary/10 hover:text-primary active:cursor-grabbing"
+                  className="h-7 w-6 shrink-0 touch-none select-none cursor-grab rounded-sm text-muted-foreground hover:bg-primary/10 hover:text-primary active:cursor-grabbing"
                 >
                   <GripVertical className="mx-auto h-4 w-4" />
                 </button>
 
                 <Input
+                  aria-label={`Name of column ${col.name}`}
                   ref={(el) => {
                     if (el && col.id === lastAddedIdRef.current) {
                       el.focus();
@@ -472,9 +477,10 @@ export default function PropertiesPanel({
                   value={col.name}
                   onChange={(e) => updateColumnLocal(col.id, { name: e.target.value }, withColumn(col.id, { name: e.target.value.trim() }))}
                   onBlur={(e) => updateColumnSync(col.id, { name: e.target.value.trim() })}
-                  className="h-8 min-w-0 flex-1 text-xs font-bold bg-background/50 border-border/50 focus-visible:ring-1 shadow-sm transition-all"
+                  className="h-8 min-w-0 flex-1 text-xs font-bold bg-card border-border focus-visible:ring-1 transition-colors"
                 />
                 <Button
+                  aria-label="Delete column"
                   variant="ghost"
                   size="icon"
                   onClick={() => setConfirmModal({
@@ -486,7 +492,7 @@ export default function PropertiesPanel({
                       setConfirmModal(prev => ({ ...prev, isOpen: false }));
                     }
                   })}
-                  className="h-8 w-8 text-destructive/70 hover:text-destructive hover:bg-destructive/10 shrink-0"
+                  className="size-8 text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
                   title="Delete column"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -509,6 +515,7 @@ export default function PropertiesPanel({
 
                 {supportsColumnLength(col.type) && (
                   <Input
+                    aria-label={`Maximum length of ${col.name}`}
                     type="number"
                     min={1}
                     value={col.max_length ?? ''}
@@ -518,13 +525,14 @@ export default function PropertiesPanel({
                     }}
                     onBlur={(e) => updateColumnSync(col.id, { max_length: optionalInt(e.target.value) })}
                     placeholder="Max"
-                    className="h-8 px-2 text-[10px] bg-background/50 border-border/50"
+                    className="h-8 px-2 text-xs bg-card border-border"
                   />
                 )}
 
                 {supportsNumericPrecision(col.type) && (
                   <>
                   <Input
+                    aria-label={`Precision of ${col.name}`}
                     type="number"
                     min={1}
                     value={col.numeric_precision ?? ''}
@@ -534,9 +542,10 @@ export default function PropertiesPanel({
                     }}
                     onBlur={(e) => updateColumnSync(col.id, { numeric_precision: optionalInt(e.target.value) })}
                     placeholder="Prec"
-                    className="h-8 px-2 text-[10px] bg-background/50 border-border/50"
+                    className="h-8 px-2 text-xs bg-card border-border"
                   />
                   <Input
+                    aria-label={`Scale of ${col.name}`}
                     type="number"
                     min={0}
                     value={col.numeric_scale ?? ''}
@@ -546,7 +555,7 @@ export default function PropertiesPanel({
                     }}
                     onBlur={(e) => updateColumnSync(col.id, { numeric_scale: optionalInt(e.target.value) })}
                     placeholder="Scale"
-                    className="h-8 px-2 text-[10px] bg-background/50 border-border/50"
+                    className="h-8 px-2 text-xs bg-card border-border"
                   />
                   </>
                 )}
@@ -556,8 +565,8 @@ export default function PropertiesPanel({
                   size="icon"
                   onClick={() => updateColumnSync(col.id, { is_pk: !col.is_pk }, true)}
                   className={cn(
-                    "h-8 w-8 transition-all",
-                    col.is_pk ? "bg-yellow-500 hover:bg-yellow-600 text-white" : "text-muted-foreground hover:text-foreground bg-background/50"
+                    "size-8 transition-colors",
+                    col.is_pk ? "bg-primary hover:bg-primary/90 text-primary-foreground" : "text-muted-foreground hover:text-foreground bg-card"
                   )}
                   title={col.is_pk ? COLUMN_HINTS.primaryKeyOn : COLUMN_HINTS.primaryKeyOff}
                   aria-label={`Primary key: ${col.name}`}
@@ -571,8 +580,8 @@ export default function PropertiesPanel({
                   size="icon"
                   onClick={() => updateColumnSync(col.id, { is_nullable: !Boolean(col.is_nullable) }, true)}
                   className={cn(
-                    "h-8 w-8 transition-all",
-                    !col.is_nullable ? "bg-primary hover:bg-primary/90 text-primary-foreground" : "text-muted-foreground hover:text-foreground bg-background/50"
+                    "size-8 transition-colors",
+                    !col.is_nullable ? "bg-primary hover:bg-primary/90 text-primary-foreground" : "text-muted-foreground hover:text-foreground bg-card"
                   )}
                   title={col.is_nullable ? COLUMN_HINTS.requiredOff : COLUMN_HINTS.requiredOn}
                   aria-label={`Required: ${col.name}`}
@@ -597,10 +606,10 @@ export default function PropertiesPanel({
                         size="icon"
                         aria-expanded={openAttributeColumnId === col.id}
                         className={cn(
-                          "h-8 w-8 transition-colors",
+                          "size-8 transition-colors",
                           openAttributeColumnId === col.id
                             ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
-                            : "text-muted-foreground hover:text-foreground bg-background/50",
+                            : "text-muted-foreground hover:text-foreground bg-card",
                           col.comment && openAttributeColumnId !== col.id && "border-primary/60",
                         )}
                         title="More column settings: unique, default value, comment"
@@ -620,11 +629,11 @@ export default function PropertiesPanel({
                         />
                         Unique
                       </label>
-                      <p className="pl-6 text-[11px] leading-snug text-muted-foreground">{COLUMN_HINTS.unique}</p>
+                      <p className="pl-6 text-xs leading-snug text-muted-foreground">{COLUMN_HINTS.unique}</p>
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor={`default-${col.id}`} className="text-xs text-muted-foreground">Default value</Label>
-                      <p className="text-[11px] leading-snug text-muted-foreground">{COLUMN_HINTS.defaultValue}</p>
+                      <p className="text-xs leading-snug text-muted-foreground">{COLUMN_HINTS.defaultValue}</p>
                       <Input
                         id={`default-${col.id}`}
                         value={col.default_value ?? (Boolean(col.is_nullable) ? 'NULL' : '')}
@@ -636,7 +645,7 @@ export default function PropertiesPanel({
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor={`comment-${col.id}`} className="text-xs text-muted-foreground">Comment</Label>
-                      <p className="text-[11px] leading-snug text-muted-foreground">{COLUMN_HINTS.comment}</p>
+                      <p className="text-xs leading-snug text-muted-foreground">{COLUMN_HINTS.comment}</p>
                       <Textarea
                         id={`comment-${col.id}`}
                         value={col.comment || ''}
@@ -652,12 +661,13 @@ export default function PropertiesPanel({
 
               {col.type === 'ENUM' && (
                 <Input
+                  aria-label={`Values of ${col.name}`}
                   type="text"
                   value={col.enum_values || ''}
                   onChange={(e) => updateColumnLocal(col.id, { enum_values: e.target.value })}
                   onBlur={() => syncWithParent(editingEntity)}
                   placeholder="Enum values: active, inactive..."
-                  className="h-8 text-[10px] bg-background/50 border-border/50"
+                  className="h-8 text-xs bg-card border-border"
                 />
               )}
 

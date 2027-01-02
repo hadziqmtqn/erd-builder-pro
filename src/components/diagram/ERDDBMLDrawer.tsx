@@ -207,7 +207,7 @@ export const ERDDBMLDrawer = memo(function ERDDBMLDrawer({ open, onClose }: { op
       aria-label="DBML drawer"
       aria-hidden={!open || undefined}
       style={{ height: `${height}%` }}
-      className={cn('nowheel nodrag absolute inset-x-2 bottom-2 z-30 flex flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-2xl', !open && 'hidden')}
+      className={cn('nowheel nodrag absolute inset-x-2 bottom-2 z-30 flex flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-float', !open && 'hidden')}
     >
       <div
         role="separator"

@@ -468,7 +468,7 @@ export const BackupsView = () => {
   const [_tab, setTab] = useState<"histories" | "settings">("histories");
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 border rounded-xl bg-background overflow-hidden">
+    <div className="flex-1 flex flex-col min-h-0 border rounded-xl bg-card overflow-hidden">
       {/* Header Area */}
       <div className="p-6 border-b shrink-0">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
@@ -483,6 +483,7 @@ export const BackupsView = () => {
             {isSqliteInstall && (
               <>
                 <input
+                  aria-label="Choose a backup file"
                   ref={importFileRef}
                   type="file"
                   accept=".db,.sqlite,.sqlite3,.sql,.sql.gz"
@@ -503,6 +504,7 @@ export const BackupsView = () => {
               </>
             )}
             <Button
+                aria-label="Refresh backups"
                 variant="outline"
                 size="sm"
                 onClick={fetchBackups}
@@ -530,8 +532,8 @@ export const BackupsView = () => {
 
       <div className="px-6 pt-3 pb-3 border-b shrink-0">
         <div className="flex gap-1 bg-muted border border-border rounded-lg p-1 w-fit">
-          <button onClick={() => setTab("histories")} className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-all ${_tab === "histories" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Histories</button>
-          <button onClick={() => setTab("settings")} className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-all ${_tab === "settings" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Settings</button>
+          <button onClick={() => setTab("histories")} className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${_tab === "histories" ? "bg-card text-foreground shadow-segment" : "text-muted-foreground hover:text-foreground"}`}>Histories</button>
+          <button onClick={() => setTab("settings")} className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${_tab === "settings" ? "bg-card text-foreground shadow-segment" : "text-muted-foreground hover:text-foreground"}`}>Settings</button>
         </div>
       </div>
 
@@ -541,7 +543,7 @@ export const BackupsView = () => {
           it lets the user pick a local filesystem folder. In web / Supabase
           mode backups are stored in R2 and the folder setting is irrelevant. */}
       {isTauri && folderSettings?.supports_local_folder && (
-        <div className="px-6 py-3 border-b bg-muted/30 shrink-0">
+        <div className="px-6 py-3 border-b bg-muted/50 shrink-0">
           {isEditingFolder ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -550,6 +552,7 @@ export const BackupsView = () => {
               </div>
               <div className="flex items-center gap-2">
                 <Input
+                  aria-label="Backup folder path"
                   value={folderDraft}
                   onChange={(e) => setFolderDraft(e.target.value)}
                   placeholder="Target folder path (e.g. /Users/john/Documents/Backups)"
@@ -601,8 +604,8 @@ export const BackupsView = () => {
                 </Button>
               </div>
               {folderSettings?.default_folder && folderDraft !== folderSettings.default_folder && (
-                <p className="text-[11px] text-muted-foreground">
-                  Default location: <code className="text-[11px] font-mono">{folderSettings.default_folder}</code>
+                <p className="text-xs text-muted-foreground">
+                  Default location: <code className="text-xs font-mono">{folderSettings.default_folder}</code>
                 </p>
               )}
             </div>
@@ -613,7 +616,7 @@ export const BackupsView = () => {
                   <Folder className="w-3.5 h-3.5 shrink-0" />
                   <span className="font-medium text-foreground/80">Storage location</span>
                   {folderSettings?.custom_folder && (
-                    <Badge variant="outline" className="text-[10px] h-4 px-1.5 bg-amber-500/10 text-amber-600 border-amber-500/20">
+                    <Badge variant="outline" className="text-xs h-5 px-1.5 bg-warning/10 text-warning border-warning/30">
                       Custom
                     </Badge>
                   )}
@@ -712,13 +715,13 @@ export const BackupsView = () => {
                       </TableCell>
                       <TableCell className="text-center">
                         {backup.status === 'completed' && (
-                          <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 gap-1.5">
+                          <Badge variant="outline" className="bg-success/10 text-success border-success/30 gap-1.5">
                             <CheckCircle2 className="w-3 h-3" />
                             Completed
                           </Badge>
                         )}
                         {backup.status === 'pending' && (
-                          <Badge variant="outline" className="bg-blue-500/10 text-blue-500 border-blue-500/20 gap-1.5">
+                          <Badge variant="outline" className="bg-info/10 text-info border-info/30 gap-1.5">
                             <Loader2 className="w-3 h-3 animate-spin" />
                             {backup.name.startsWith('PreRestore_') ? 'Creating safety backup' : 'Processing'}
                           </Badge>
@@ -734,17 +737,17 @@ export const BackupsView = () => {
                         {backup.destinations ? (
                           <div className="flex items-center justify-center gap-1.5">
                             {backup.destinations.split(',').map(d => (
-                              <Badge key={d} variant="outline" className={`text-[10px] h-5 px-1.5 gap-1 ${
+                              <Badge key={d} variant="outline" className={`text-xs h-5 px-1.5 gap-1 ${
                                 d === 'cloud'
-                                  ? 'bg-blue-500/10 text-blue-500 border-blue-500/20'
-                                  : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                                  ? 'bg-info/10 text-info border-info/30'
+                                  : 'bg-warning/10 text-warning border-warning/30'
                               }`}>
                                 {d === 'cloud' ? 'Cloud' : 'Local'}
                               </Badge>
                             ))}
                           </div>
                         ) : (
-                          <span className="text-muted-foreground/50 text-xs">—</span>
+                          <span className="text-muted-foreground text-xs">—</span>
                         )}
                       </TableCell>
                       <TableCell className="text-center text-xs text-muted-foreground">
@@ -755,7 +758,7 @@ export const BackupsView = () => {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className={`h-8 w-8 ${backup.status === 'completed' && backup.file_path ? 'text-primary hover:text-primary hover:bg-primary/10' : 'text-muted-foreground opacity-50'}`}
+                            className={`size-8 ${backup.status === 'completed' && backup.file_path ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground opacity-50'}`}
                             disabled={backup.status !== 'completed' || !backup.file_path}
                             onClick={() => void handleDownload(backup)}
                             title={
@@ -781,7 +784,7 @@ export const BackupsView = () => {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className={`h-8 w-8 ${backup.status === 'completed' && backup.file_path && !restoreInProgress ? 'text-amber-600 hover:text-amber-700 hover:bg-amber-500/10 dark:text-amber-500 dark:hover:text-amber-400' : 'text-muted-foreground opacity-50'}`}
+                            className={`size-8 ${backup.status === 'completed' && backup.file_path && !restoreInProgress ? 'text-warning hover:bg-warning/10' : 'text-muted-foreground opacity-50'}`}
                             disabled={backup.status !== 'completed' || !backup.file_path || restoreInProgress}
                             onClick={() => openRestoreDialog(backup)}
                             title={
@@ -817,11 +820,12 @@ export const BackupsView = () => {
               </p>
               <div className="flex items-center gap-2">
                 <Button
+                  aria-label="Previous page"
                   variant="outline"
                   size="sm"
                   disabled={page === 0 || loading}
                   onClick={() => setPage(p => p - 1)}
-                  className="h-8 w-8 p-0"
+                  className="size-8 p-0"
                 >
                   <ChevronLeft size={16} />
                 </Button>
@@ -840,7 +844,7 @@ export const BackupsView = () => {
                         variant={page === pageNum ? "default" : "ghost"}
                         size="sm"
                         onClick={() => setPage(pageNum)}
-                        className="h-8 w-8 p-0 text-xs"
+                        className="size-8 p-0 text-xs"
                       >
                         {pageNum + 1}
                       </Button>
@@ -849,11 +853,12 @@ export const BackupsView = () => {
                 </div>
 
                 <Button
+                  aria-label="Next page"
                   variant="outline"
                   size="sm"
                   disabled={page >= totalPages - 1 || loading}
                   onClick={() => setPage(p => p + 1)}
-                  className="h-8 w-8 p-0"
+                  className="size-8 p-0"
                 >
                   <ChevronRight size={16} />
                 </Button>

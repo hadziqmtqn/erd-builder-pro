@@ -81,7 +81,7 @@ function NotificationPopover({ placement, activeTeamId, onSelectWorkspace }: Pro
               <Bell aria-hidden="true" />
               {/* The rail hides SidebarMenuBadge, so a small count on the icon (up to 9+) marks unread there. It stays inside the 32px button. */}
               {unreadCount > 0 && (
-                <Badge aria-hidden="true" data-rail-count="" variant="default" className="absolute -right-1.5 -top-1.5 hidden h-4 min-w-4 px-0.5 text-[10px] leading-none ring-2 ring-sidebar group-data-[collapsible=icon]:inline-flex">
+                <Badge aria-hidden="true" data-rail-count="" variant="default" className="absolute -right-1.5 -top-1.5 hidden h-4 min-w-4 px-0.5 text-xs leading-none ring-2 ring-sidebar group-data-[collapsible=icon]:inline-flex">
                   {unreadCount > 9 ? "9+" : unreadCount}
                 </Badge>
               )}
@@ -99,7 +99,7 @@ function NotificationPopover({ placement, activeTeamId, onSelectWorkspace }: Pro
           >
             <Bell aria-hidden="true" />
             {unreadCount > 0 && (
-              <Badge variant="default" className="absolute -right-1 -top-1 h-4 min-w-4 px-1 text-[10px] leading-none">
+              <Badge variant="default" className="absolute -right-1 -top-1 h-5 min-w-4 px-1 text-xs leading-none">
                 {count}
               </Badge>
             )}
@@ -125,7 +125,7 @@ function NotificationPopover({ placement, activeTeamId, onSelectWorkspace }: Pro
             Mark all as read
           </Button>
         </div>
-        <div ref={scopeTabs} className="shrink-0 border-b border-border/70 px-3 py-2">
+        <div ref={scopeTabs} className="shrink-0 border-b border-border px-3 py-2">
           <Tabs value={scope} onValueChange={(value) => setScope(value as NotificationScope)} className="w-full">
             <TabsList className="mx-auto">
               <TabsTrigger value="all">All</TabsTrigger>
@@ -151,12 +151,12 @@ function NotificationPopover({ placement, activeTeamId, onSelectWorkspace }: Pro
             <ul className="pb-1">
               {groups.map((group) => (
                 <li key={group.key}>
-                  <h3 className="sticky top-0 z-10 bg-popover px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <h3 className="sticky top-0 z-10 bg-popover px-3 pb-1 pt-2 text-xs font-semibold uppercase text-muted-foreground">
                     {group.label}
                   </h3>
                   {group.projects.map((project) => (
                     <section key={project.key} aria-label={project.label ?? group.label}>
-                      {project.label && <p className="truncate px-3 pt-1 text-[11px] font-medium text-muted-foreground">{project.label}</p>}
+                      {project.label && <p className="truncate px-3 pt-1 text-xs font-medium text-muted-foreground">{project.label}</p>}
                       <ul>
                         {project.items.map((item) => (
                           <li key={item.id}>
@@ -179,7 +179,7 @@ function NotificationPopover({ placement, activeTeamId, onSelectWorkspace }: Pro
     <SidebarMenuItem>
       {popover}
       {unreadCount > 0 && (
-        <SidebarMenuBadge aria-hidden="true" className="rounded-full bg-primary text-[10px] text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">
+        <SidebarMenuBadge aria-hidden="true" className="rounded-full bg-primary text-xs text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">
           {count}
         </SidebarMenuBadge>
       )}
@@ -204,7 +204,7 @@ function NotificationRow({ item, clickable, onOpen, onMarkRead }: {
         {unread && <span className="sr-only">Unread</span>}
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1.5">
-        <time dateTime={item.createdAt} className="text-[11px] text-muted-foreground">{shortCommentTime(item.createdAt)}</time>
+        <time dateTime={item.createdAt} className="text-xs text-muted-foreground">{shortCommentTime(item.createdAt)}</time>
         {unread && <span aria-hidden="true" className="size-2 rounded-full bg-primary" />}
       </span>
     </>
@@ -214,7 +214,7 @@ function NotificationRow({ item, clickable, onOpen, onMarkRead }: {
       <button
         type="button"
         onClick={() => onOpen(item)}
-        className={cn("flex w-full items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", unread && "bg-primary/5")}
+        className={cn("flex w-full items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", unread && "bg-primary/5")}
       >
         {body}
       </button>

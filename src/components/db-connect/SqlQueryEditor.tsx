@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { sql as sqlLang } from '@codemirror/lang-sql';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { codeEditorTheme } from '@/lib/codemirror-theme';
 import { Prec } from '@codemirror/state';
 import { keymap, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { runnableSql } from './data-query-state';
@@ -170,7 +170,7 @@ export function SqlQueryEditor({ value, tables, resolvedTheme, editorRef, onChan
       <CodeMirror
         value={value}
         height="100%"
-        theme={resolvedTheme === 'dark' ? oneDark : undefined}
+        theme={codeEditorTheme(resolvedTheme)}
         basicSetup={basicSetup}
         extensions={editorExtensions}
         onCreateEditor={view => { editorRef.current = view; }}
@@ -183,7 +183,7 @@ export function SqlQueryEditor({ value, tables, resolvedTheme, editorRef, onChan
           role="listbox"
           aria-label="SQL suggestions"
           style={{ top: suggestionPosition.top, left: suggestionPosition.left }}
-          className="absolute z-20 max-h-44 w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+          className="absolute z-20 max-h-44 w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-float"
         >
           {suggestions.map((suggestion, index) => (
             <button
@@ -191,14 +191,14 @@ export function SqlQueryEditor({ value, tables, resolvedTheme, editorRef, onChan
               type="button"
               role="option"
               aria-selected={index === selectedIndex}
-              className={`flex w-full items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-xs ${index === selectedIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60'}`}
+              className={`flex w-full items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-left text-xs ${index === selectedIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
               onMouseDown={event => {
                 event.preventDefault();
                 applySuggestion(suggestion);
               }}
             >
               <span className="truncate font-mono">{suggestion.label}</span>
-              <span className="shrink-0 text-[10px] text-muted-foreground">{suggestion.detail || suggestion.type}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{suggestion.detail || suggestion.type}</span>
             </button>
           ))}
         </div>

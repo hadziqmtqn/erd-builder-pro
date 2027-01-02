@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Database, FileText, GitBranch, PenTool, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
 import { toast } from 'sonner';
@@ -14,13 +14,12 @@ import { UnsavedChangesError } from '@/lib/failed-saves';
 import { NativeFileSession, type FileSession } from './NativeFileSession';
 import { ProjectFileTabs } from './ProjectFileTabs';
 import { ReadOnlyFileNotice } from './ReadOnlyFileNotice';
+import { FileTypeIcon } from './FileTypeIcon';
 import { Button } from './ui/button';
 import { AlertDialog, AlertDialogContent, AlertDialogBody, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter } from './ui/alert-dialog';
 
 // Pane headers and the replace dialog name each file's kind with the same icon and label as its tab (ERD-007.4).
-const PANE_KIND: Record<PaneFile['type'], { icon: typeof FileText; label: string }> = {
-  notes: { icon: FileText, label: 'Notes' }, erd: { icon: Database, label: 'ERD Builder' }, flowchart: { icon: GitBranch, label: 'Flowchart' }, drawings: { icon: PenTool, label: 'Drawings' },
-};
+const PANE_LABEL: Record<PaneFile['type'], string> = { notes: 'Notes', erd: 'ERD Builder', flowchart: 'Flowchart', drawings: 'Drawings' };
 
 export function FileWorkspace({ children, root, mainAI, teamState, discussionTarget, onFocusedSession, paneAIRef }: {
   children: ReactNode; root: WorkspaceContextValue; mainAI: AIActionContextValue; teamState: unknown; discussionTarget: HTMLElement | null; onFocusedSession: (session: FileSession | null) => void;
@@ -281,7 +280,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
           if (!sessionScope) { sessionScope = { active: { current: focused === key }, host: { current: null } }; scopes.current.set(key, sessionScope); }
           return <div key={key} className={split ? 'contents' : focused === key ? 'contents' : 'hidden'}>
             {split && index === 1 && <div role="separator" aria-label="Resize editors" aria-orientation="vertical" aria-valuemin={30} aria-valuemax={70} aria-valuenow={Math.round(percent)} tabIndex={0}
-              className="w-2 shrink-0 cursor-col-resize touch-none border-x bg-muted/30 focus-visible:bg-accent"
+              className="w-2 shrink-0 cursor-col-resize touch-none border-x bg-muted/50 focus-visible:bg-accent"
               onPointerDown={event => { dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); }}
               onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setPercent(value => Math.max(30, Math.min(70, value + (event.key === 'ArrowLeft' ? -2 : 2)))); } }} />}
             <section data-file-session={key} data-active={focused === key} aria-label={titleOf(file)} {...inertWhileBusy}
@@ -291,7 +290,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
               // which file the header Actions, Share and History act on (BUG-049).
               className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden${split ? ` rounded-lg border-2 ${focused === key ? 'border-foreground' : 'border-transparent'}` : ''}`} style={split ? { width: index === 0 ? `${percent}%` : undefined, flex: index === 1 ? 1 : undefined } : { flex: 1 }}>
               {split && <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 text-sm">
-                <span className="flex min-w-0 items-center gap-2">{(() => { const Kind = PANE_KIND[file.type]; return <Kind.icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />; })()}<span className="truncate">{titleOf(file)}</span><span className="shrink-0 text-xs text-muted-foreground">{PANE_KIND[file.type].label}</span></span><Button variant="ghost" size="icon-sm" aria-label={`Close pane: ${titleOf(file)}`} data-pane-close disabled={busy} onClick={() => close(file)}><X /></Button>
+                <span className="flex min-w-0 items-center gap-2"><FileTypeIcon type={file.type} /><span className="truncate">{titleOf(file)}</span><span className="shrink-0 text-xs text-muted-foreground">{PANE_LABEL[file.type]}</span></span><Button variant="ghost" size="icon-sm" aria-label={`Close pane: ${titleOf(file)}`} data-pane-close disabled={busy} onClick={() => close(file)}><X /></Button>
               </div>}
               <div ref={sessionScope.host} className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden [transform:translateZ(0)]">
                 <NativeFileSession file={file} active={focused === key} scope={sessionScope} root={root} mainAI={mainAI} teamState={editorTeam} discussionTarget={discussionTarget} onUpdate={publish} onNavigate={navigateSession} />
@@ -310,7 +309,7 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
           <RadioGroup aria-label="File to replace" value={replaceKey} onValueChange={value => setReplaceKey(String(value))} className="flex flex-col gap-2">
             {panes.map(file => <label key={paneKey(file)} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
               <Radio.Root value={paneKey(file)} className="flex size-4 shrink-0 items-center justify-center rounded-full border border-input data-checked:border-primary focus-visible:ring-2 focus-visible:ring-ring"><Radio.Indicator className="size-2 rounded-full bg-primary" /></Radio.Root>
-              <span className="min-w-0"><span className="block truncate">{titleOf(file)}</span><span className="text-xs text-muted-foreground">{PANE_KIND[file.type].label}</span></span>
+              <span className="min-w-0"><span className="block truncate">{titleOf(file)}</span><span className="text-xs text-muted-foreground">{PANE_LABEL[file.type]}</span></span>
             </label>)}
           </RadioGroup>
         </AlertDialogBody>

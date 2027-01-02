@@ -137,13 +137,13 @@ export function ShareModal({
 
         <DialogBody className="space-y-4">
           {!isPublicView && (
-            <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/30 transition-colors hover:bg-muted/50">
+            <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/50 transition-colors hover:bg-muted">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
                   {isPublic ? <Globe className="w-4 h-4 text-primary" /> : <Lock className="w-4 h-4 text-muted-foreground" />}
                   <Label htmlFor="public-status" className="text-sm font-bold">Public Access</Label>
                 </div>
-                <p className="text-[11px] text-muted-foreground">Enable sharing via public link</p>
+                <p className="text-xs text-muted-foreground">Enable sharing via public link</p>
               </div>
               <Checkbox
                 id="public-status"
@@ -153,7 +153,7 @@ export function ShareModal({
             </div>
           )}
 
-          <div className={`space-y-4 transition-all duration-300 ${(isPublic || isPublicView) ? 'opacity-100' : 'opacity-40 pointer-events-none grayscale-[0.5]'}`}>
+          <div className={`space-y-4 transition-colors duration-300 ${(isPublic || isPublicView) ? 'opacity-100' : 'opacity-40 pointer-events-none grayscale-[0.5]'}`}>
             <div className="space-y-2">
               <Label htmlFor="share-link" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Public Link</Label>
               <div className="flex items-center space-x-2">
@@ -161,16 +161,16 @@ export function ShareModal({
                   id="share-link"
                   readOnly 
                   value={shareUrl} 
-                  className="flex-1 bg-muted/20 font-mono text-xs"
+                  className="flex-1 bg-muted/50 font-mono text-xs"
                 />
-                <Button 
+                <Button aria-label="Copy link" 
                   onClick={handleCopy} 
                   size="icon" 
                   variant="outline"
                   className="shrink-0 cursor-pointer hover:bg-primary/10 hover:text-primary transition-colors"
                   disabled={!isPublic && !isPublicView}
                 >
-                  {isCopied ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
+                  {isCopied ? <Check className="w-4 h-4 text-success" /> : <Copy className="w-4 h-4" />}
                 </Button>
               </div>
             </div>
@@ -184,7 +184,7 @@ export function ShareModal({
                       variant="link" 
                       size="sm" 
                       onClick={generateToken}
-                      className="h-auto p-0 text-[10px] uppercase font-bold tracking-tighter cursor-pointer text-primary hover:no-underline"
+                      className="h-auto p-0 text-xs uppercase font-bold tracking-tighter cursor-pointer text-primary hover:no-underline"
                       disabled={!isPublic}
                     >
                       <RefreshCw className="w-3 h-3 mr-1" />

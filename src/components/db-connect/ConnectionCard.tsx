@@ -44,12 +44,6 @@ const DB_TYPE_LABELS: Record<DbType, string> = {
   sqlite: 'SQLite',
 };
 
-const DB_TYPE_COLORS: Record<DbType, string> = {
-  postgresql: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
-  mysql: 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20',
-  sqlite: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20',
-};
-
 interface ConnectionCardProps {
   account: DbAccount;
   catalogs: DbCatalog[];
@@ -89,7 +83,7 @@ export function ConnectionCard({
 
   return (
     <>
-      <div className="rounded-lg border transition-colors hover:bg-accent/50">
+      <div className="rounded-lg border transition-colors hover:bg-accent">
         {/* Account header */}
         <div className="flex items-start gap-3 p-4 cursor-pointer" onClick={toggleExpanded}>
           {/* DB type indicator */}
@@ -101,14 +95,14 @@ export function ConnectionCard({
             <div className="flex min-w-0 flex-col gap-1.5">
               <span className="truncate pr-2 text-sm font-medium" title={name}>{name}</span>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-4 ${DB_TYPE_COLORS[type]}`}>
+                <Badge variant="outline" className="text-xs px-1.5 py-0 h-4 text-muted-foreground">
                   {DB_TYPE_LABELS[type]}
                 </Badge>
-                <Badge variant="outline" className={account.environment === 'production' ? 'h-4 border-red-500/30 bg-red-500/10 px-1.5 py-0 text-[10px] uppercase text-red-600' : 'h-4 px-1.5 py-0 text-[10px] uppercase'}>{account.environment || 'development'}</Badge>
-                {account.safeMode === 'read-only' && <Badge variant="outline" className="h-4 border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0 text-[10px] text-emerald-600">READ ONLY</Badge>}
-                {account.sslMode && account.sslMode !== 'disable' && <Badge variant="outline" className="h-4 px-1.5 py-0 text-[10px]">TLS</Badge>}
+                <Badge variant="outline" className={account.environment === 'production' ? 'h-5 border-destructive/30 bg-destructive/10 px-1.5 py-0 text-xs uppercase text-destructive' : 'h-5 px-1.5 py-0 text-xs uppercase'}>{account.environment || 'development'}</Badge>
+                {account.safeMode === 'read-only' && <Badge variant="outline" className="h-5 border-success/30 bg-success/10 px-1.5 py-0 text-xs text-success">READ ONLY</Badge>}
+                {account.sslMode && account.sslMode !== 'disable' && <Badge variant="outline" className="h-5 px-1.5 py-0 text-xs">TLS</Badge>}
                 {catalogs.length > 0 && (
-                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 bg-muted">
+                  <Badge variant="outline" className="text-xs px-1.5 py-0 h-4 bg-muted">
                     {type === 'sqlite' ? '1 DB' : `${catalogs.length} DB`}
                   </Badge>
                 )}
@@ -121,6 +115,7 @@ export function ConnectionCard({
 
           <div className="flex shrink-0 items-center gap-1">
             <Button
+              aria-label={expanded ? 'Hide databases' : 'Show databases'}
               variant="ghost"
               size="icon-sm"
               className="h-7 w-7"
@@ -135,7 +130,7 @@ export function ConnectionCard({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button variant="ghost" size="icon-sm" className="h-7 w-7" />
+                  <Button aria-label="Connection actions" variant="ghost" size="icon-sm" className="h-7 w-7" />
                 }
                 onClick={e => e.stopPropagation()}
               >
@@ -174,29 +169,31 @@ export function ConnectionCard({
                 {catalogs.map(cat => (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-accent/50 group/cat"
+                    className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-accent group/cat"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <Database className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                       <span className="text-xs truncate">{cat.label || cat.databaseName}</span>
                       {cat.label && cat.label !== cat.databaseName && (
-                        <span className="text-[10px] text-muted-foreground">({cat.databaseName})</span>
+                        <span className="text-xs text-muted-foreground">({cat.databaseName})</span>
                       )}
                     </div>
                     <div className="flex items-center gap-0.5 opacity-0 group-hover/cat:opacity-100 transition-opacity">
                       <Button
+                        aria-label="Import as ERD"
                         variant="ghost"
                         size="icon-sm"
-                        className="h-6 w-6"
+                        className="size-7"
                         title="Import as ERD"
                         onClick={(e) => { e.stopPropagation(); onImportCatalog(cat); }}
                       >
                         <Database className="h-3 w-3" />
                       </Button>
                       <Button
+                        aria-label="Disconnect database"
                         variant="ghost"
                         size="icon-sm"
-                        className="h-6 w-6 text-destructive hover:text-destructive"
+                        className="size-7 text-destructive"
                         title="Disconnect database"
                         onClick={(e) => { e.stopPropagation(); setDeletingCatalog(cat); }}
                       >

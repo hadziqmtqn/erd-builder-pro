@@ -102,7 +102,7 @@ export function FileGroup({
     <SidebarGroup className="group-data-[collapsible=icon]:hidden pt-0">
       <SidebarGroupLabel>{getLabel()}</SidebarGroupLabel>
       {!isOnline ? null : (
-        <SidebarGroupAction title={`Add ${sidebarView}`} onClick={onAddClick} className="cursor-pointer">
+        <SidebarGroupAction aria-label={`Add ${sidebarView}`} title={`Add ${sidebarView}`} onClick={onAddClick} className="cursor-pointer">
           <Plus />
         </SidebarGroupAction>
       )}
@@ -111,7 +111,7 @@ export function FileGroup({
           <div className="space-y-2 px-2 py-2">
             {[1, 2, 3].map((i) => (
               <div key={i} className="flex items-center gap-2 px-2 py-1.5">
-                <Skeleton className="h-4 w-4 rounded" />
+                <Skeleton className="h-4 w-4 rounded-sm" />
                 <Skeleton className="h-4 w-full" />
               </div>
             ))}
@@ -121,7 +121,7 @@ export function FileGroup({
         {!isLoading && (
           <>
             {/* Shared Section */}
-            <div className="px-2 pt-4 pb-1 text-[10px] uppercase font-semibold text-muted-foreground/70 tracking-wider">Shared</div>
+            <div className="px-2 pt-4 pb-1 text-xs uppercase font-semibold text-muted-foreground">Shared</div>
             {displayedShared.length > 0 ? displayedShared.map(file => (
               <FileMenuItem 
                 key={getFileIdentifier(file)}
@@ -139,14 +139,14 @@ export function FileGroup({
               />
             )) : (
               shared.length === 0 && (
-                <div className="px-5 py-2 text-[11px] text-muted-foreground/50 italic">No shared items found</div>
+                <div className="px-5 py-2 text-xs text-muted-foreground italic">No shared items found</div>
               )
             )}
 
             {/* Private Section */}
             {displayedPrivate.length > 0 && (
               <>
-                <div className="px-2 pt-4 pb-1 text-[10px] uppercase font-semibold text-muted-foreground/70 tracking-wider">Private</div>
+                <div className="px-2 pt-4 pb-1 text-xs uppercase font-semibold text-muted-foreground">Private</div>
                 {displayedPrivate.map(file => (
                 <FileMenuItem 
                   key={getFileIdentifier(file)}
@@ -171,14 +171,14 @@ export function FileGroup({
         {hasTruncated && !showAll && (
           <SidebarMenuItem>
             <div ref={loadMoreRef} className="flex items-center justify-center py-2">
-              <span className="text-[10px] text-muted-foreground/50 animate-pulse">Loading more...</span>
+              <span className="text-xs text-muted-foreground animate-pulse">Loading more...</span>
             </div>
           </SidebarMenuItem>
         )}
         {hasTruncated && !showAll && (
           <SidebarMenuItem>
             <SidebarMenuButton
-              className="text-[11px] text-muted-foreground/60 hover:text-foreground justify-center cursor-pointer"
+              className="text-xs text-muted-foreground hover:text-foreground justify-center cursor-pointer"
               onClick={() => setShowAll(true)}
             >
               Show all {files.length} items
@@ -188,7 +188,7 @@ export function FileGroup({
         {hasTruncated && showAll && (
           <SidebarMenuItem>
             <SidebarMenuButton
-              className="text-[11px] text-muted-foreground/60 hover:text-foreground justify-center cursor-pointer"
+              className="text-xs text-muted-foreground hover:text-foreground justify-center cursor-pointer"
               onClick={() => { setVisibleCount(25); setShowAll(false) }}
             >
               Show less

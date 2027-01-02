@@ -171,8 +171,8 @@ export const RestoreBackupDialog: React.FC<RestoreBackupDialogProps> = ({
           {!isRestoring ? (
             <div className="space-y-4">
               {/* Safety net callout */}
-              <div className="flex items-start gap-2.5 p-3 rounded-md bg-green-500/5 border border-green-500/20">
-                <ShieldCheck className="w-4 h-4 text-green-600 dark:text-green-500 mt-0.5 shrink-0" />
+              <div className="flex items-start gap-2.5 p-3 rounded-md bg-success/5 border border-success/30">
+                <ShieldCheck className="w-4 h-4 text-success mt-0.5 shrink-0" />
                 <div className="text-xs leading-relaxed">
                   <p className="font-medium text-foreground">A safety backup will be created first</p>
                   <p className="text-muted-foreground mt-0.5">
@@ -202,7 +202,7 @@ export const RestoreBackupDialog: React.FC<RestoreBackupDialogProps> = ({
               <div className="space-y-1.5">
                 <label htmlFor="restore-confirm" className="text-xs font-medium text-foreground flex items-center gap-1.5 flex-wrap">
                   <span>Type</span>
-                  <code className="font-mono text-[11px] bg-muted px-1.5 py-0.5 rounded break-all">
+                  <code className="font-mono text-xs bg-muted px-1.5 py-0.5 rounded-sm break-all">
                     {backup.name}
                   </code>
                   <span>to confirm</span>
@@ -212,11 +212,11 @@ export const RestoreBackupDialog: React.FC<RestoreBackupDialogProps> = ({
                     size="icon-sm"
                     onClick={() => void copyBackupName()}
                     disabled={isRestoring}
-                    className="h-5 w-5 ml-0.5 text-muted-foreground hover:text-foreground"
+                    className="size-7 ml-0.5 text-muted-foreground hover:text-foreground"
                     title="Copy backup name"
                   >
                     {nameCopied ? (
-                      <Check className="w-3 h-3 text-green-600" />
+                      <Check className="w-3 h-3 text-success" />
                     ) : (
                       <Copy className="w-3 h-3" />
                     )}
@@ -236,7 +236,7 @@ export const RestoreBackupDialog: React.FC<RestoreBackupDialogProps> = ({
                   className="font-mono text-xs"
                 />
                 {confirmInput.length > 0 && !nameMatches && (
-                  <p className="text-[11px] text-destructive">
+                  <p className="text-xs text-destructive">
                     Name doesn't match. Type it exactly as shown above.
                   </p>
                 )}
@@ -253,7 +253,7 @@ export const RestoreBackupDialog: React.FC<RestoreBackupDialogProps> = ({
                   return (
                     <div key={phase} className="flex items-center gap-2.5 text-xs">
                       <div className="w-4 h-4 flex items-center justify-center shrink-0">
-                        {isDone && <Check className="w-4 h-4 text-green-600" />}
+                        {isDone && <Check className="w-4 h-4 text-success" />}
                         {isActive && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />}
                         {isPending && <div className="w-1.5 h-1.5 rounded-full bg-muted-foreground/40" />}
                       </div>
@@ -261,7 +261,7 @@ export const RestoreBackupDialog: React.FC<RestoreBackupDialogProps> = ({
                         {PHASE_LABELS[phase]}
                       </span>
                       {(isActive || isDone) && (
-                        <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
+                        <span className="text-xs font-mono text-muted-foreground tabular-nums">
                           {isDone ? "100%" : `${progress?.percent ?? 0}%`}
                         </span>
                       )}
@@ -272,7 +272,7 @@ export const RestoreBackupDialog: React.FC<RestoreBackupDialogProps> = ({
 
               <div className="space-y-1.5">
                 <Progress value={progress?.percent ?? 0}>
-                  <span className="text-zinc-500 truncate">{progress?.message ?? "Initializing..."}</span>
+                  <span className="text-muted-foreground truncate">{progress?.message ?? "Initializing..."}</span>
                   <ProgressValue value={progress?.percent ?? 0} />
                 </Progress>
               </div>

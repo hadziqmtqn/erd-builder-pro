@@ -10,13 +10,13 @@ const Progress = React.forwardRef<
     className={cn("w-full space-y-2", className)}
     {...props}
   >
-    <div className="relative h-1 w-full overflow-hidden rounded-full bg-zinc-800/50">
+    <div className="relative h-1 w-full overflow-hidden rounded-full bg-track">
       <div
-        className="h-full w-full flex-1 bg-indigo-500 transition-all duration-300 ease-in-out"
+        className="h-full w-full flex-1 bg-primary transition-transform duration-300 ease-in-out"
         style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
       />
     </div>
-    <div className="flex justify-between items-center text-xs font-medium text-zinc-400">
+    <div className="flex justify-between items-center text-xs font-medium text-muted-foreground">
       {children}
     </div>
   </div>
@@ -24,13 +24,13 @@ const Progress = React.forwardRef<
 Progress.displayName = "Progress"
 
 const ProgressLabel = ({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) => (
-  <span className={cn("text-zinc-500", className)} {...props} />
+  <span className={cn("text-muted-foreground", className)} {...props} />
 )
 ProgressLabel.displayName = "ProgressLabel"
 
 const ProgressValue = ({ className, value, ...props }: React.HTMLAttributes<HTMLSpanElement> & { value?: number }) => (
   <span 
-    className={cn("text-zinc-100 font-mono", className)} 
+    className={cn("text-muted-foreground font-mono", className)} 
     {...props}
   >
     {value}%

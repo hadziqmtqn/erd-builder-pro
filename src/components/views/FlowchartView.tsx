@@ -521,7 +521,6 @@ const FlowchartCanvas = React.memo(({
 
   // ── SVG Export ──
   const { setFlowchartExportHandler, resolvedTheme, syncDrafts, hasPendingSyncs, isLocalSaving } = useWorkspace();
-  const bgColor = resolvedTheme === 'dark' ? '#222' : '#ccc';
 
   // The server rejects a comment anchor it has not saved yet (symbols added moments ago, or a template nobody has saved),
   // so before a new thread starts, save the canvas and push it unless the server already has that symbol.
@@ -841,11 +840,11 @@ const FlowchartCanvas = React.memo(({
     const overrideMarker = (marker: any) => {
       if (!marker) return undefined;
       if (typeof marker === 'string') return marker;
-      return { ...marker, color: '#ffffff', width: 14, height: 14 };
+      return { ...marker, color: 'var(--edge-selected)', width: 14, height: 14 };
     };
 
     const overriddenStyle = isSelected
-      ? { ...(baseEdge.style || {}), stroke: '#ffffff', strokeWidth: 2.5 }
+      ? { ...(baseEdge.style || {}), stroke: 'var(--edge-selected)', strokeWidth: 2.5 }
       : baseEdge.style;
 
     return {
@@ -859,7 +858,7 @@ const FlowchartCanvas = React.memo(({
   // ── EARLY RETURN (setelah semua hooks) ──
   if (showLoader) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
         <Loader2 className="w-6 h-6 text-primary animate-spin" />
         <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading flowchart...</p>
       </div>
@@ -867,12 +866,12 @@ const FlowchartCanvas = React.memo(({
   }
 
   return (
-    <Card className="w-full h-full border rounded-xl bg-muted/20 flex flex-col overflow-hidden relative py-0">
+    <Card className="w-full h-full border rounded-xl bg-background flex flex-col overflow-hidden relative py-0 shadow-none">
       <PrepareCommentAnchor prepare={prepareAnchor} />
 
       {!isReadOnly && (
         <div className={cn('absolute z-10 flex pointer-events-none', isMobile ? 'top-6 inset-x-0 justify-center px-3' : 'top-4 left-4 bottom-28 items-start')}>
-          <div role="group" aria-label="Flowchart tools" className={cn('flex gap-1.5 p-1.5 bg-background/95 backdrop-blur-md border border-border/50 rounded-2xl shadow-2xl pointer-events-auto no-scrollbar', isMobile ? 'items-center max-w-full overflow-x-auto' : 'flex-col items-center max-h-full overflow-y-auto')}>
+          <div role="group" aria-label="Flowchart tools" className={cn('flex gap-1.5 p-1.5 bg-pane border border-pane-line rounded-full shadow-pane pointer-events-auto no-scrollbar', isMobile ? 'items-center max-w-full overflow-x-auto' : 'flex-col items-center max-h-full overflow-y-auto')}>
             <JumpToNode nodes={nodes} label="Symbol" iconOnly={!isMobile} />
             {canvasGroups.length > 0 && (
               <>
@@ -880,7 +879,7 @@ const FlowchartCanvas = React.memo(({
                 <Select value={selectedGroup ?? ''} onValueChange={(val) => { setSelectedGroup(val || null); setSelectedNodeId(null); }}>
                   <Tooltip>
                     <TooltipTrigger render={
-                      <SelectTrigger className={cn('shrink-0 border-none bg-transparent hover:bg-muted cursor-pointer', isMobile ? 'h-9 w-auto max-w-48 px-2' : 'size-9 justify-center p-0 [&>svg:last-child]:hidden')} aria-label="Select a group to move">
+                      <SelectTrigger className={cn('shrink-0 border-none bg-transparent hover:bg-muted cursor-pointer', isMobile ? 'h-8.5 w-auto max-w-48 px-2' : 'size-8.5 rounded-full justify-center p-0 [&>svg:last-child]:hidden')} aria-label="Select a group to move">
                         <Move />
                         <SelectValue className={isMobile ? 'min-w-0 truncate' : 'sr-only'}>{selectedGroup ?? 'Move Group'}</SelectValue>
                       </SelectTrigger>
@@ -899,23 +898,23 @@ const FlowchartCanvas = React.memo(({
             )}
             <>
               <div className={cn('bg-border shrink-0', isMobile ? 'w-px h-6 mx-0.5' : 'h-px w-6 my-0.5')} />
-              <Button onClick={handleAutoLayout} variant="outline" size={isMobile ? 'sm' : 'icon-lg'} aria-label="Auto Layout" title={isMobile ? 'Auto Layout' : undefined} className={isMobile ? 'h-9 px-3 border-border hover:bg-muted bg-muted/50 text-xs font-semibold cursor-pointer' : undefined}>
+              <Button onClick={handleAutoLayout} variant="outline" size={isMobile ? 'sm' : 'icon'} aria-label="Auto Layout" title={isMobile ? 'Auto Layout' : undefined} className={isMobile ? 'rounded-full h-8.5 px-3 border-border hover:bg-muted bg-muted/50 text-xs font-semibold cursor-pointer' : 'rounded-full'}>
                 <LayoutGrid className={cn('w-3.5 h-3.5', isMobile && 'sm:mr-1.5')} />
                 {isMobile && <span className="hidden sm:inline">Auto Layout</span>}
               </Button>
-              <Button onClick={() => setIsAddingNode(true)} size={isMobile ? 'sm' : 'icon-lg'} aria-label="Add Symbol" title={isMobile ? 'Add Symbol' : undefined} className={isMobile ? 'h-9 px-3 sm:px-4 font-bold shadow-lg shadow-primary/20 cursor-pointer' : undefined}>
+              <Button onClick={() => setIsAddingNode(true)} size={isMobile ? 'sm' : 'icon'} aria-label="Add Symbol" title={isMobile ? 'Add Symbol' : undefined} className={isMobile ? 'rounded-full h-8.5 px-3 sm:px-4 font-bold shadow-card cursor-pointer' : 'rounded-full'}>
                 <Plus className={cn('w-4 h-4', isMobile && 'sm:mr-2')} />
                 {isMobile && <span className="hidden sm:inline">Add Symbol</span>}
               </Button>
             </>
             <div className={cn('bg-border shrink-0', isMobile ? 'w-px h-6 mx-0.5' : 'h-px w-6 my-0.5')} />
-            <Button onClick={handleUndo} disabled={!canUndo} size={isMobile ? 'sm' : 'icon-lg'} variant="ghost" aria-label="Undo" aria-keyshortcuts="Control+z Meta+z" className={isMobile ? 'h-9 w-9 p-0 cursor-pointer' : undefined} title="Undo (Ctrl/Cmd+Z)">
+            <Button onClick={handleUndo} disabled={!canUndo} size={isMobile ? 'sm' : 'icon'} variant="ghost" aria-label="Undo" aria-keyshortcuts="Control+z Meta+z" className={isMobile ? 'rounded-full h-8.5 w-8.5 p-0 cursor-pointer' : 'rounded-full'} title="Undo (Ctrl/Cmd+Z)">
               <Undo2 className="w-4 h-4" />
             </Button>
-            <Button onClick={handleRedo} disabled={!canRedo} size={isMobile ? 'sm' : 'icon-lg'} variant="ghost" aria-label="Redo" aria-keyshortcuts="Control+Shift+z Meta+Shift+z" className={isMobile ? 'h-9 w-9 p-0 cursor-pointer' : undefined} title="Redo (Ctrl/Cmd+Shift+Z)">
+            <Button onClick={handleRedo} disabled={!canRedo} size={isMobile ? 'sm' : 'icon'} variant="ghost" aria-label="Redo" aria-keyshortcuts="Control+Shift+z Meta+Shift+z" className={isMobile ? 'rounded-full h-8.5 w-8.5 p-0 cursor-pointer' : 'rounded-full'} title="Redo (Ctrl/Cmd+Shift+Z)">
               <Redo2 className="w-4 h-4" />
             </Button>
-            <Button onClick={() => setIsClearingCanvas(true)} disabled={nodes.length === 0 && edges.length === 0} size="icon-lg" variant="ghost" aria-label="Clear Canvas" title="Clear Canvas">
+            <Button onClick={() => setIsClearingCanvas(true)} disabled={nodes.length === 0 && edges.length === 0} size="icon" variant="ghost" className="rounded-full" aria-label="Clear Canvas" title="Clear Canvas">
               <Eraser className="size-4" />
             </Button>
           </div>
@@ -963,8 +962,8 @@ const FlowchartCanvas = React.memo(({
           maxZoom={2.5}
           onMove={(e, v) => setViewport(v)}
         >
-          <Controls className="bg-background/95 border-border shadow-md" showInteractive={!isReadOnly} fitViewOptions={{ maxZoom: FIT_VIEW_MAX_ZOOM }} />
-          <Background variant={BackgroundVariant.Lines} gap={50} size={1} color={bgColor} />
+          <Controls className="bg-pane border-pane-line shadow-card" showInteractive={!isReadOnly} fitViewOptions={{ maxZoom: FIT_VIEW_MAX_ZOOM }} />
+          <Background variant={BackgroundVariant.Dots} gap={22} size={2} color="var(--canvas-dot)" />
         </ReactFlow>
         </FlowchartNodeActions.Provider>
         {!isReadOnly && !showLoader && !pendingPreview && nodes.length === 0 && <FlowchartEmptyHint onAddSymbol={() => setIsAddingNode(true)} />}
@@ -990,8 +989,9 @@ const FlowchartCanvas = React.memo(({
                 y={groupBounds.y}
                 width={groupBounds.width}
                 height={groupBounds.height}
-                fill="rgba(99, 102, 241, 0.04)"
-                stroke="#6366f1"
+                fill="var(--info)"
+                fillOpacity={0.04}
+                stroke="var(--info)"
                 strokeWidth={1.5 / viewport.zoom}
                 strokeDasharray={`${6 / viewport.zoom} ${3 / viewport.zoom}`}
                 rx={8 / viewport.zoom}

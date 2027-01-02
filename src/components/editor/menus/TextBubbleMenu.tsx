@@ -38,7 +38,7 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
           && !(state.selection instanceof CellSelection);
       }}
       {...{ tippyOptions: { duration: 100, zIndex: 9999, placement: 'bottom-start', appendTo: () => document.body } } as any}
-      className="flex gap-1 p-1 bg-popover border border-border shadow-lg rounded-md overflow-hidden"
+      className="flex gap-1 p-1 bg-popover border border-border shadow-float rounded-md overflow-hidden"
     >
       <TooltipProvider delay={200}>
         <DropdownMenu.Root modal={false}>
@@ -46,7 +46,7 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
             <TooltipTrigger 
               render={
                 <DropdownMenu.Trigger asChild>
-                  <button 
+                  <button aria-label="Text style" 
                     className="h-8 min-w-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground outline-none px-1"
                   >
                     {editor.isActive('bold') ? (
@@ -66,11 +66,11 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
                 </DropdownMenu.Trigger>
               }
             />
-            <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+            <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
               Text Style
             </TooltipContent>
           </Tooltip>
-          <DropdownMenu.Content className="bg-popover border border-border p-1.5 rounded-lg shadow-lg z-[10000] min-w-[140px] flex flex-col" sideOffset={5} align="start">
+          <DropdownMenu.Content className="bg-popover border border-border p-1.5 rounded-lg shadow-float z-[10000] min-w-[140px] flex flex-col" sideOffset={5} align="start">
             {[
               { name: 'Bold', icon: Bold, shortcut: '⌘B', action: () => editor.chain().focus().toggleBold().run(), isActive: editor.isActive('bold') },
               { name: 'Italic', icon: Italic, shortcut: '⌘I', action: () => editor.chain().focus().toggleItalic().run(), isActive: editor.isActive('italic') },
@@ -81,11 +81,11 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
               <DropdownMenu.Item
                 key={name}
                 onSelect={action}
-                className={`flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none ${isActive ? 'bg-accent/50' : ''}`}
+                className={`flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none ${isActive ? 'bg-accent' : ''}`}
               >
                 <Icon className="w-4 h-4" />
                 <span className="flex-1">{name}</span>
-                <span className="text-[10px] text-muted-foreground">{shortcutLabel(shortcut)}</span>
+                <span className="text-xs text-muted-foreground">{shortcutLabel(shortcut)}</span>
                 {isActive && <Check className="w-3.5 h-3.5 opacity-70" />}
               </DropdownMenu.Item>
             ))}
@@ -98,16 +98,17 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
           <TooltipTrigger
             render={
               <button
+                aria-label="Link"
                 type="button"
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={openLinkDialog}
-                className={`h-8 w-8 flex items-center justify-center rounded-sm transition-colors ${editor.isActive('link') ? 'bg-primary text-primary-foreground' : 'hover:bg-accent text-popover-foreground text-primary'}`}
+                className={`size-8 flex items-center justify-center rounded-sm transition-colors ${editor.isActive('link') ? 'bg-primary text-primary-foreground' : 'hover:bg-accent text-popover-foreground text-primary'}`}
               >
                 <Link className="w-4 h-4" />
               </button>
             }
           />
-          <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+          <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
             Link
           </TooltipContent>
         </Tooltip>
@@ -119,8 +120,8 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
             <TooltipTrigger 
               render={
                 <DropdownMenu.Trigger asChild>
-                  <button 
-                    className="h-8 w-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground outline-none"
+                  <button aria-label="List" 
+                    className="size-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground outline-none"
                   >
                     {editor.isActive('taskList') ? (
                       <LucideIcons.ListTodo className="w-4 h-4" />
@@ -133,11 +134,11 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
                 </DropdownMenu.Trigger>
               }
             />
-            <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+            <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
               List
             </TooltipContent>
           </Tooltip>
-          <DropdownMenu.Content className="bg-popover border border-border p-1.5 rounded-lg shadow-lg z-[10000] min-w-[160px] flex flex-col" sideOffset={5} align="start">
+          <DropdownMenu.Content className="bg-popover border border-border p-1.5 rounded-lg shadow-float z-[10000] min-w-[160px] flex flex-col" sideOffset={5} align="start">
             {[
               { name: 'Bullet List', icon: LucideIcons.List, action: () => editor.chain().focus().toggleBulletList().run(), isActive: editor.isActive('bulletList') },
               { name: 'Ordered List', icon: LucideIcons.ListOrdered, action: () => editor.chain().focus().toggleOrderedList().run(), isActive: editor.isActive('orderedList') },
@@ -146,7 +147,7 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
               <DropdownMenu.Item
                 key={name}
                 onSelect={action}
-                className={`flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none ${isActive ? 'bg-accent/50' : ''}`}
+                className={`flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none ${isActive ? 'bg-accent' : ''}`}
               >
                 <Icon className="w-4 h-4" />
                 <span className="flex-1">{name}</span>
@@ -161,18 +162,18 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
             <TooltipTrigger 
               render={
                 <DropdownMenu.Trigger asChild>
-                  <button className="h-8 w-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground">
+                  <button aria-label="Color" className="size-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground">
                     <Palette className="w-4 h-4" />
                   </button>
                 </DropdownMenu.Trigger>
               }
             />
-            <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+            <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
               Color
             </TooltipContent>
           </Tooltip>
-          <DropdownMenu.Content className="bg-popover border border-border p-1.5 rounded-lg shadow-lg z-[10000] min-w-[160px] flex flex-col" sideOffset={5} align="start">
-            <div className="px-2 py-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Theme Colors</div>
+          <DropdownMenu.Content className="bg-popover border border-border p-1.5 rounded-lg shadow-float z-[10000] min-w-[160px] flex flex-col" sideOffset={5} align="start">
+            <div className="px-2 py-1.5 text-xs font-bold uppercase text-muted-foreground">Theme Colors</div>
             {[
               { name: 'Default', value: '' },
               { name: 'Indigo', value: '#6366f1' },
@@ -201,10 +202,10 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
                       else editor.chain().focus().unsetColor().run();
                     }
                   }}
-                  className={`flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none ${isActive ? 'bg-accent/50' : ''}`}
+                  className={`flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none ${isActive ? 'bg-accent' : ''}`}
                 >
                   <div
-                    className="w-4 h-4 rounded-sm border border-border/50 shrink-0 flex items-center justify-center font-bold text-white text-[10px]"
+                    className="w-4 h-4 rounded-sm border border-border shrink-0 flex items-center justify-center font-bold text-xs"
                     style={value ? { backgroundColor: value } : { backgroundColor: 'transparent' }}
                   >
                     {!value && <span className="text-foreground">A</span>}
@@ -224,8 +225,8 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
             <TooltipTrigger 
               render={
                 <DropdownMenu.Trigger asChild>
-                  <button 
-                    className="h-8 w-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground outline-none"
+                  <button aria-label="Alignment" 
+                    className="size-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground outline-none"
                   >
                     {editor.isActive({ textAlign: 'center' }) ? (
                       <LucideIcons.AlignCenter className="w-4 h-4" />
@@ -238,11 +239,11 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
                 </DropdownMenu.Trigger>
               }
             />
-            <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+            <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
               Alignment ({shortcutLabel('⇧⌘L/C/R')})
             </TooltipContent>
           </Tooltip>
-          <DropdownMenu.Content className="bg-popover border border-border p-1.5 rounded-lg shadow-lg z-[10000] min-w-[130px] flex flex-col" sideOffset={5} align="start">
+          <DropdownMenu.Content className="bg-popover border border-border p-1.5 rounded-lg shadow-float z-[10000] min-w-[130px] flex flex-col" sideOffset={5} align="start">
             {[
               { name: 'Align Left', value: 'left', icon: LucideIcons.AlignLeft },
               { name: 'Align Center', value: 'center', icon: LucideIcons.AlignCenter },
@@ -251,7 +252,7 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
               <DropdownMenu.Item
                 key={name}
                 onSelect={() => editor.chain().focus().setTextAlign(value).run()}
-                className={`flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none ${editor.isActive({ textAlign: value }) ? 'bg-accent/50' : ''}`}
+                className={`flex items-center gap-2 px-2 py-1.5 text-sm rounded-md cursor-pointer hover:bg-accent focus:bg-accent outline-none ${editor.isActive({ textAlign: value }) ? 'bg-accent' : ''}`}
               >
                 <Icon className="w-4 h-4" />
                 <span className="flex-1">{name}</span>
@@ -268,16 +269,17 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
               <TooltipTrigger
                 render={
                   <button
+                    aria-label="Send to AI"
                     type="button"
                     onPointerDown={(e) => e.preventDefault()}
                     onClick={handleSendSelectionToAI}
-                    className="h-8 w-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground"
+                    className="size-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground"
                   >
                     <LucideIcons.Sparkles className="w-4 h-4" />
                   </button>
                 }
               />
-              <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+              <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
                 Send to AI
               </TooltipContent>
             </Tooltip>
@@ -295,13 +297,13 @@ export function TextBubbleMenu({ editor, openLinkDialog, showSendToAIButton = fa
                     aria-label="Comment on block"
                     onPointerDown={event => event.preventDefault()}
                     onClick={onRequestComment}
-                    className="h-8 w-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground"
+                    className="size-8 flex items-center justify-center rounded-sm transition-colors hover:bg-accent text-popover-foreground"
                   >
                     <MessageSquareText className="w-4 h-4" />
                   </button>
                 }
               />
-              <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+              <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
                 Comment on block
               </TooltipContent>
             </Tooltip>

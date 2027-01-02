@@ -44,7 +44,7 @@ export const DuplicateDocumentDialog: React.FC<DuplicateDocumentDialogProps> = (
         <DialogBody>
           <div className="space-y-4">
             <Field>
-              <FieldLabel htmlFor="duplicate-input" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+              <FieldLabel htmlFor="duplicate-input" className="text-xs font-bold uppercase text-muted-foreground px-1">
                 New Name
               </FieldLabel>
               <Input

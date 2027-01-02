@@ -440,13 +440,13 @@ export const AIChatPanel = ({
         {page === 'list' ? (
           <>
             {/* ── List Header ────────────────────────── */}
-            <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b bg-muted/20">
+            <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b bg-muted/50">
               <div className="flex items-center gap-2.5">
                 <Sparkles className="size-4 text-primary" />
                 <h3 className="text-sm font-semibold tracking-tight">AI Assistant</h3>
               </div>
               <div className="flex items-center gap-1">
-                <Button variant="ghost" size="icon" className="size-8" onClick={handleNewSession} title="New Chat">
+                <Button aria-label="New Chat" variant="ghost" size="icon" className="size-8" onClick={handleNewSession} title="New Chat">
                   <Plus className="size-4" />
                 </Button>
                 {closeButton}
@@ -458,24 +458,25 @@ export const AIChatPanel = ({
               {/* Search — only when there are sessions */}
               {hasSessions && (
                 <div className="relative">
-                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3 text-muted-foreground/40" />
+                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3 text-muted-foreground" />
                   <input
+                    aria-label="Search conversations"
                     type="text"
                     placeholder="Search conversations..."
                     value={sessionSearch}
                     onChange={e => setSessionSearch(e.target.value)}
-                    className="w-full h-8 pl-7 pr-2 text-xs rounded-md border border-border bg-background/50 outline-none focus:border-primary/30 transition-colors"
+                    className="w-full h-8 pl-7 pr-2 text-xs rounded-md border border-border bg-card pointer-coarse:h-11 pointer-coarse:text-base outline-none focus:border-primary/30 transition-colors"
                   />
                 </div>
               )}
 
               {isSessionsLoading ? (
                 <div className="flex items-center justify-center py-16">
-                  <Loader2 className="size-6 animate-spin text-muted-foreground/40" />
+                  <Loader2 className="size-6 animate-spin text-muted-foreground" />
                 </div>
               ) : filteredSessions.length === 0 ? (
                 <div className="py-16 text-center">
-                  <p className="text-xs text-muted-foreground/50 font-medium">
+                  <p className="text-xs text-muted-foreground font-medium">
                     {sessionSearch ? 'No matching conversations' : 'No conversations yet'}
                   </p>
                 </div>
@@ -498,19 +499,21 @@ export const AIChatPanel = ({
                   {totalPages > 1 && (
                     <div className="flex items-center justify-center gap-2 pt-2">
                       <button
+                        aria-label="Previous page"
                         onClick={() => setSessionPage(p => Math.max(1, p - 1))}
                         disabled={sessionPage <= 1}
-                        className="size-6 flex items-center justify-center rounded hover:bg-muted/30 disabled:opacity-20 transition-colors"
+                        className="size-7 flex items-center justify-center rounded-sm hover:bg-muted disabled:opacity-20 transition-colors"
                       >
                         <ChevronLeft className="size-3" />
                       </button>
-                      <span className="text-xs text-muted-foreground/50 font-medium tabular-nums">
+                      <span className="text-xs text-muted-foreground font-medium tabular-nums">
                         {sessionPage}/{totalPages}
                       </span>
                       <button
+                        aria-label="Next page"
                         onClick={() => setSessionPage(p => Math.min(totalPages, p + 1))}
                         disabled={sessionPage >= totalPages}
-                        className="size-6 flex items-center justify-center rounded hover:bg-muted/30 disabled:opacity-20 transition-colors"
+                        className="size-7 flex items-center justify-center rounded-sm hover:bg-muted disabled:opacity-20 transition-colors"
                       >
                         <ChevronRight className="size-3" />
                       </button>
@@ -523,11 +526,12 @@ export const AIChatPanel = ({
         ) : (
           <>
             {/* ── Chat Header ─────────────────────────── */}
-            <div className="shrink-0 flex items-center justify-between px-3 py-3 border-b bg-muted/20">
+            <div className="shrink-0 flex items-center justify-between px-3 py-3 border-b bg-muted/50">
               <div className="flex items-center gap-2 min-w-0">
                 <button
+                  aria-label="Back to conversations"
                   onClick={() => setPage('list')}
-                  className="size-7 flex items-center justify-center rounded hover:bg-muted/30 shrink-0 transition-colors"
+                  className="size-7 flex items-center justify-center rounded-sm hover:bg-muted shrink-0 transition-colors"
                   title="Back to conversations"
                 >
                   <ArrowLeft className="size-4" />

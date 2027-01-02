@@ -130,7 +130,7 @@ export function ChangelogView() {
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-background">
-      <div className="flex items-center justify-between p-6 border-b bg-muted/20">
+      <div className="flex items-center justify-between p-6 border-b bg-muted/50">
         <div className="space-y-1">
           <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
             <History className="w-6 h-6 text-primary" />
@@ -164,15 +164,15 @@ export function ChangelogView() {
                 <div className={cn(
                   "absolute -left-[32px] top-1.5 size-8 rounded-full border-4 border-background flex items-center justify-center transition-colors",
                   index === latestStableReleaseIdx && latestStableReleaseIdx !== -1
-                    ? "bg-primary shadow-[0_0_15px_rgba(var(--primary),0.5)]"
+                    ? "bg-primary"
                     : release.prerelease
-                    ? "bg-amber-500/20 border-amber-500/30"
+                    ? "bg-warning/10 border-warning/30"
                     : "bg-muted"
                 )}>
                   {index === latestStableReleaseIdx && latestStableReleaseIdx !== -1 ? (
                     <Sparkles className="w-4 h-4 text-primary-foreground" />
                   ) : release.prerelease ? (
-                    <Tag className="w-3 h-3 text-amber-400" />
+                    <Tag className="w-3 h-3 text-warning" />
                   ) : (
                     <Tag className="w-3 h-3 text-muted-foreground" />
                   )}
@@ -184,7 +184,7 @@ export function ChangelogView() {
                       v{release.tag_name.replace('v', '')}
                     </Badge>
                     {release.prerelease && (
-                      <Badge variant="outline" className="text-[10px] uppercase tracking-tighter bg-amber-500/10 text-amber-400 border-amber-500/30">
+                      <Badge variant="outline" className="text-xs uppercase tracking-tighter bg-warning/10 text-warning border-warning/30">
                         Pre-release
                       </Badge>
                     )}
@@ -193,19 +193,19 @@ export function ChangelogView() {
                       {format(new Date(release.published_at), 'MMMM d, yyyy')}
                     </span>
                     {index === latestStableReleaseIdx && latestStableReleaseIdx !== -1 && (
-                      <Badge variant="outline" className="text-[10px] uppercase tracking-tighter bg-primary/5 text-primary border-primary/20">
+                      <Badge variant="outline" className="text-xs uppercase tracking-tighter bg-info/10 text-info border-info/30">
                         Latest
                       </Badge>
                     )}
                   </div>
 
                   <Card className={cn(
-                    "group transition-all duration-300 hover:border-primary/50 cursor-pointer overflow-hidden backdrop-blur-sm",
+                    "group transition-colors hover:border-input cursor-pointer overflow-hidden",
                     index === latestStableReleaseIdx && latestStableReleaseIdx !== -1
-                      ? "bg-primary/5 border-primary/20 shadow-lg shadow-primary/5"
+                      ? "border-input"
                       : release.prerelease
-                      ? "bg-card/30 border-amber-500/10"
-                      : "bg-card/50"
+                      ? "border-warning/30"
+                      : ""
                   )} onClick={() => setSelectedRelease(release)}>
                     <CardHeader className="p-4 flex flex-row items-center justify-between space-y-0">
                       <div className="space-y-1">
@@ -216,7 +216,7 @@ export function ChangelogView() {
                           {release.body.split('\n')[0].replace(/#+\s*/, '') || "Lihat detail pembaruan..."}
                         </CardDescription>
                       </div>
-                      <ChevronRight className="w-5 h-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-1 transition-all" />
+                      <ChevronRight className="w-5 h-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-1 transition" />
                     </CardHeader>
                   </Card>
                 </div>
@@ -238,20 +238,22 @@ export function ChangelogView() {
           {totalPages > 1 && !pageLoading && (
             <div className="flex items-center justify-center gap-1 pt-8 pb-4">
               <Button
+                aria-label="First page"
                 variant="ghost"
                 size="sm"
                 disabled={currentPage === 1}
                 onClick={() => setCurrentPage(1)}
-                className="size-9 p-0"
+                className="size-8.5 p-0"
               >
                 <ChevronsLeft className="w-4 h-4" />
               </Button>
               <Button
+                aria-label="Previous page"
                 variant="ghost"
                 size="sm"
                 disabled={currentPage === 1}
                 onClick={() => setCurrentPage(p => p - 1)}
-                className="size-9 p-0"
+                className="size-8.5 p-0"
               >
                 <ChevronLeft className="w-4 h-4" />
               </Button>
@@ -282,7 +284,7 @@ export function ChangelogView() {
                         variant={page === currentPage ? 'default' : 'ghost'}
                         size="sm"
                         onClick={() => setCurrentPage(page)}
-                        className="min-w-9 h-9 p-0 text-xs font-mono"
+                        className="min-w-8.5 h-8.5 p-0 text-xs font-mono"
                       >
                         {page}
                       </Button>
@@ -292,20 +294,22 @@ export function ChangelogView() {
               </div>
 
               <Button
+                aria-label="Next page"
                 variant="ghost"
                 size="sm"
                 disabled={currentPage === totalPages}
                 onClick={() => setCurrentPage(p => p + 1)}
-                className="size-9 p-0"
+                className="size-8.5 p-0"
               >
                 <ChevronRight className="w-4 h-4" />
               </Button>
               <Button
+                aria-label="Last page"
                 variant="ghost"
                 size="sm"
                 disabled={currentPage === totalPages}
                 onClick={() => setCurrentPage(totalPages)}
-                className="size-9 p-0"
+                className="size-8.5 p-0"
               >
                 <ChevronsRight className="w-4 h-4" />
               </Button>
@@ -313,7 +317,7 @@ export function ChangelogView() {
           )}
 
           {totalPages > 1 && !pageLoading && (
-            <p className="text-center text-[11px] text-muted-foreground/60 pb-2">
+            <p className="text-center text-xs text-muted-foreground pb-2">
               Page {currentPage} of {totalPages}
             </p>
           )}
@@ -329,11 +333,11 @@ export function ChangelogView() {
                 <div className="flex items-center gap-3 mb-2">
                   <Badge className="font-mono text-xs">v{selectedRelease.tag_name.replace('v', '')}</Badge>
                   {selectedRelease.prerelease ? (
-                    <Badge variant="outline" className="text-[10px] uppercase tracking-tighter bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-400">
+                    <Badge variant="outline" className="text-xs uppercase tracking-tighter bg-warning/10 text-warning border-warning/30">
                       Pre-release
                     </Badge>
                   ) : (
-                    <Badge variant="outline" className="text-[10px] uppercase tracking-tighter bg-emerald-500/10 text-emerald-700 border-emerald-500/30 dark:text-emerald-400">
+                    <Badge variant="outline" className="text-xs uppercase tracking-tighter bg-success/10 text-success border-success/30">
                       Stable
                     </Badge>
                   )}
@@ -346,7 +350,7 @@ export function ChangelogView() {
               </DialogHeader>
 
               <DialogBody className="bg-muted/50">
-                <div className="prose prose-sm max-w-none dark:prose-invert prose-pre:bg-muted prose-pre:border prose-pre:border-border dark:prose-pre:bg-black/50">
+                <div className="prose prose-sm max-w-none dark:prose-invert prose-pre:bg-muted prose-pre:border prose-pre:border-border">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {selectedRelease.body}
                   </ReactMarkdown>

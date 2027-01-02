@@ -71,7 +71,7 @@ export function ForbiddenView({
         transition={{ duration: 0.4, ease: "easeOut" }}
         className="w-full max-w-md"
       >
-        <Card className="border-border shadow-2xl shadow-primary/5">
+        <Card className="border-border shadow-card">
           <CardHeader className="text-center pb-2">
             <div className="mx-auto mb-4 w-16 h-16 bg-destructive/10 rounded-full flex items-center justify-center relative">
               <motion.div
@@ -91,7 +91,7 @@ export function ForbiddenView({
             <CardTitle className="text-2xl font-bold tracking-tight text-foreground uppercase italic leading-[1.1]">
               {displayTitle}
             </CardTitle>
-            <CardDescription className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60">
+            <CardDescription className="text-xs font-bold uppercase text-muted-foreground">
               ERROR {statusCode} • PAGE {statusCode === 404 ? 'NOT FOUND' : 'LOCKED'}
             </CardDescription>
           </CardHeader>
@@ -105,7 +105,7 @@ export function ForbiddenView({
               <form onSubmit={handleUnlock} className="space-y-4 pt-2">
                 <div className="space-y-4">
                   <div className="space-y-2">
-                    <Input 
+                    <Input aria-label="Access token" 
                       type="text"
                       placeholder="Enter access token..."
                       value={tokenInput}
@@ -114,7 +114,7 @@ export function ForbiddenView({
                         if (localError) setLocalError(null);
                       }}
                       className={cn(
-                        "h-10 text-center font-medium",
+                        "h-8.5 text-center font-medium",
                         localError && "border-destructive focus-visible:ring-destructive/20"
                       )}
                       autoFocus
@@ -123,7 +123,7 @@ export function ForbiddenView({
                       <motion.p 
                         initial={{ opacity: 0, y: -10 }}
                         animate={{ opacity: 1, y: 0 }}
-                        className="text-[11px] font-bold text-destructive uppercase tracking-wider italic"
+                        className="text-xs font-bold text-destructive uppercase italic"
                       >
                         {localError}
                       </motion.p>
@@ -132,7 +132,7 @@ export function ForbiddenView({
                   <Button 
                     type="submit"
                     disabled={isSubmitting || !tokenInput.trim()}
-                    className="w-full h-10 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer shadow-md"
+                    className="w-full"
                   >
                     {isSubmitting ? (
                       <>
@@ -148,7 +148,7 @@ export function ForbiddenView({
             )}
           </CardContent>
 
-          <CardFooter className="flex flex-col sm:flex-row gap-3 pt-6 border-t bg-muted/30">
+          <CardFooter className="flex flex-col sm:flex-row gap-3 pt-6 border-t bg-muted/50">
             <Button 
               variant="outline" 
               onClick={() => window.history.back()}
@@ -168,7 +168,7 @@ export function ForbiddenView({
         </Card>
       </motion.div>
 
-      <div className="mt-8 flex items-center gap-3 text-[10px] uppercase font-bold tracking-[0.2em] text-muted-foreground/50">
+      <div className="mt-8 flex items-center gap-3 text-xs uppercase font-bold text-muted-foreground">
         <span className="w-8 h-[1px] bg-border" />
         ERD Builder Security
         <span className="w-8 h-[1px] bg-border" />

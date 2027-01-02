@@ -206,7 +206,7 @@ export function RecordFieldEditor({
                 const nextTime = e.target.value.length === 5 ? `${e.target.value}:00` : e.target.value;
                 setDraftRow(prev => ({ ...prev, [column]: replaceTimePart(prev[column], nextTime, formatDate(new Date())) }));
               }}
-              className="h-8 min-w-0 bg-background px-2 font-mono text-xs"
+              className="h-8 min-w-0 bg-card px-2 font-mono text-xs"
             />
           </Field>
         )}

@@ -1,14 +1,9 @@
 import { useMemo, useState, useEffect } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
-  FileText,
   FolderKanban,
   Plus,
   Clock,
-  PenTool,
-  Network,
-  Database,
-  DatabaseZap,
   Sparkles,
   Search,
   ArrowUpRight,
@@ -16,6 +11,8 @@ import {
 import { useWorkspace } from '../providers/WorkspaceProvider';
 import type { TeamsState } from '../hooks/useTeams';
 import { apiFetch, isInstalledApp } from '../lib/api';
+import { FileTypeIcon } from '@/components/FileTypeIcon';
+import { FILE_TYPE_LOOK, isFileTypeName } from '@/lib/file-type-look';
 import { loadGuestDashboard } from '../lib/guest-files';
 
 const typeConfig = [
@@ -23,9 +20,8 @@ const typeConfig = [
     key: 'notes',
     label: 'Notes',
     createLabel: 'Note',
-    icon: FileText,
-    color: 'text-amber-500',
-    bg: 'bg-amber-500/10',
+    icon: FILE_TYPE_LOOK.notes.icon,
+    color: FILE_TYPE_LOOK.notes.color,
     route: '/table/notes',
     createFn: 'handleSidebarNoteCreate',
     totalKey: 'notesTotal' as const,
@@ -34,9 +30,8 @@ const typeConfig = [
     key: 'diagrams',
     label: 'ERD Builder',
     createLabel: 'ERD Builder',
-    icon: Database,
-    color: 'text-cyan-400',
-    bg: 'bg-cyan-500/20',
+    icon: FILE_TYPE_LOOK.diagrams.icon,
+    color: FILE_TYPE_LOOK.diagrams.color,
     route: '/table/erd',
     createFn: 'handleSidebarDiagramCreate',
     totalKey: 'diagramsTotal' as const,
@@ -45,9 +40,8 @@ const typeConfig = [
     key: 'drawings',
     label: 'Drawings',
     createLabel: 'Drawing',
-    icon: PenTool,
-    color: 'text-violet-500',
-    bg: 'bg-violet-500/10',
+    icon: FILE_TYPE_LOOK.drawings.icon,
+    color: FILE_TYPE_LOOK.drawings.color,
     route: '/table/drawings',
     createFn: 'handleSidebarDrawingCreate',
     totalKey: 'drawingsTotal' as const,
@@ -56,9 +50,8 @@ const typeConfig = [
     key: 'flowcharts',
     label: 'Flowcharts',
     createLabel: 'Flowchart',
-    icon: Network,
-    color: 'text-emerald-500',
-    bg: 'bg-emerald-500/10',
+    icon: FILE_TYPE_LOOK.flowcharts.icon,
+    color: FILE_TYPE_LOOK.flowcharts.color,
     route: '/table/flowcharts',
     createFn: 'handleSidebarFlowchartCreate',
     totalKey: 'flowchartsTotal' as const,
@@ -85,20 +78,7 @@ function formatTimeAgo(dateStr: string): string {
 }
 
 function getDocIcon(type: string) {
-  switch (type) {
-    case 'diagrams':
-      return <Database className="h-4 w-4 text-blue-500" />;
-    case 'notes':
-      return <FileText className="h-4 w-4 text-amber-500" />;
-    case 'drawings':
-      return <PenTool className="h-4 w-4 text-violet-500" />;
-    case 'flowcharts':
-      return <Network className="h-4 w-4 text-emerald-500" />;
-    case 'db-client':
-      return <DatabaseZap className="h-4 w-4 text-cyan-400" />;
-    default:
-      return null;
-  }
+  return isFileTypeName(type) ? <FileTypeIcon type={type} /> : null;
 }
 
 function isDbClientDiagram(doc: any): boolean {
@@ -331,7 +311,7 @@ export function DashboardRoute() {
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto">
       {/* ── Greeting ── */}
-      {userName && <div className="border-b border-border/60 px-5 py-5">
+      {userName && <div className="border-b border-border px-5 py-5">
         <div className="flex items-end justify-between gap-4">
           <div>
             <p className="text-sm font-medium text-muted-foreground">{getGreeting()},</p>
@@ -341,7 +321,7 @@ export function DashboardRoute() {
           {showContent && canUseCloudFeature('diagrams') && (
             <button
               onClick={() => createDocument(typeConfig[1])}
-              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 sm:inline-flex"
+              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 sm:inline-flex"
             >
               <Plus className="size-3.5" />
               New ERD Builder
@@ -366,7 +346,7 @@ export function DashboardRoute() {
               <button
                 key={cfg.key}
                 onClick={() => createDocument(cfg)}
-                className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-all hover:shadow-sm ${cfg.key === 'diagrams' ? 'border-cyan-400/50' : 'border-border/60'} ${cfg.bg} hover:scale-[1.02]`}
+                className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors border-border bg-card hover:bg-muted`}
               >
                 <cfg.icon className={`h-4 w-4 ${cfg.color}`} />
                 New {cfg.createLabel}
@@ -385,7 +365,7 @@ export function DashboardRoute() {
                   <p className="text-xs font-semibold uppercase tracking-wider text-primary">Continue working</p>
                   {lastDocument ? (
                     <div className="mt-3 flex items-start gap-2.5">
-                      <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/80 shadow-sm">
+                      <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
                         {getDocIcon(lastDocument._type)}
                       </div>
                       <div className="min-w-0">
@@ -410,7 +390,7 @@ export function DashboardRoute() {
               <Sparkles className="absolute -bottom-8 -right-5 size-36 text-primary/10" />
             </section>
 
-            <section className="rounded-xl border border-border/60 bg-card p-4">
+            <section className="rounded-xl border border-border bg-card p-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-semibold">Create something new</h2>
@@ -423,7 +403,7 @@ export function DashboardRoute() {
                   <button
                     key={cfg.key}
                     onClick={() => createDocument(cfg)}
-                    className="group flex min-h-14 flex-col items-start justify-between rounded-lg border border-border/60 bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/40 hover:bg-accent/40"
+                    className="group flex min-h-14 flex-col items-start justify-between rounded-lg border border-border bg-card px-2.5 py-2 text-left transition-colors hover:border-primary/40 hover:bg-accent"
                   >
                     <cfg.icon className={`size-4 ${cfg.color}`} />
                     <span className="text-xs font-medium">New {cfg.createLabel}</span>
@@ -450,35 +430,35 @@ export function DashboardRoute() {
                     onChange={(event) => setRecentQuery(event.target.value)}
                     placeholder="Search files"
                     aria-label="Search recent files"
-                    className="h-8 w-full rounded-lg border border-border/60 bg-card pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-primary/50"
+                    className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-xs outline-none pointer-coarse:h-11 pointer-coarse:text-base placeholder:text-muted-foreground focus:border-primary/50"
                   />
                 </div>
               </div>
-              <div className="mb-2 flex items-center gap-1 overflow-x-auto pb-0.5">
+              <div className="mb-2 flex items-center gap-1 overflow-x-auto overflow-y-hidden pb-0.5">
                 <button
                   onClick={() => setRecentFilter('all')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${recentFilter === 'all' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50'}`}
+                  className={`h-7 rounded-md px-2.5 text-xs font-medium ${recentFilter === 'all' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'}`}
                 >All</button>
                 {typeConfig.map((cfg) => (
                   <button
                     key={cfg.key}
                     onClick={() => setRecentFilter(cfg.key)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium ${recentFilter === cfg.key ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50'}`}
+                    className={`h-7 rounded-md px-2.5 text-xs font-medium ${recentFilter === cfg.key ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'}`}
                   >{cfg.label}</button>
                 ))}
                 {showDbClient && (
                   <button
                     onClick={() => setRecentFilter('db-client')}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium ${recentFilter === 'db-client' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50'}`}
+                    className={`h-7 rounded-md px-2.5 text-xs font-medium ${recentFilter === 'db-client' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'}`}
                   >DB Client</button>
                 )}
               </div>
-              <div className="overflow-hidden rounded-lg border border-border/60 bg-card">
+              <div className="overflow-hidden rounded-lg border border-border bg-card">
                 {filteredRecentDocs.length === 0 ? (
                   <p className="px-4 py-10 text-center text-sm text-muted-foreground">No matching files.</p>
                 ) : (
                   <>
-                    <div className="hidden grid-cols-[minmax(0,1fr)_minmax(7rem,0.7fr)_auto_auto] gap-2.5 border-b border-border/50 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:grid">
+                    <div className="hidden grid-cols-[minmax(0,1fr)_minmax(7rem,0.7fr)_auto_auto] gap-2.5 border-b border-border px-3 py-2 text-xs font-semibold uppercase text-muted-foreground sm:grid">
                       <span>File</span>
                       <span>Project</span>
                       <span>Updated</span>
@@ -488,20 +468,20 @@ export function DashboardRoute() {
                       <button
                         key={`${doc._type}-${doc.id}`}
                         onClick={() => navigate(getDocRoute(doc._type, doc))}
-                        className="group grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 border-b border-border/50 px-3 py-2.5 text-left last:border-0 hover:bg-accent/30 sm:grid-cols-[minmax(0,1fr)_minmax(7rem,0.7fr)_auto_auto]"
+                        className="group grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 border-b border-border px-3 py-2.5 text-left last:border-0 hover:bg-accent sm:grid-cols-[minmax(0,1fr)_minmax(7rem,0.7fr)_auto_auto]"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-background">
+                          <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
                             {getDocIcon(doc._type)}
                           </div>
                           <div className="min-w-0">
                             <p className="truncate text-sm font-medium">{doc.name || doc.title || '(Untitled)'}</p>
-                            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{getDocLabel(doc)}</p>
+                            <p className="mt-0.5 truncate text-xs text-muted-foreground">{getDocLabel(doc)}</p>
                           </div>
                         </div>
                         <span className="hidden min-w-0 truncate text-xs text-muted-foreground sm:block">{doc._workspace}</span>
                         <span className="shrink-0 text-xs text-muted-foreground">{formatTimeAgo(doc.updated_at)}</span>
-                        <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground/30 transition-colors group-hover:text-primary" />
+                        <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" />
                       </button>
                     ))}
                   </>
@@ -523,7 +503,7 @@ export function DashboardRoute() {
                     <button
                       key={p.id}
                       onClick={() => (ctx as any).onViewChange?.('erd', true, p.uid ?? p.id)}
-                    className="group flex w-full items-center gap-2.5 rounded-lg border border-border/60 bg-card p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/30"
+                    className="group flex w-full items-center gap-2.5 rounded-lg border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent"
                     >
                       <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10">
                         <FolderKanban className="size-3.5 text-primary" />
@@ -532,7 +512,7 @@ export function DashboardRoute() {
                         <p className="truncate text-sm font-medium">{p.name}</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">{p.totalDocs} {p.totalDocs === 1 ? 'file' : 'files'}</p>
                       </div>
-                      <ArrowUpRight className="size-4 text-muted-foreground/30 transition-colors group-hover:text-primary" />
+                      <ArrowUpRight className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
                     </button>
                   ))}
                 </div>

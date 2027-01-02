@@ -58,7 +58,7 @@ export function FlowchartEditorRoute() {
   if (!isPublicView && !activeFlowchartId) {
     if (id && (!processedUrlRef.current || isFlowchartItemLoading)) {
       return (
-        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
           <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading flowchart...</p>
         </div>
@@ -68,7 +68,7 @@ export function FlowchartEditorRoute() {
       return <FileLoadFailed kind="flowchart" reason={flowchartLoadFailure.reason} onRetry={() => void handleFlowchartSelect(id)} />;
     }
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
         <p className="text-sm font-medium text-muted-foreground">Select a flowchart to view</p>
       </div>
     );
@@ -80,7 +80,7 @@ export function FlowchartEditorRoute() {
 
   if (!activeFlowchart) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
         <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
         <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading flowchart...</p>
       </div>

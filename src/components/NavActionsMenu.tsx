@@ -119,7 +119,7 @@ export const NavActionsMenu = ({
             aria-label="Actions"
             variant="ghost" 
             size="sm" 
-            className="h-8 text-muted-foreground hover:bg-muted/80 hover:text-foreground hover:shadow-sm active:scale-95 transition-all duration-200"
+            className="h-8 text-muted-foreground hover:bg-muted hover:text-foreground active:scale-95 transition duration-200"
           >
             <span className="hidden sm:inline mr-1.5 text-xs font-medium">Actions</span>
             <MoreHorizontal className="h-4 w-4" />

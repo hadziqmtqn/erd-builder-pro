@@ -228,7 +228,7 @@ export function NoteCommentsLayer({ editor, page, container, file, wide, request
           title="Comment"
           onClick={() => void startComment(hoverButton.pos)}
           style={{ top: hoverButton.top, left: iconLeft() }}
-          className="pointer-events-auto absolute z-50 flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground shadow-sm hover:text-foreground"
+          className="pointer-events-auto absolute z-50 flex size-7 items-center justify-center rounded-md border bg-card text-muted-foreground shadow-pane hover:text-foreground"
         >
           <MessageSquarePlus className="size-4" />
         </button>
@@ -249,17 +249,17 @@ export function NoteCommentsLayer({ editor, page, container, file, wide, request
             onPointerLeave={() => setHoverCardId((current) => (current === item.id ? null : current))}
             className={cn(
               'group pointer-events-auto absolute rounded-lg border bg-card text-card-foreground transition-[width,box-shadow]',
-              active || hot ? 'z-20 p-2.5 shadow-lg' : 'z-10 p-2 shadow-sm',
+              active || hot ? 'z-20 p-2.5 shadow-float' : 'z-10 p-2 shadow-pane',
             )}
           >
             {item.marker?.threadId && (
-              <div className="absolute -top-3 right-2 z-10 flex rounded-md border bg-popover opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+              <div className="absolute -top-3 right-2 z-10 flex rounded-md border bg-popover opacity-0 shadow-pane transition-opacity focus-within:opacity-100 group-hover:opacity-100">
                 <button
                   type="button"
                   title="Resolve"
                   aria-label="Resolve comment"
                   onClick={() => void resolve(item.marker!)}
-                  className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <Check className="size-3.5" />
                 </button>
@@ -268,7 +268,7 @@ export function NoteCommentsLayer({ editor, page, container, file, wide, request
                   title="Open in comments panel"
                   aria-label="Open in comments panel"
                   onClick={() => openInPanel(item.id)}
-                  className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <Maximize2 className="size-3.5" />
                 </button>
@@ -300,11 +300,11 @@ export function NoteCommentsLayer({ editor, page, container, file, wide, request
             onClick={() => setActiveId(item.id)}
             style={{ top, left: iconLeft() - 22 }}
             aria-label={`${item.marker.messageCount} comments on this block`}
-            className="pointer-events-auto absolute z-10 flex h-6 items-center gap-1 rounded-md bg-background/80 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+            className="pointer-events-auto absolute z-10 flex h-6 items-center gap-1 rounded-md bg-card px-1.5 text-xs text-muted-foreground hover:text-foreground"
           >
             <MessageSquare className="size-3.5" />
             {item.marker.messageCount}
-            {item.marker.unreadCount > 0 && <span className="size-1.5 rounded-full bg-sky-500" aria-hidden="true" />}
+            {item.marker.unreadCount > 0 && <span className="size-1.5 rounded-full bg-info" aria-hidden="true" />}
           </button>
         );
       })}
@@ -339,11 +339,11 @@ export function NoteCommentsLayer({ editor, page, container, file, wide, request
 function PreviewMessage({ message, compact }: { message: Preview; compact?: boolean }) {
   return (
     <div className="flex min-w-0 gap-2">
-      <CommentAvatar name={message.authorName} className={compact ? 'size-5 text-[10px]' : 'size-6'} />
+      <CommentAvatar name={message.authorName} className={compact ? 'size-5 text-xs' : 'size-6'} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-1.5">
           <span className="truncate text-xs font-semibold">{message.authorName}</span>
-          <span className="shrink-0 text-[11px] text-muted-foreground">{shortCommentTime(message.createdAt)}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{shortCommentTime(message.createdAt)}</span>
         </div>
         <p className={cn('whitespace-pre-wrap break-words text-xs leading-snug', compact ? 'line-clamp-2' : 'line-clamp-4')}>{message.body}</p>
       </div>
@@ -358,7 +358,7 @@ function CardPreview({ marker, expanded, onOpen }: { marker: CommentMarker | nul
   const latest = marker.messageCount > 1 ? marker.latestMessage : null;
   return (
     <button type="button" onClick={onOpen} className="relative block w-full min-w-0 text-left">
-      {marker.unreadCount > 0 && <span className="absolute right-0 top-0 size-2 rounded-full bg-sky-500" aria-label="Unread" />}
+      {marker.unreadCount > 0 && <span className="absolute right-0 top-0 size-2 rounded-full bg-info" aria-label="Unread" />}
       <PreviewMessage message={marker.rootMessage} compact={!expanded} />
       {expanded && hidden > 0 && (
         <span className="my-1 ml-2.5 block border-l-2 border-border py-1 pl-4 text-xs text-muted-foreground">
@@ -367,7 +367,7 @@ function CardPreview({ marker, expanded, onOpen }: { marker: CommentMarker | nul
       )}
       {expanded && latest && <div className="mt-2"><PreviewMessage message={latest} /></div>}
       {!expanded && marker.replyCount > 0 && (
-        <span className="mt-0.5 block pl-7 text-[11px] text-muted-foreground">
+        <span className="mt-0.5 block pl-7 text-xs text-muted-foreground">
           {marker.replyCount === 1 ? '1 reply' : `${marker.replyCount} replies`}
         </span>
       )}

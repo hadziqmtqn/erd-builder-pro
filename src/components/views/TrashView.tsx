@@ -2,16 +2,13 @@ import React from 'react';
 import { 
   Trash, 
   Folder, 
-  Database, 
-  StickyNote, 
-  PenTool, 
-  Network,
   RefreshCcw, 
   Trash2 as TrashIcon,
   Loader2,
   AlertTriangle
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { FileTypeIcon } from '@/components/FileTypeIcon';
 import { apiFetch } from '@/lib/api';
 import {
   AlertDialog,
@@ -94,7 +91,7 @@ export function TrashView({
     return (
       <>
         {deleted.toLocaleString()}
-        {purge && <span className="block text-[11px]">Deleted permanently on {purge.toLocaleDateString()}</span>}
+        {purge && <span className="block text-xs">Deleted permanently on {purge.toLocaleDateString()}</span>}
       </>
     );
   };
@@ -106,10 +103,10 @@ export function TrashView({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 border rounded-xl bg-background overflow-hidden relative">
+    <div className="flex-1 flex flex-col min-h-0 border rounded-xl bg-card overflow-hidden relative">
       {/* Subtle Loading Overlay */}
       {isLoading && trashData.projects.length === 0 && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-background/60 backdrop-blur-[1px]">
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-popover">
           <Loader2 className="w-8 h-8 text-primary animate-spin opacity-60" />
           <p className="mt-2 text-xs font-medium text-muted-foreground">Loading trash...</p>
         </div>
@@ -145,7 +142,7 @@ export function TrashView({
           )}
         </div>
         {retentionDays > 0 && (
-          <div role="note" className="mt-4 flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+          <div role="note" className="mt-4 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
             <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
             <p>
               <span className="font-semibold">Warning: </span>
@@ -171,7 +168,7 @@ export function TrashView({
             <TabsContent value="projects" className="mt-0">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold flex items-center gap-2">
-                <Folder size={18} className="text-orange-400" />
+                <Folder size={18} className="text-muted-foreground" />
                 Projects
               </h3>
               <Badge variant="outline">{trashData.projects.length} Items</Badge>
@@ -222,7 +219,7 @@ export function TrashView({
             <TabsContent value="diagrams" className="mt-0">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold flex items-center gap-2">
-                <Database size={18} className="text-blue-400" />
+                <FileTypeIcon type="erd" className="size-4.5" />
                 Diagrams
               </h3>
               <Badge variant="outline">{trashData.diagrams.length} Items</Badge>
@@ -244,7 +241,7 @@ export function TrashView({
                     {trashData.diagrams.map((file) => (
                       <TableRow key={file.id}>
                         <TableCell className="font-medium flex items-center gap-2">
-                          <Database size={14} className="text-muted-foreground" />
+                          <FileTypeIcon type="erd" className="size-3.5" />
                           {file.name}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs font-semibold">
@@ -285,7 +282,7 @@ export function TrashView({
             <TabsContent value="notes" className="mt-0">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold flex items-center gap-2">
-                <StickyNote size={18} className="text-yellow-400" />
+                <FileTypeIcon type="notes" className="size-4.5" />
                 Notes
               </h3>
               <Badge variant="outline">{trashData.notes.length} Items</Badge>
@@ -307,7 +304,7 @@ export function TrashView({
                     {trashData.notes.map((note) => (
                       <TableRow key={note.id}>
                         <TableCell className="font-medium flex items-center gap-2">
-                          <StickyNote size={14} className="text-muted-foreground" />
+                          <FileTypeIcon type="notes" className="size-3.5" />
                           {note.title}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs font-semibold">
@@ -340,7 +337,7 @@ export function TrashView({
             <TabsContent value="drawings" className="mt-0">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold flex items-center gap-2">
-                <PenTool size={18} className="text-purple-400" />
+                <FileTypeIcon type="drawings" className="size-4.5" />
                 Drawings
               </h3>
               <Badge variant="outline">{trashData.drawings.length} Items</Badge>
@@ -362,7 +359,7 @@ export function TrashView({
                     {trashData.drawings.map((drawing) => (
                       <TableRow key={drawing.id}>
                         <TableCell className="font-medium flex items-center gap-2">
-                          <PenTool size={14} className="text-muted-foreground" />
+                          <FileTypeIcon type="drawings" className="size-3.5" />
                           {drawing.title}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs font-semibold">
@@ -394,7 +391,7 @@ export function TrashView({
             <TabsContent value="flowcharts" className="mt-0">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold flex items-center gap-2">
-                <Network size={18} className="text-green-400" />
+                <FileTypeIcon type="flowchart" className="size-4.5" />
                 Flowcharts
               </h3>
               <Badge variant="outline">{trashData.flowcharts?.length || 0} Items</Badge>
@@ -416,7 +413,7 @@ export function TrashView({
                     {trashData.flowcharts.map((flowchart) => (
                       <TableRow key={flowchart.id}>
                         <TableCell className="font-medium flex items-center gap-2">
-                          <Network size={14} className="text-muted-foreground" />
+                          <FileTypeIcon type="flowchart" className="size-3.5" />
                           {flowchart.title}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs font-semibold">

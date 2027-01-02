@@ -325,7 +325,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     }),
     FileMention.configure({
       HTMLAttributes: {
-        class: 'text-primary no-underline cursor-pointer font-medium bg-primary/10 rounded px-0.5',
+        class: 'text-primary no-underline cursor-pointer font-medium bg-primary/10 rounded-sm px-0.5',
       },
       renderHTML: ({ options, node, suggestion }) => [
         'a',
@@ -771,8 +771,9 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
   };
 
   return (
-    <div className="relative flex min-w-0 flex-col h-full bg-background text-foreground overflow-hidden">
+    <div className="relative flex min-w-0 flex-col h-full bg-card text-foreground overflow-hidden">
       <input
+        aria-label="Choose an image"
         type="file"
         id="tiptap-image-upload"
         accept={IMAGE_INPUT_ACCEPT}
@@ -785,7 +786,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
       <div
         ref={(element) => { scrollContainerRef.current = element; setScrollElement(element); }}
         onMouseDown={focusFromBlankArea}
-        className={`flex-1 overflow-y-auto overflow-x-visible custom-scrollbar bg-background relative ${compactLayout ? 'px-2 sm:px-3' : 'px-4 sm:px-6 md:px-12'}`}
+        className={`flex-1 overflow-y-auto overflow-x-visible custom-scrollbar bg-card relative ${compactLayout ? 'px-2 sm:px-3' : 'px-4 sm:px-6 md:px-12'}`}
       >
         {commentsOn && editor && commentFile && onRequestComment && (
           <NoteCommentsLayer
@@ -799,7 +800,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
         )}
         <div
           ref={setPageElement}
-          className={`mx-auto my-0 min-h-[calc(100vh-200px)] bg-card border-x border-b sm:border border-border/40 shadow-none rounded-none sm:rounded-xl relative tiptap-editor-lined ${compactLayout ? 'max-w-none sm:my-3 p-4 sm:p-7' : 'max-w-4xl sm:my-6 p-4 sm:p-16'}`}
+          className={`mx-auto my-0 min-h-[calc(100vh-200px)] bg-card border-x border-b sm:border border-border shadow-none rounded-none sm:rounded-xl relative tiptap-editor-lined ${compactLayout ? 'max-w-none sm:my-3 p-4 sm:p-7' : 'max-w-4xl sm:my-6 p-4 sm:p-16'}`}
         >
 
 

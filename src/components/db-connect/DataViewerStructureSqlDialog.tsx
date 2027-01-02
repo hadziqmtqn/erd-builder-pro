@@ -14,7 +14,7 @@ export function DataViewerStructureSqlDialog({ activeTable, isLoading, open, sql
       <DialogContent size="3xl">
         <DialogHeader><DialogTitle>{activeTable} SQL</DialogTitle></DialogHeader>
         <DialogBody>
-          <pre className="max-h-[60vh] overflow-auto rounded-md border bg-muted/30 p-3 text-xs leading-relaxed">
+          <pre className="max-h-[60vh] overflow-auto rounded-md border bg-muted/50 p-3 text-xs leading-relaxed">
             <code>{isLoading ? 'Loading...' : sql}</code>
           </pre>
         </DialogBody>

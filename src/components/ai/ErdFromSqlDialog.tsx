@@ -19,6 +19,7 @@ import {
   SelectItem, SelectGroup, SelectLabel,
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
+import { FileTypeTile } from '@/components/FileTypeIcon';
 import { useProjectFiles } from './useProjectFiles';
 import { extractDBML, extractSQL } from './chatUtils';
 import { diffErdColumns } from './erdColumnDiff';
@@ -167,9 +168,7 @@ export function ErdFromSqlDialog({
       <DialogContent size="md" showCloseButton>
         <DialogHeader>
           <div className="flex items-center gap-3">
-            <div className="size-8 rounded-lg bg-indigo-500/10 flex items-center justify-center">
-              <Database className="size-4 text-indigo-400" />
-            </div>
+            <FileTypeTile type="erd" />
             <div>
               <DialogTitle>Create ERD from DBML</DialogTitle>
               <DialogDescription>
@@ -187,44 +186,44 @@ export function ErdFromSqlDialog({
             <div className="grid grid-cols-2 gap-3">
               <button
                 onClick={() => { setErdMode('create'); setErdUpdateUid(null); }}
-                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-all text-center group ${
+                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-center group ${
                   erdMode === 'create'
-                    ? 'border-indigo-500/50 bg-indigo-500/10 ring-1 ring-indigo-500/30'
-                    : 'border-border/60 bg-muted/20 hover:bg-indigo-500/5 hover:border-indigo-500/20'
+                    ? 'border-primary bg-muted ring-1 ring-primary'
+                    : 'border-border bg-card hover:bg-muted'
                 }`}
               >
-                <Plus className={`size-5 ${erdMode === 'create' ? 'text-indigo-300' : 'text-indigo-400'}`} />
+                <Plus className="size-5 text-muted-foreground" />
                 <div>
                   <p className="text-xs font-semibold text-foreground">Create New</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">New ERD diagram with these tables</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">New ERD diagram with these tables</p>
                 </div>
               </button>
 
               <button
                 onClick={() => setErdMode('update')}
-                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-all text-center group ${
+                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-center group ${
                   erdMode === 'update'
-                    ? 'border-amber-500/50 bg-amber-500/10 ring-1 ring-amber-500/30'
-                    : 'border-border/60 bg-muted/20 hover:bg-amber-500/5 hover:border-amber-500/20'
+                    ? 'border-primary bg-muted ring-1 ring-primary'
+                    : 'border-border bg-card hover:bg-muted'
                 }`}
               >
-                <Database className={`size-5 ${erdMode === 'update' ? 'text-amber-300' : 'text-amber-400'}`} />
+                <Database className="size-5 text-muted-foreground" />
                 <div>
                   <p className="text-xs font-semibold text-foreground">Update Existing</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">Merge or replace an existing ERD</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Merge or replace an existing ERD</p>
                 </div>
               </button>
             </div>
 
             {/* Parse error: schema invalid */}
             {normalizedSchema && !erdParsed && (
-              <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3">
+              <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3">
                 <div className="flex items-start gap-2">
-                  <AlertTriangle className="size-4 text-red-400 mt-0.5 shrink-0" />
+                  <AlertTriangle className="size-4 text-destructive mt-0.5 shrink-0" />
                   <div>
-                    <p className="text-xs font-semibold text-red-300">Invalid {schemaKind.toUpperCase()} schema</p>
-                    <p className="text-[11px] text-red-400/70 mt-1">
-                      The schema could not be parsed. Use valid <code className="bg-red-500/10 px-1 rounded">Table</code> and <code className="bg-red-500/10 px-1 rounded">Ref</code> blocks for DBML. SQL <code className="bg-red-500/10 px-1 rounded">CREATE TABLE</code> is kept only as fallback compatibility.
+                    <p className="text-xs font-semibold text-destructive">Invalid {schemaKind.toUpperCase()} schema</p>
+                    <p className="text-xs text-destructive mt-1">
+                      The schema could not be parsed. Use valid <code className="bg-destructive/10 px-1 rounded-sm">Table</code> and <code className="bg-destructive/10 px-1 rounded-sm">Ref</code> blocks for DBML. SQL <code className="bg-destructive/10 px-1 rounded-sm">CREATE TABLE</code> is kept only as fallback compatibility.
                     </p>
                   </div>
                 </div>
@@ -233,10 +232,10 @@ export function ErdFromSqlDialog({
 
             {erdParsed && erdMode && (
               erdMode === 'update' ? (
-                <div className="space-y-3 pt-2 border-t border-border/20">
-                  <label className="text-[11px] font-medium text-muted-foreground">Target ERD</label>
+                <div className="space-y-3 pt-2 border-t border-border">
+                  <label className="text-xs font-medium text-muted-foreground">Target ERD</label>
                   <Select value={erdUpdateUid || ''} onValueChange={setErdUpdateUid}>
-                    <SelectTrigger className="w-full text-xs">
+                    <SelectTrigger aria-label="Target ERD" className="w-full text-xs">
                       <SelectValue placeholder="Choose an ERD diagram...">
                         {(val: string | null) => {
                           if (!val) return null;
@@ -247,7 +246,7 @@ export function ErdFromSqlDialog({
                     </SelectTrigger>
                     <SelectContent>
                       {eligibleDiagrams.length === 0 ? (
-                        <div className="px-3 py-4 text-[11px] text-muted-foreground/50 text-center">
+                        <div className="px-3 py-4 text-xs text-muted-foreground text-center">
                           No ERD diagrams in this project
                         </div>
                       ) : (
@@ -264,7 +263,7 @@ export function ErdFromSqlDialog({
                   </Select>
 
                   {erdUpdateUid && erdFetchingExisting && (
-                    <div className="flex items-center justify-center py-4 text-[11px] text-muted-foreground">
+                    <div className="flex items-center justify-center py-4 text-xs text-muted-foreground">
                       <Loader2 className="size-3.5 animate-spin mr-2" />
                       Loading existing schema...
                     </div>
@@ -274,35 +273,35 @@ export function ErdFromSqlDialog({
                     const deletedTables = erdDiff.deletedTables;
                     return (
                       <div className="space-y-1.5">
-                        <label className="text-[11px] font-medium text-muted-foreground">
+                        <label className="text-xs font-medium text-muted-foreground">
                           Column Comparison
                           {deletedTables.length > 0 && (
-                            <span className="ml-2 text-red-400/70 text-[10px]">
+                            <span className="ml-2 text-destructive text-xs">
                               ({deletedTables.length} table{deletedTables.length > 1 ? 's' : ''} removed)
                             </span>
                           )}
                         </label>
-                        <div className="rounded-lg border border-border/40 overflow-hidden max-h-75 overflow-y-auto custom-scrollbar text-[10px] font-mono leading-relaxed bg-muted/30">
-                          <div className="divide-y divide-border/10">
+                        <div className="rounded-lg border border-border overflow-hidden max-h-75 overflow-y-auto custom-scrollbar text-xs font-mono leading-relaxed bg-muted/50">
+                          <div className="divide-y divide-border">
                             {erdDiff.diffLines.map((line, li) => {
                               if (line.type === 'header') {
                                 return (
-                                  <div key={li} className="flex items-center gap-2 px-3 py-1.5 bg-muted border-b border-border/30">
+                                  <div key={li} className="flex items-center gap-2 px-3 py-1.5 bg-muted border-b border-border">
                                     {line.isNew && (
-                                      <span className="text-[8px] font-semibold px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shrink-0">NEW</span>
+                                      <span className="text-xs font-semibold px-1 py-0.5 rounded-sm bg-success/10 text-success border border-success/30 shrink-0">NEW</span>
                                     )}
-                                    <span className="text-[11px] font-semibold text-foreground">{line.tableName}</span>
+                                    <span className="text-xs font-semibold text-foreground">{line.tableName}</span>
                                   </div>
                                 );
                               }
                               const isAdd = line.type === 'add';
                               const isRemove = line.type === 'remove';
-                              const bg = isAdd ? 'bg-emerald-500/5 dark:bg-emerald-900/20' : isRemove ? 'bg-red-500/5 dark:bg-red-900/20' : '';
-                              const prefixColor = isAdd ? 'text-emerald-600 dark:text-emerald-400' : isRemove ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground/40';
-                              const colNameColor = isAdd ? 'text-emerald-700 dark:text-emerald-300' : isRemove ? 'text-red-700 dark:text-red-400' : 'text-foreground';
-                              const typeColor = isAdd ? 'text-emerald-600/60 dark:text-emerald-400/60' : isRemove ? 'text-red-600/60 dark:text-red-400/60' : 'text-muted-foreground';
-                              const pkColor = isAdd ? 'text-emerald-600 dark:text-emerald-400' : isRemove ? 'text-red-600/70 dark:text-red-400/70' : 'text-amber-600 dark:text-amber-400';
-                              const nulColor = isAdd ? 'text-emerald-600/50 dark:text-emerald-400/50' : isRemove ? 'text-red-600/50 dark:text-red-400/50' : 'text-muted-foreground/50';
+                              const bg = isAdd ? 'bg-success/5' : isRemove ? 'bg-destructive/5' : '';
+                              const prefixColor = isAdd ? 'text-success' : isRemove ? 'text-destructive' : 'text-muted-foreground';
+                              const colNameColor = isAdd ? 'text-success' : isRemove ? 'text-destructive' : 'text-foreground';
+                              const typeColor = isAdd ? 'text-success' : isRemove ? 'text-destructive' : 'text-muted-foreground';
+                              const pkColor = isAdd ? 'text-success' : isRemove ? 'text-destructive' : 'text-muted-foreground';
+                              const nulColor = isAdd ? 'text-success' : isRemove ? 'text-destructive' : 'text-muted-foreground';
                               return (
                                 <div key={li} className={`flex items-center gap-1 px-3 py-0.5 ${bg}`}>
                                   <span className={`w-4 shrink-0 select-none ${prefixColor}`}>{line.prefix}</span>
@@ -318,7 +317,7 @@ export function ErdFromSqlDialog({
                           </div>
                         </div>
                         {deletedTables.length > 0 && (
-                          <p className="text-[9px] text-red-400/50 leading-relaxed">Tables not in the new schema will be kept as-is in the existing ERD.</p>
+                          <p className="text-xs text-destructive leading-relaxed">Tables not in the new schema will be kept as-is in the existing ERD.</p>
                         )}
                       </div>
                     );
@@ -327,27 +326,27 @@ export function ErdFromSqlDialog({
               ) : (
                 // ── Create New: show table cards ──
                 <div className="space-y-1.5 pt-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">
+                  <label className="text-xs font-medium text-muted-foreground">
                     Tables ({erdParsed.nodes.length})
                   </label>
                   <div className="max-h-75 overflow-y-auto custom-scrollbar space-y-2">
                     {erdParsed.nodes.map((node: any) => (
-                      <div key={node.id} className="rounded-lg border border-border/40 bg-muted overflow-hidden">
-                        <div className="flex items-center gap-1.5 px-3 py-2 border-b border-border/20 bg-muted/50">
-                          <Database className="size-3 text-indigo-400 shrink-0" />
-                          <span className="text-[11px] font-semibold text-foreground">{node.data.name}</span>
-                          <span className="text-[9px] text-muted-foreground ml-auto">{node.data.columns.length} col</span>
+                      <div key={node.id} className="rounded-lg border border-border bg-muted overflow-hidden">
+                        <div className="flex items-center gap-1.5 px-3 py-2 border-b border-border bg-muted/50">
+                          <Database className="size-3 text-feature-erd shrink-0" />
+                          <span className="text-xs font-semibold text-foreground">{node.data.name}</span>
+                          <span className="text-xs text-muted-foreground ml-auto">{node.data.columns.length} col</span>
                         </div>
-                        <div className="divide-y divide-border/10">
+                        <div className="divide-y divide-border">
                           {node.data.columns.map((col: any) => (
-                            <div key={col.id} className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-mono">
+                            <div key={col.id} className="flex items-center gap-2 px-3 py-1.5 text-xs font-mono">
                               <div className="flex items-center gap-1 w-15 shrink-0">
-                                {col.is_pk && <span className="text-[8px] text-amber-600 dark:text-amber-400 font-semibold">PK</span>}
-                                {col._is_fk && <span className="text-[8px] text-blue-600 dark:text-blue-400 font-semibold">FK</span>}
+                                {col.is_pk && <span className="text-xs text-muted-foreground font-semibold">PK</span>}
+                                {col._is_fk && <span className="text-xs text-muted-foreground font-semibold">FK</span>}
                               </div>
                               <span className="text-foreground min-w-10">{col.name}</span>
                               <span className="text-muted-foreground">{col.type}</span>
-                              {col.is_nullable && <span className="text-muted-foreground/50 text-[8px]">nullable</span>}
+                              {col.is_nullable && <span className="text-muted-foreground text-xs">nullable</span>}
                             </div>
                           ))}
                         </div>

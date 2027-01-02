@@ -42,9 +42,9 @@ export const ToggleExtension = Node.create({
   addNodeView() {
     return ReactNodeViewRenderer(({ node, updateAttributes }) => {
       return (
-        <NodeViewWrapper className="my-2 border border-border/50 rounded-md bg-muted/5 group overflow-hidden">
+        <NodeViewWrapper className="my-2 border border-border rounded-md bg-muted/50 group overflow-hidden">
           <div
-            className="flex items-center gap-2 px-3 py-2 cursor-pointer bg-muted/10 hover:bg-muted/20 transition-colors select-none"
+            className="flex items-center gap-2 px-3 py-2 cursor-pointer bg-muted/50 hover:bg-muted transition-colors select-none"
             onClick={() => updateAttributes({ open: !node.attrs.open })}
             contentEditable={false}
             suppressContentEditableWarning={true}
@@ -53,6 +53,7 @@ export const ToggleExtension = Node.create({
               {node.attrs.open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             </span>
             <input
+              aria-label="Toggle title"
               value={node.attrs.title}
               onChange={(e) => updateAttributes({ title: e.target.value })}
               onClick={(e) => e.stopPropagation()}
@@ -61,7 +62,7 @@ export const ToggleExtension = Node.create({
             />
           </div>
 
-          <div className={cn("p-2 px-4 border-t border-border/20", node.attrs.open ? "block" : "hidden")}>
+          <div className={cn("p-2 px-4 border-t border-border", node.attrs.open ? "block" : "hidden")}>
             <NodeViewContent className="tiptap-toggle-content outline-none min-h-[1.5rem]" />
           </div>
         </NodeViewWrapper>

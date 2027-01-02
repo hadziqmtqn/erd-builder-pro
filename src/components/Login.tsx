@@ -111,14 +111,14 @@ export function Login({ onLogin, onGuestLogin }: LoginProps) {
     if (dbError) {
       return (
         <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">
-          <div className="max-w-md w-full rounded-lg border border-red-800 bg-red-950/40 p-6">
+          <div className="max-w-md w-full rounded-lg border border-destructive bg-destructive/10 p-6">
             <div className="flex items-center gap-2 mb-3">
-              <span className="text-red-400 text-lg">⚠️</span>
-              <h2 className="text-red-300 font-semibold">Startup Error</h2>
+              <span className="text-destructive text-lg">⚠️</span>
+              <h2 className="text-destructive font-semibold">Startup Error</h2>
             </div>
-            <p className="text-red-200/80 text-sm mb-4">{dbError}</p>
-            <div className="text-xs text-red-300/60 space-y-1">
-              <p>Log file: <code className="text-red-200/80">{isCli ? '~/.erdbpro/logs/server-*.err.log' : '~/Library/Logs/com.erdbuilderpro.app/server-startup.log'}</code></p>
+            <p className="text-sm mb-4">{dbError}</p>
+            <div className="text-xs text-muted-foreground space-y-1">
+              <p>Log file: <code className="text-foreground">{isCli ? '~/.erdbpro/logs/server-*.err.log' : '~/Library/Logs/com.erdbuilderpro.app/server-startup.log'}</code></p>
               <p>{isCli ? 'Try restarting the CLI. If the issue persists, inspect the latest server error log.' : 'Try restarting the app. If the issue persists, ensure Node.js is installed.'}</p>
             </div>
           </div>

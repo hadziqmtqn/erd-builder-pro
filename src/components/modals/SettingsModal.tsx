@@ -216,15 +216,15 @@ export function SettingsModal() {
 
   return (
     <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
-      <DialogContent className="overflow-hidden p-0 md:max-h-150 md:max-w-175 lg:max-w-237.5 bg-background border-border/40 shadow-2xl">
+      <DialogContent className="overflow-hidden p-0 md:max-h-150 md:max-w-175 lg:max-w-237.5">
         <DialogTitle className="sr-only">Settings</DialogTitle>
         <DialogDescription className="sr-only">
           Manage your application settings and AI configuration.
         </DialogDescription>
         
-        <SidebarProvider className="items-start min-h-0! h-full">
+        <SidebarProvider className="items-stretch min-h-0! h-full">
           {/* Sidebar */}
-          <Sidebar collapsible="none" className="w-55 border-r border-border/40 bg-muted/5 hidden md:flex h-full">
+          <Sidebar collapsible="none" className="w-55 border-r border-border bg-muted/30 hidden md:flex h-auto">
             <SidebarContent className="pt-4 px-2 pb-0">
               <div className="px-4 py-2 mb-2">
                 <h2 className="text-sm font-bold flex items-center gap-2">
@@ -235,7 +235,7 @@ export function SettingsModal() {
 
               {navGroups.map((group) => (
                 <SidebarGroup key={group.label} className="py-1">
-                  <SidebarGroupLabel className="text-[10px] uppercase tracking-widest text-muted-foreground/60 px-4 mb-0.5">
+                  <SidebarGroupLabel className="text-xs uppercase text-muted-foreground px-4 mb-0.5">
                     {group.label}
                   </SidebarGroupLabel>
                   <SidebarGroupContent>
@@ -245,7 +245,7 @@ export function SettingsModal() {
                           <SidebarMenuButton
                             isActive={settingsTab === item.id}
                             onClick={() => setSettingsTab(item.id)}
-                            className={`transition-all duration-200 px-4 py-2 rounded-md ${
+                            className={`transition-colors duration-200 px-4 py-2 rounded-md ${
                               settingsTab === item.id 
                                 ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium' 
                                 : 'text-muted-foreground hover:bg-sidebar-accent/50'
@@ -265,16 +265,16 @@ export function SettingsModal() {
 
           {/* Main Content Area */}
           <main className="flex-1 flex flex-col h-150 overflow-hidden">
-            <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border/40 px-6 backdrop-blur-sm">
+            <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-6">
               <div className="flex items-center gap-2 flex-1">
                 <Breadcrumb className="hidden md:flex">
                   <BreadcrumbList>
                     <BreadcrumbItem>
-                      <BreadcrumbLink href="#" className="text-[11px] text-muted-foreground">Settings</BreadcrumbLink>
+                      <BreadcrumbLink href="#" className="text-xs text-muted-foreground">Settings</BreadcrumbLink>
                     </BreadcrumbItem>
                     <BreadcrumbSeparator />
                     <BreadcrumbItem>
-                      <BreadcrumbPage className="text-[11px] font-semibold">{getTabLabel(settingsTab)}</BreadcrumbPage>
+                      <BreadcrumbPage className="text-xs font-semibold">{getTabLabel(settingsTab)}</BreadcrumbPage>
                     </BreadcrumbItem>
                   </BreadcrumbList>
                 </Breadcrumb>
@@ -292,7 +292,7 @@ export function SettingsModal() {
                     <DropdownMenuContent align="start" className="w-56">
                       {navGroups.map((group) => (
                         <DropdownMenuGroup key={group.label}>
-                          <DropdownMenuLabel className="text-[10px] uppercase tracking-widest text-muted-foreground/60 px-2 py-1.5">
+                          <DropdownMenuLabel className="text-xs uppercase text-muted-foreground px-2 py-1.5">
                             {group.label}
                           </DropdownMenuLabel>
                           {group.items.map((item) => (
@@ -321,9 +321,9 @@ export function SettingsModal() {
                   <div className="flex gap-1 bg-muted border border-border rounded-lg p-1 w-full mb-4">
                     <button
                       onClick={() => setAiSettingsTab('configuration')}
-                      className={`flex-1 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-all ${
+                      className={`flex-1 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${
                         aiSettingsTab === 'configuration'
-                          ? 'bg-background text-foreground shadow-sm'
+                          ? 'bg-card text-foreground shadow-segment'
                           : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
@@ -332,9 +332,9 @@ export function SettingsModal() {
                     </button>
                     <button
                       onClick={() => setAiSettingsTab('models')}
-                      className={`flex-1 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-all ${
+                      className={`flex-1 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${
                         aiSettingsTab === 'models'
-                          ? 'bg-background text-foreground shadow-sm'
+                          ? 'bg-card text-foreground shadow-segment'
                           : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >

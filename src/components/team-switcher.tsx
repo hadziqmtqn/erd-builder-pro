@@ -52,7 +52,7 @@ export function TeamSwitcher({
       size="lg"
       aria-label={`Switch workspace. Current workspace: ${workspaceName}`}
       title={`Workspace: ${workspaceName}`}
-      className="cursor-pointer transition-colors hover:bg-accent/50 active:bg-accent/70"
+      className="cursor-pointer transition-colors hover:bg-accent active:bg-accent"
       onClick={enabled ? undefined : () => onSelect(null)}
     >
       <span className="flex size-8 shrink-0 items-center justify-center" aria-hidden="true">
@@ -83,37 +83,37 @@ export function TeamSwitcher({
         <DropdownMenu onOpenChange={(open) => { if (open) onOpen(); }}>
           <DropdownMenuTrigger render={trigger} />
           <DropdownMenuContent
-            className="min-w-64 border border-border/70 p-1.5 shadow-xl"
+            className="min-w-64 border border-border p-1.5 shadow-float"
             side={isMobile ? "bottom" : "right"}
             align="start"
             sideOffset={6}
           >
             <DropdownMenuGroup>
-              <DropdownMenuLabel className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">Workspace</DropdownMenuLabel>
+              <DropdownMenuLabel className="px-2 py-1.5 text-xs font-semibold uppercase text-muted-foreground">Workspace</DropdownMenuLabel>
               <DropdownMenuItem
                 onClick={() => onSelect(null)}
-                className={`cursor-pointer gap-2 px-2.5 py-2 transition-colors hover:bg-brand/10 hover:text-foreground focus:bg-brand/10 focus:text-foreground focus:[&>svg]:text-brand ${!activeTeamId ? "bg-brand/10 text-foreground [&>svg]:text-brand" : ""}`}
+                className={`cursor-pointer gap-2 px-2.5 py-2 ${!activeTeamId ? "bg-accent" : ""}`}
               >
                 <UserRound className="size-4 text-muted-foreground transition-colors" />
                 <span>Personal</span>
-                {!activeTeamId && <Check className="ml-auto size-4 text-brand" />}
+                {!activeTeamId && <Check className="ml-auto size-4" />}
               </DropdownMenuItem>
             </DropdownMenuGroup>
 
             {teams.length + lockedTeams.length > 0 && <DropdownMenuSeparator className="my-1.5" />}
             {teams.length + lockedTeams.length > 0 && (
               <DropdownMenuGroup>
-                <DropdownMenuLabel className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">Teams</DropdownMenuLabel>
+                <DropdownMenuLabel className="px-2 py-1.5 text-xs font-semibold uppercase text-muted-foreground">Teams</DropdownMenuLabel>
                 {teams.map((team) => (
                   <DropdownMenuItem
                     key={team.id}
                     onClick={() => onSelect(team.id)}
-                    className={`cursor-pointer gap-2 px-2.5 py-2 transition-colors hover:bg-brand/10 hover:text-foreground focus:bg-brand/10 focus:text-foreground focus:[&>svg]:text-brand ${activeTeamId === team.id ? "bg-brand/10 text-foreground [&>svg]:text-brand" : ""}`}
+                    className={`cursor-pointer gap-2 px-2.5 py-2 ${activeTeamId === team.id ? "bg-accent" : ""}`}
                   >
                     <UsersRound className="size-4 text-muted-foreground transition-colors" />
                     <span className="min-w-0 flex-1 truncate">{team.name}</span>
                     <span className="ml-auto flex items-center gap-1">
-                      {activeTeamId === team.id && <Check className="size-4 text-brand" />}
+                      {activeTeamId === team.id && <Check className="size-4" />}
                       {team.canManage && (
                         <Tooltip>
                           <TooltipTrigger
@@ -121,7 +121,7 @@ export function TeamSwitcher({
                               <button
                                 type="button"
                                 aria-label={`Open Team Management for ${team.name}`}
-                                className="flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent bg-muted/50 text-muted-foreground transition-all hover:border-brand/40 hover:bg-brand hover:text-white hover:shadow-sm focus-visible:border-brand focus-visible:bg-brand focus-visible:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                                className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                                 onPointerDown={(event) => event.stopPropagation()}
                                 onClick={(event) => {
                                   event.preventDefault();
@@ -146,7 +146,7 @@ export function TeamSwitcher({
                     onClick={() => onLockedSelect?.(team)}
                     className="cursor-pointer gap-2 px-2.5 py-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:bg-muted focus:text-foreground"
                   >
-                    <UsersRound className="size-4 text-muted-foreground/70" />
+                    <UsersRound className="size-4 text-muted-foreground" />
                     <span className="min-w-0 flex-1 truncate">{team.name}</span>
                     <span className="ml-auto flex items-center gap-1 text-xs">
                       <Lock className="size-3.5" aria-hidden="true" />
@@ -161,7 +161,7 @@ export function TeamSwitcher({
               <>
                 <DropdownMenuSeparator className="my-1.5" />
                 <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={onAdd} className="cursor-pointer gap-2 px-2.5 py-2 transition-colors hover:bg-brand/10 hover:text-foreground focus:bg-brand/10 focus:text-foreground focus:[&>svg]:text-brand">
+                  <DropdownMenuItem onClick={onAdd} className="cursor-pointer gap-2 px-2.5 py-2">
                     <Plus className="size-4 text-muted-foreground transition-colors" />
                     <span>Add Team</span>
                   </DropdownMenuItem>

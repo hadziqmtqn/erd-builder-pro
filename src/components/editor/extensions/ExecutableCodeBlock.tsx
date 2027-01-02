@@ -148,15 +148,15 @@ function ExecutableCodeBlockView({ node, editor, updateAttributes, getPos }: Nod
 
   return (
     <NodeViewWrapper data-note-code-block data-executable-sql={executable ? '' : undefined} className={`relative my-6 overflow-hidden rounded-lg border bg-card ${executable ? '' : 'not-prose'}`}>
-      <div className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-md border bg-background/95 p-1 shadow-sm" contentEditable={false}>
+      <div className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-md border bg-card p-1 shadow-pane" contentEditable={false}>
         {editor.isEditable && (
           <Select value={language} onValueChange={value => value && updateAttributes({ language: value })}>
-            <SelectTrigger size="sm" className="h-7 w-28 border-0 bg-transparent px-2 font-mono text-[10px]"><SelectValue>{languageLabel}</SelectValue></SelectTrigger>
+            <SelectTrigger aria-label="Code language" size="sm" className="h-7 w-28 pointer-coarse:h-7 border-0 bg-transparent px-2 font-mono text-xs"><SelectValue>{languageLabel}</SelectValue></SelectTrigger>
             <SelectContent align="end">{CODE_LANGUAGES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
           </Select>
         )}
         <DropdownMenu>
-          <DropdownMenuTrigger className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" title="Code block actions" onPointerDown={event => event.stopPropagation()}>
+          <DropdownMenuTrigger aria-label="Code block actions" className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" title="Code block actions" onPointerDown={event => event.stopPropagation()}>
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-44" onPointerDown={event => event.stopPropagation()}>
@@ -168,9 +168,10 @@ function ExecutableCodeBlockView({ node, editor, updateAttributes, getPos }: Nod
         </DropdownMenu>
       </div>
       {executable && (
-        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 p-2 pr-32" contentEditable={false}>
+        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/50 p-2 pr-32" contentEditable={false}>
           <span className="px-1 text-xs font-medium text-muted-foreground">SQL</span>
           <SearchableSelect
+            aria-label="Database"
             value={catalogId}
             onChange={selectCatalog}
             items={catalogs}

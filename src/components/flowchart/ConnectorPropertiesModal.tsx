@@ -71,7 +71,7 @@ export function ConnectorPropertiesModal({
           <DialogBody className="space-y-6">
             <div className="space-y-2">
               <Label>Text Label</Label>
-              <Input 
+              <Input aria-label="Text label" 
                 value={typeof selectedEdge.label === 'string' ? selectedEdge.label : ''} 
                 onChange={(e) => onLabelChange(e.target.value)}
                 placeholder="e.g. Yes, No, 1, 2..."
@@ -82,7 +82,7 @@ export function ConnectorPropertiesModal({
             <div className="space-y-2">
               <Label>Line Style</Label>
               <Select value={isDashed ? 'dashed' : 'solid'} onValueChange={(val) => onEdgeTypeChange(val || '')}>
-                <SelectTrigger className="w-full bg-muted border-border text-foreground">
+                <SelectTrigger aria-label="Line style" className="w-full bg-muted border-border text-foreground">
                   <SelectValue placeholder="Select line style">
                     {LINE_STYLE_LABELS[isDashed ? 'dashed' : 'solid']}
                   </SelectValue>
@@ -97,7 +97,7 @@ export function ConnectorPropertiesModal({
             <div className="space-y-2">
               <Label>Arrow Style</Label>
               <Select value={arrowType} onValueChange={(val) => onArrowChange(val || '')}>
-                <SelectTrigger className="w-full bg-muted border-border text-foreground">
+                <SelectTrigger aria-label="Arrow style" className="w-full bg-muted border-border text-foreground">
                   <SelectValue placeholder="Select arrow style">
                     {ARROW_STYLE_LABELS[arrowType]}
                   </SelectValue>

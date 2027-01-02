@@ -28,7 +28,7 @@ export function DataExport() {
         </p>
       </div>
 
-      <div className="rounded-xl border border-border/40 bg-muted/10 p-5 max-w-xl">
+      <div className="rounded-xl border border-border bg-muted/50 p-5 max-w-xl">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="text-sm font-semibold">JSON Backup</h3>

@@ -16,6 +16,7 @@ import {
   SelectItem, SelectGroup, SelectLabel,
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
+import { FileTypeTile } from '@/components/FileTypeIcon';
 import { useProjectFiles } from './useProjectFiles';
 import { stripAiFluff } from './chatUtils';
 
@@ -158,9 +159,7 @@ export function NoteFromTextDialog({
       <DialogContent size="4xl" className="max-h-[85vh] flex flex-col p-0!">
         <DialogHeader className="px-6 pt-6 pb-3 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="size-8 rounded-lg bg-amber-500/10 flex items-center justify-center">
-              <FileText className="size-4 text-amber-400" />
-            </div>
+            <FileTypeTile type="note" />
             <div>
               <DialogTitle>Save as Note</DialogTitle>
               <DialogDescription>
@@ -181,16 +180,16 @@ export function NoteFromTextDialog({
             <div className={`grid gap-3 ${isOnNotesPage ? 'grid-cols-3' : 'grid-cols-2'}`}>
               <button
                 onClick={() => { setMode('create'); setUpdateUid(null); }}
-                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-all text-center group ${
+                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-center group ${
                   mode === 'create'
-                    ? 'border-amber-500/50 bg-amber-500/10 ring-1 ring-amber-500/30'
-                    : 'border-border/60 bg-muted/20 hover:bg-amber-500/5 hover:border-amber-500/20'
+                    ? 'border-primary bg-muted ring-1 ring-primary'
+                    : 'border-border bg-card hover:bg-muted'
                 }`}
               >
-                <Plus className={`size-5 ${mode === 'create' ? 'text-amber-300' : 'text-amber-400'}`} />
+                <Plus className="size-5 text-muted-foreground" />
                 <div>
                   <p className="text-xs font-semibold text-foreground">Create New</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">New Note with this content</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">New Note with this content</p>
                 </div>
               </button>
 
@@ -198,47 +197,47 @@ export function NoteFromTextDialog({
                 <>
                   <button
                     onClick={() => setMode('replace')}
-                    className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-all text-center group ${
+                    className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-center group ${
                       mode === 'replace'
-                        ? 'border-destructive/50 bg-destructive/10 ring-1 ring-destructive/30'
-                        : 'border-border/60 bg-muted/20 hover:bg-destructive/5 hover:border-destructive/20'
+                        ? 'border-primary bg-muted ring-1 ring-primary'
+                        : 'border-border bg-card hover:bg-muted'
                     }`}
                   >
-                    <Replace className={`size-5 ${mode === 'replace' ? 'text-destructive' : 'text-destructive/60'}`} />
+                    <Replace className="size-5 text-muted-foreground" />
                     <div>
                       <p className="text-xs font-semibold text-foreground">Replace All</p>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">Overwrite current Note content</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">Overwrite current Note content</p>
                     </div>
                   </button>
 
                   <button
                     onClick={() => setMode('append')}
-                    className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-all text-center group ${
+                    className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-center group ${
                       mode === 'append'
-                        ? 'border-primary/50 bg-primary/10 ring-1 ring-primary/30'
-                        : 'border-border/60 bg-muted/20 hover:bg-primary/5 hover:border-primary/20'
+                        ? 'border-primary bg-muted ring-1 ring-primary'
+                        : 'border-border bg-card hover:bg-muted'
                     }`}
                   >
-                    <ArrowDownToLine className={`size-5 ${mode === 'append' ? 'text-primary' : 'text-primary/60'}`} />
+                    <ArrowDownToLine className="size-5 text-muted-foreground" />
                     <div>
                       <p className="text-xs font-semibold text-foreground">Append</p>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">Add to current Note content</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">Add to current Note content</p>
                     </div>
                   </button>
                 </>
               ) : (
                 <button
                   onClick={() => { setMode('update'); setUpdateUid(null); }}
-                  className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-all text-center group ${
+                  className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-center group ${
                     mode === 'update'
-                      ? 'border-indigo-500/50 bg-indigo-500/10 ring-1 ring-indigo-500/30'
-                      : 'border-border/60 bg-muted/20 hover:bg-indigo-500/5 hover:border-indigo-500/20'
+                      ? 'border-primary bg-muted ring-1 ring-primary'
+                      : 'border-border bg-card hover:bg-muted'
                   }`}
                 >
-                  <FileText className={`size-5 ${mode === 'update' ? 'text-indigo-300' : 'text-indigo-400'}`} />
+                  <FileText className="size-5 text-muted-foreground" />
                   <div>
                     <p className="text-xs font-semibold text-foreground">Update Existing</p>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">Replace content of an existing Note</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Replace content of an existing Note</p>
                   </div>
                 </button>
               )}
@@ -246,9 +245,9 @@ export function NoteFromTextDialog({
 
             {!isOnNotesPage && mode === 'update' && (
               <div>
-                <label className="text-[11px] font-medium text-muted-foreground">Target Note</label>
+                <label className="text-xs font-medium text-muted-foreground">Target Note</label>
                 <Select value={updateUid || ''} onValueChange={setUpdateUid}>
-                  <SelectTrigger className="w-full text-xs mt-1.5">
+                  <SelectTrigger aria-label="Target Note" className="w-full text-xs mt-1.5">
                     <SelectValue placeholder="Choose a Note...">
                       {(val: string | null) => {
                         if (!val) return null;
@@ -259,7 +258,7 @@ export function NoteFromTextDialog({
                   </SelectTrigger>
                   <SelectContent>
                     {eligibleNotes.length === 0 ? (
-                      <div className="px-3 py-4 text-[11px] text-muted-foreground/50 text-center">
+                      <div className="px-3 py-4 text-xs text-muted-foreground text-center">
                         No Notes in this project
                       </div>
                     ) : (
@@ -279,7 +278,7 @@ export function NoteFromTextDialog({
           </div>
 
           {!isOnNotesPage && mode === 'update' && updateUid && fetchingExisting && (
-            <div className="flex items-center justify-center py-10 text-[11px] text-muted-foreground border-t">
+            <div className="flex items-center justify-center py-10 text-xs text-muted-foreground border-t">
               <Loader2 className="size-3.5 animate-spin mr-2" />
               Loading existing note...
             </div>
@@ -290,7 +289,7 @@ export function NoteFromTextDialog({
               {(mode === 'replace' || mode === 'append') && isOnNotesPage ? (
                 <div className="grid grid-cols-2 divide-x divide-border">
                   <div className="flex flex-col">
-                    <div className="sticky top-0 z-10 px-4 py-2 bg-muted/50 border-b text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <div className="sticky top-0 z-10 px-4 py-2 bg-popover border-b text-xs font-semibold uppercase text-muted-foreground">
                       Original
                     </div>
                     <div className="flex-1 px-5 py-4 prose prose-sm dark:prose-invert max-w-none text-sm [&_.tiptap-editor-content]:min-h-0! [&_img]:max-w-full [&_img]:h-auto">
@@ -302,10 +301,10 @@ export function NoteFromTextDialog({
                     </div>
                   </div>
                   <div className="flex flex-col">
-                    <div className={`sticky top-0 z-10 px-4 py-2 border-b text-[11px] font-semibold uppercase tracking-wider ${
+                    <div className={`sticky top-0 z-10 px-4 py-2 border-b text-xs font-semibold uppercase ${
                       mode === 'append'
-                        ? 'bg-primary/5 text-primary/70'
-                        : 'bg-destructive/5 text-destructive/70'
+                        ? 'bg-[color-mix(in_oklab,var(--primary)_5%,var(--popover))] text-primary'
+                        : 'bg-[color-mix(in_oklab,var(--destructive)_5%,var(--popover))] text-destructive'
                     }`}>
                       {mode === 'replace' ? 'Replace With' : 'Appended Result'}
                     </div>
@@ -317,7 +316,7 @@ export function NoteFromTextDialog({
               ) : mode === 'update' && existingHtml ? (
                 <div className="grid grid-cols-2 divide-x divide-border">
                   <div className="flex flex-col">
-                    <div className="sticky top-0 z-10 px-4 py-2 bg-muted/50 border-b text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <div className="sticky top-0 z-10 px-4 py-2 bg-popover border-b text-xs font-semibold uppercase text-muted-foreground">
                       Original
                     </div>
                     <div className="flex-1 px-5 py-4 prose prose-sm dark:prose-invert max-w-none text-sm [&_.tiptap-editor-content]:min-h-0! [&_img]:max-w-full [&_img]:h-auto">
@@ -325,7 +324,7 @@ export function NoteFromTextDialog({
                     </div>
                   </div>
                   <div className="flex flex-col">
-                    <div className="sticky top-0 z-10 px-4 py-2 bg-green-50 dark:bg-green-950/20 border-b text-[11px] font-semibold uppercase tracking-wider text-green-700 dark:text-green-400">
+                    <div className="sticky top-0 z-10 px-4 py-2 bg-[color-mix(in_oklab,var(--success)_10%,var(--popover))] border-b text-xs font-semibold uppercase text-success">
                       AI Changes
                     </div>
                     <div className="flex-1 px-5 py-4 prose prose-sm dark:prose-invert max-w-none text-sm [&_.tiptap-editor-content]:min-h-0! [&_img]:max-w-full [&_img]:h-auto">
@@ -335,7 +334,7 @@ export function NoteFromTextDialog({
                 </div>
               ) : (
                 <div className="flex flex-col border-t">
-                  <div className="px-4 py-2 bg-muted/50 border-b text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <div className="px-4 py-2 bg-muted/50 border-b text-xs font-semibold uppercase text-muted-foreground">
                     {mode === 'create' ? 'Note Content Preview' : 'Content Preview'}
                   </div>
                   <div className="px-5 py-4 prose prose-sm dark:prose-invert max-w-none text-sm [&_.tiptap-editor-content]:min-h-0! [&_img]:max-w-full [&_img]:h-auto">

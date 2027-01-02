@@ -52,7 +52,7 @@ export function AddSymbolModal({
         <DialogBody className="space-y-6">
           <div className="space-y-2">
             <Label>Label</Label>
-            <Input 
+            <Input aria-label="Label" 
               value={nodeData.label}
               onChange={(e) => onNodeDataChange({ ...nodeData, label: e.target.value })}
               placeholder="Enter symbol label"
@@ -63,13 +63,13 @@ export function AddSymbolModal({
           {isStart && (
             <div className="space-y-2">
               <Label>Group Title</Label>
-              <Input 
+              <Input aria-label="Group title" 
                 value={nodeData.section || ''}
                 onChange={(e) => onNodeDataChange({ ...nodeData, section: e.target.value || undefined })}
                 placeholder="e.g. Pengajuan Cuti"
                 className="bg-muted border-border text-foreground"
               />
-              <p className="text-[10px] text-muted-foreground/50">Nama grup untuk alur yang dimulai dari sini.</p>
+              <p className="text-xs text-muted-foreground">Nama grup untuk alur yang dimulai dari sini.</p>
             </div>
           )}
 
@@ -79,7 +79,7 @@ export function AddSymbolModal({
               value={nodeData.shape} 
               onValueChange={(val) => onNodeDataChange({ ...nodeData, shape: (val as FlowchartShape) || nodeData.shape })}
             >
-              <SelectTrigger className="w-full bg-muted border-border text-foreground">
+              <SelectTrigger aria-label="Shape type" className="w-full bg-muted border-border text-foreground">
                 <SelectValue placeholder="Select a shape">
                   {nodeData.shape ? SHAPE_LABELS[nodeData.shape] : "Select a shape"}
                 </SelectValue>

@@ -105,15 +105,15 @@ export function CalendarPicker({
           className="flex items-center gap-2 group"
         >
           <div className={`w-7 h-4 rounded-full p-0.5 transition-colors relative ${allDay ? 'bg-primary' : 'bg-muted-foreground/30'}`}>
-            <div className={`w-3 h-3 bg-white rounded-full transition-all ${allDay ? 'translate-x-3' : 'translate-x-0'}`} />
+            <div className={`w-3 h-3 bg-knob rounded-full transition-colors ${allDay ? 'translate-x-3' : 'translate-x-0'}`} />
           </div>
           <span className="text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors">All-day</span>
         </button>
 
-        <Button 
+        <Button aria-label="Remove date" 
           variant="ghost" 
           size="icon-xs" 
-          className="text-destructive hover:text-destructive hover:bg-destructive/10"
+          className="text-destructive hover:bg-destructive/10"
           onClick={() => onDelete()}
         >
           <Trash2 className="size-3.5" />

@@ -75,7 +75,7 @@ export function AutoBackupSettings() {
 
   if (loading) {
     return (
-      <div className="px-6 py-3 border-b bg-muted/20 shrink-0 flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="px-6 py-3 border-b bg-muted/50 shrink-0 flex items-center gap-2 text-xs text-muted-foreground">
         <Loader2 className="w-3.5 h-3.5 animate-spin" />
         Loading auto-backup settings...
       </div>
@@ -83,7 +83,7 @@ export function AutoBackupSettings() {
   }
 
   return (
-    <div className="px-6 py-4 border-b bg-muted/20 shrink-0 space-y-3">
+    <div className="px-6 py-4 border-b bg-muted/50 shrink-0 space-y-3">
       {/* Header row */}
       <div className="flex items-center justify-between">
         <label htmlFor={toggleId} className="flex items-center gap-2 cursor-pointer">
@@ -98,22 +98,22 @@ export function AutoBackupSettings() {
         <div className="grid grid-cols-2 gap-4 pt-1">
           {/* Interval */}
           <div className="space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">
+            <label className="text-xs font-bold uppercase text-muted-foreground">
               Interval
             </label>
             <Select value={String(interval)} onValueChange={(v: any) => { save({ interval: Number(v) }); }} disabled={saving}>
-              <SelectTrigger className="h-8 text-xs bg-background"><SelectValue>{INTERVAL_OPTIONS.find(o => o.value === interval)?.label}</SelectValue></SelectTrigger>
+              <SelectTrigger aria-label="Interval" className="h-8 text-xs"><SelectValue>{INTERVAL_OPTIONS.find(o => o.value === interval)?.label}</SelectValue></SelectTrigger>
               <SelectContent>{INTERVAL_OPTIONS.map(opt => (<SelectItem key={opt.value} value={String(opt.value)} className="text-xs">{opt.label}</SelectItem>))}</SelectContent>
             </Select>
           </div>
 
           {/* Retention */}
           <div className="space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">
+            <label className="text-xs font-bold uppercase text-muted-foreground">
               Keep
             </label>
             <Select value={String(retention)} onValueChange={(v: any) => { save({ retention: Number(v) }); }} disabled={saving}>
-              <SelectTrigger className="h-8 text-xs bg-background"><SelectValue>Last {retention} backups</SelectValue></SelectTrigger>
+              <SelectTrigger aria-label="Backups to keep" className="h-8 text-xs"><SelectValue>Last {retention} backups</SelectValue></SelectTrigger>
               <SelectContent>{[3, 5, 10, 20, 30, 50].map((n: number) => (<SelectItem key={n} value={String(n)} className="text-xs">Last {n} backups</SelectItem>))}</SelectContent>
             </Select>
           </div>
@@ -121,7 +121,7 @@ export function AutoBackupSettings() {
       )}
 
       {saving && (
-        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="w-3 h-3 animate-spin" />
           Saving...
         </div>

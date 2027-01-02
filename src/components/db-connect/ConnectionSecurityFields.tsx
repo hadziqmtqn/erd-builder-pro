@@ -20,7 +20,7 @@ type Props = {
   onQueryTimeoutChange: (value: string) => void;
 };
 
-const label = 'text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1';
+const label = 'text-xs font-bold uppercase text-muted-foreground px-1';
 
 const ENVIRONMENT_LABELS: Record<DbEnvironment, string> = {
   local: 'Local',
@@ -44,17 +44,17 @@ const SSL_MODE_LABELS: Record<DbSslMode, string> = {
 
 export function ConnectionSecurityFields(props: Props) {
   return (
-    <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+    <div className="space-y-3 rounded-lg border bg-muted/50 p-3">
       <div className="grid grid-cols-2 gap-3">
         <Field><FieldLabel className={label}>Environment</FieldLabel>
           <Select value={props.environment} onValueChange={value => props.onEnvironmentChange(value as DbEnvironment)}>
-            <SelectTrigger><SelectValue>{ENVIRONMENT_LABELS[props.environment]}</SelectValue></SelectTrigger>
+            <SelectTrigger aria-label="Environment"><SelectValue>{ENVIRONMENT_LABELS[props.environment]}</SelectValue></SelectTrigger>
             <SelectContent>{Object.entries(ENVIRONMENT_LABELS).map(([value, optionLabel]) => <SelectItem key={value} value={value}>{optionLabel}</SelectItem>)}</SelectContent>
           </Select>
         </Field>
         <Field><FieldLabel className={label}>Safe Mode</FieldLabel>
           <Select value={props.safeMode} onValueChange={value => props.onSafeModeChange(value as DbSafeMode)}>
-            <SelectTrigger><SelectValue>{SAFE_MODE_LABELS[props.safeMode]}</SelectValue></SelectTrigger>
+            <SelectTrigger aria-label="Safe Mode"><SelectValue>{SAFE_MODE_LABELS[props.safeMode]}</SelectValue></SelectTrigger>
             <SelectContent>{Object.entries(SAFE_MODE_LABELS).map(([value, optionLabel]) => <SelectItem key={value} value={value}>{optionLabel}</SelectItem>)}</SelectContent>
           </Select>
         </Field>
@@ -62,20 +62,20 @@ export function ConnectionSecurityFields(props: Props) {
       <div className="grid grid-cols-2 gap-3">
         <Field><FieldLabel className={label}>TLS / SSL</FieldLabel>
           <Select value={props.sslMode} onValueChange={value => props.onSslModeChange(value as DbSslMode)}>
-            <SelectTrigger><SelectValue>{SSL_MODE_LABELS[props.sslMode]}</SelectValue></SelectTrigger>
+            <SelectTrigger aria-label="TLS / SSL"><SelectValue>{SSL_MODE_LABELS[props.sslMode]}</SelectValue></SelectTrigger>
             <SelectContent>{Object.entries(SSL_MODE_LABELS).map(([value, optionLabel]) => <SelectItem key={value} value={value}>{optionLabel}</SelectItem>)}</SelectContent>
           </Select>
         </Field>
-        <Field><FieldLabel className={label}>Query timeout (ms)</FieldLabel><Input type="number" min={1000} max={600000} value={props.queryTimeoutMs} onChange={e => props.onQueryTimeoutChange(e.target.value)} /></Field>
+        <Field><FieldLabel className={label}>Query timeout (ms)</FieldLabel><Input aria-label="Query timeout (ms)" type="number" min={1000} max={600000} value={props.queryTimeoutMs} onChange={e => props.onQueryTimeoutChange(e.target.value)} /></Field>
       </div>
       {props.sslMode !== 'disable' && (
         <div className="space-y-2">
-          <Input placeholder="CA certificate path (optional)" value={props.sslCa} onChange={e => props.onSslCaChange(e.target.value)} />
-          <Input placeholder="Client certificate path (optional)" value={props.sslCert} onChange={e => props.onSslCertChange(e.target.value)} />
-          <Input placeholder="Client private key path (optional)" value={props.sslKey} onChange={e => props.onSslKeyChange(e.target.value)} />
+          <Input aria-label="CA certificate path" placeholder="CA certificate path (optional)" value={props.sslCa} onChange={e => props.onSslCaChange(e.target.value)} />
+          <Input aria-label="Client certificate path" placeholder="Client certificate path (optional)" value={props.sslCert} onChange={e => props.onSslCertChange(e.target.value)} />
+          <Input aria-label="Client private key path" placeholder="Client private key path (optional)" value={props.sslKey} onChange={e => props.onSslKeyChange(e.target.value)} />
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">Protected and Production connections require the table name for destructive actions.</p>
+      <p className="text-xs text-muted-foreground">Protected and Production connections require the table name for destructive actions.</p>
     </div>
   );
 }

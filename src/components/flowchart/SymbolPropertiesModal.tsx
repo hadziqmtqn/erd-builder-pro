@@ -61,7 +61,7 @@ export function SymbolPropertiesModal({
           <DialogBody key={selectedNodeId} className="space-y-6">
             <div className="space-y-2">
               <Label>Label</Label>
-              <Input 
+              <Input aria-label="Label" 
                 value={selectedNode.data.label}
                 onChange={(e) => onUpdateNodeData({ label: e.target.value })}
                 placeholder="Enter symbol label"
@@ -72,7 +72,7 @@ export function SymbolPropertiesModal({
             {isStart && (
               <div className="space-y-2">
                 <Label>Group Title</Label>
-                <Input 
+                <Input aria-label="Group title" 
                   value={selectedNode.data.section || ''}
                   onChange={(e) => onUpdateNodeData({ section: e.target.value || undefined })}
                   onBlur={(e) => {
@@ -84,7 +84,7 @@ export function SymbolPropertiesModal({
                   placeholder="e.g. Pengajuan Cuti"
                   className="bg-muted/50 border-border text-foreground"
                 />
-                <p className="text-[10px] text-muted-foreground/50">Nama grup untuk alur yang dimulai dari sini.</p>
+                <p className="text-xs text-muted-foreground">Nama grup untuk alur yang dimulai dari sini.</p>
               </div>
             )}
 
@@ -94,7 +94,7 @@ export function SymbolPropertiesModal({
                 value={selectedNode.data.shape} 
                 onValueChange={(val: FlowchartShape | null) => val && onUpdateNodeData({ shape: val })}
               >
-                <SelectTrigger className="w-full bg-muted border-border text-foreground">
+                <SelectTrigger aria-label="Shape type" className="w-full bg-muted border-border text-foreground">
                   <SelectValue placeholder="Select a shape">
                     {selectedNode.data.shape ? SHAPE_LABELS[selectedNode.data.shape] : "Select a shape"}
                   </SelectValue>

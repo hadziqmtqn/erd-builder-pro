@@ -31,7 +31,7 @@ export function DataViewerFilters({
   warnUnsaved,
 }: DataViewerFiltersProps) {
   return (
-    <div className="shrink-0 border-b bg-muted/10 px-3 py-2">
+    <div className="shrink-0 border-b bg-muted/50 px-3 py-2">
       <div className="space-y-1.5">
         {filters.map(filter => {
           const isNullCheck = filter.operator === 'IS' || filter.operator === 'IS NOT';
@@ -44,7 +44,7 @@ export function DataViewerFilters({
                 aria-label="Enable filter"
               />
               <Select value={filter.column} onValueChange={value => value && updateFilter(filter.id, { column: value })}>
-                <SelectTrigger className="h-8 min-w-32 max-w-48 text-xs">
+                <SelectTrigger aria-label="Filter column" className="h-8 min-w-32 max-w-48 text-xs">
                   <SelectValue>{filter.column || 'Column'}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -52,7 +52,7 @@ export function DataViewerFilters({
                 </SelectContent>
               </Select>
               <Select value={filter.operator} onValueChange={value => value && updateFilter(filter.id, { operator: value })}>
-                <SelectTrigger className="h-8 w-36 text-xs">
+                <SelectTrigger aria-label="Filter operator" className="h-8 w-36 text-xs">
                   <SelectValue>{filter.operator}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -60,6 +60,7 @@ export function DataViewerFilters({
                 </SelectContent>
               </Select>
               <Input
+                aria-label="Filter value"
                 value={isNullCheck ? 'NULL' : filter.value}
                 disabled={isNullCheck}
                 onChange={e => updateFilter(filter.id, { value: e.target.value })}
@@ -68,6 +69,7 @@ export function DataViewerFilters({
               />
               {isBetween && (
                 <Input
+                  aria-label="Second filter value"
                   value={filter.value2 || ''}
                   onChange={e => updateFilter(filter.id, { value2: e.target.value })}
                   placeholder="And"
@@ -78,6 +80,7 @@ export function DataViewerFilters({
                 Apply
               </Button>
               <Button
+                aria-label="Remove filter"
                 variant="outline"
                 size="icon-xs"
                 disabled={filters.length <= 1}
@@ -87,6 +90,7 @@ export function DataViewerFilters({
                 <Minus className="h-3.5 w-3.5" />
               </Button>
               <Button
+                aria-label="Add filter"
                 variant="outline"
                 size="icon-xs"
                 onClick={() => addFilter(filter.column || columnOptions[0] || '')}

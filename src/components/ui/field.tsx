@@ -62,8 +62,8 @@ function FieldSeparator({ className, children, ...props }: React.ComponentProps<
     <div
       data-slot="field-separator"
       className={cn(
-        "relative flex items-center justify-center py-4 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/60",
-        "before:absolute before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2 before:bg-border/60",
+        "relative flex items-center justify-center py-4 text-xs font-semibold text-muted-foreground",
+        "before:absolute before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2 before:bg-border",
         className
       )}
       {...props}

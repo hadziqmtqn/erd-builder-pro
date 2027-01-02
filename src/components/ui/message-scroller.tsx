@@ -164,7 +164,7 @@ function MessageScrollerButton({
       data-active={canScrollEnd ? "true" : "false"}
       tabIndex={canScrollEnd ? 0 : -1}
       className={cn(
-        "absolute bottom-3 left-1/2 z-10 -translate-x-1/2 shadow-sm transition-[opacity,transform]",
+        "absolute bottom-3 left-1/2 z-10 -translate-x-1/2 shadow-pane transition-[opacity,transform]",
         canScrollEnd ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-2 opacity-0",
         className,
       )}

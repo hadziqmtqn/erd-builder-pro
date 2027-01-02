@@ -194,11 +194,11 @@ export function ConnectionForm({
         <DialogBody className="space-y-3">
           {/* Type */}
           <Field>
-            <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+            <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
               Database Type
             </FieldLabel>
             <Select value={type} onValueChange={handleTypeChange}>
-              <SelectTrigger className="h-10">
+              <SelectTrigger aria-label="Database type" className="h-8.5">
                 <SelectValue>
                   {DB_OPTIONS.find(o => o.value === type)?.label || type}
                 </SelectValue>
@@ -215,11 +215,12 @@ export function ConnectionForm({
 
           {/* Name */}
           <Field>
-            <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+            <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
               Server Name
             </FieldLabel>
             <Input
-              className="h-10"
+              aria-label="Server name"
+              className="h-8.5"
               placeholder="My Production DB"
               value={name}
               onChange={e => setName(e.target.value)}
@@ -229,17 +230,18 @@ export function ConnectionForm({
           {/* Host + Port (hidden for SQLite) */}
           {isSqlite ? (
             <Field>
-              <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+              <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                 SQLite File Path
               </FieldLabel>
               <div className="flex gap-2">
                 <Input
-                  className="h-10"
+                  aria-label="SQLite file path"
+                  className="h-8.5"
                   placeholder="/path/to/database.sqlite"
                   value={host}
                   onChange={e => setHost(e.target.value)}
                 />
-                <Button type="button" variant="outline" className="h-10 shrink-0" onClick={pickSqliteFile}>
+                <Button type="button" variant="outline" className="h-8.5 shrink-0" onClick={pickSqliteFile}>
                   <FileUp className="mr-1.5 h-3.5 w-3.5" />
                   Choose
                 </Button>
@@ -248,22 +250,24 @@ export function ConnectionForm({
           ) : (
             <div className="grid grid-cols-3 gap-3">
               <Field className="col-span-2">
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                   Host
                 </FieldLabel>
                 <Input
-                  className="h-10"
+                  aria-label="Host"
+                  className="h-8.5"
                   placeholder="localhost"
                   value={host}
                   onChange={e => setHost(e.target.value)}
                 />
               </Field>
               <Field>
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                   Port
                 </FieldLabel>
                 <Input
-                  className="h-10"
+                  aria-label="Port"
+                  className="h-8.5"
                   type="number"
                   value={port}
                   onChange={e => setPort(e.target.value)}
@@ -276,22 +280,24 @@ export function ConnectionForm({
           {!isSqlite && (
             <div className="grid grid-cols-2 items-start gap-3">
               <Field>
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                   User
                 </FieldLabel>
                 <Input
-                  className="h-10"
+                  aria-label="User"
+                  className="h-8.5"
                   placeholder={type === 'postgresql' ? 'postgres' : 'root'}
                   value={user}
                   onChange={e => setUser(e.target.value)}
                 />
               </Field>
               <Field>
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                   Password
                 </FieldLabel>
                 <Input
-                  className="h-10"
+                  aria-label="Password"
+                  className="h-8.5"
                   type="password"
                   placeholder={removesPassword ? '(none)' : hasSavedPassword ? '(saved)' : 'password'}
                   value={password}
@@ -311,21 +317,23 @@ export function ConnectionForm({
           {isSqlite && !isEditing && (
             <>
               <Field>
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                   ERD New Name
                 </FieldLabel>
                 <Input
-                  className="h-10"
+                  aria-label="ERD name"
+                  className="h-8.5"
                   placeholder="SQLite ERD name"
                   value={erdName}
                   onChange={e => setErdName(e.target.value)}
                 />
               </Field>
               <Field>
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                   Project
                 </FieldLabel>
                 <SearchableSelect
+                  aria-label="Project"
                   value={selectedProjectId}
                   onChange={setChosenProjectId}
                   items={projects}
@@ -335,7 +343,7 @@ export function ConnectionForm({
                   getItemValue={(project) => String(project.id)}
                   getItemLabel={(project) => project.name}
                   filterItem={(project, q) => project.name.toLowerCase().includes(q.toLowerCase())}
-                  className="h-9 text-sm"
+                  className="h-8.5 text-sm"
                 />
               </Field>
             </>
@@ -345,8 +353,8 @@ export function ConnectionForm({
           {testResult && (
             <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
               testResult.success
-                ? 'border-green-500/20 bg-green-500/5 text-green-700 dark:text-green-400'
-                : 'border-red-500/20 bg-red-500/5 text-red-700 dark:text-red-400'
+                ? 'border-success/30 bg-success/5 text-success'
+                : 'border-destructive/30 bg-destructive/5 text-destructive'
             }`}>
               {testResult.success ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -358,17 +366,17 @@ export function ConnectionForm({
           )}
         </DialogBody>
         <DialogFooter className="gap-2">
-          <Button variant="outline" className="h-9" onClick={handleTest} disabled={isTesting}>
+          <Button variant="outline" className="h-8.5" onClick={handleTest} disabled={isTesting}>
             {isTesting ? (
               <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
             ) : null}
             Test Connection
           </Button>
-          <DialogClose render={<Button variant="ghost" className="h-9" />}>
+          <DialogClose render={<Button variant="ghost" className="h-8.5" />}>
             Cancel
           </DialogClose>
           <Button
-            className="h-9 px-6"
+            className="h-8.5 px-6"
             disabled={missingForAccount({ type, name, host, erdName, projectId: selectedProjectId }, isEditing) || isSaving}
             onClick={handleSave}
           >

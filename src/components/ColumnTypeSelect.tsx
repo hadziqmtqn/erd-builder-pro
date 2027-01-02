@@ -12,6 +12,7 @@ const sortedTypes = [...COLUMN_TYPES].sort((a, b) => a.localeCompare(b));
 export function ColumnTypeSelect({ value, onValueChange, className }: ColumnTypeSelectProps) {
   return (
     <SearchableSelect
+      aria-label="Column type"
       value={value}
       onChange={onValueChange}
       items={sortedTypes}

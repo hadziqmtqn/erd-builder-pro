@@ -45,9 +45,9 @@ export function AIRulesTab() {
           <button
             key={tab.id}
             onClick={() => setActiveView(tab.id)}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${
               activeView === tab.id
-                ? 'bg-background text-foreground shadow-sm'
+                ? 'bg-card text-foreground shadow-segment'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -64,7 +64,7 @@ export function AIRulesTab() {
             Rules for {activeView.toUpperCase()}
           </label>
           {rules && !rules.is_enabled && (
-            <span className="flex items-center gap-1 text-[10px] text-amber-400 font-semibold">
+            <span className="flex items-center gap-1 text-xs text-warning font-semibold">
               <AlertCircle className="w-3 h-3" />
               Disabled
             </span>
@@ -77,18 +77,19 @@ export function AIRulesTab() {
           </div>
         ) : (
           <textarea
+            aria-label="AI rules"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             readOnly={!canEdit}
             placeholder={`e.g. for ${activeView.toUpperCase()}:\n- Always use snake_case for naming\n- Every table must have created_at and updated_at columns\n- Use English for all identifiers\n- ...`}
-            className="w-full min-h-70 bg-muted/30 border border-border rounded-lg p-4 text-sm font-mono text-foreground focus:outline-none focus:border-primary/50 resize-y placeholder:text-muted-foreground/50"
+            className="w-full min-h-70 bg-muted/50 border border-border rounded-lg p-4 text-sm font-mono text-foreground focus:outline-none focus:border-primary/50 resize-y placeholder:text-muted-foreground"
           />
         )}
       </div>
 
       {/* Footer */}
       <div className="flex items-center justify-between pt-2">
-        <p className="text-[11px] text-muted-foreground max-w-lg">
+        <p className="text-xs text-muted-foreground max-w-lg">
           The AI follows these rules unless you explicitly request otherwise in your prompt.
         </p>
         {canEdit && (
@@ -97,7 +98,7 @@ export function AIRulesTab() {
             disabled={isSaving || isLoading}
             variant="outline"
             size="sm"
-            className="h-9 px-4 border-border hover:bg-muted bg-muted/50 text-xs font-semibold"
+            className="h-8.5 px-4 border-border hover:bg-muted bg-muted/50 text-xs font-semibold"
           >
             {isSaving ? (
               <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />

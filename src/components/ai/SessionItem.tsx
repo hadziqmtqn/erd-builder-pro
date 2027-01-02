@@ -34,23 +34,26 @@ export function SessionItem({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick(); }}
-      className={`group relative w-full text-left px-3 py-3 rounded-xl transition-colors duration-150 cursor-pointer
+      className={`group relative w-full text-left px-3 py-3 rounded-tile transition-colors duration-150 cursor-pointer
         ${isActive
           ? 'bg-primary/5 border-primary/20 border'
-          : 'hover:bg-muted/40 border border-transparent'
+          : 'hover:bg-muted border border-transparent'
         }
       `}
     >
+      {/* Covers the whole row, so the delete button is beside it and not inside it. */}
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={`Open conversation: ${session.title || 'New Conversation'}`}
+        className="absolute inset-0 cursor-pointer rounded-tile focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      />
       <div className="flex items-start gap-3">
         {/* Avatar / icon */}
         <div className={`shrink-0 size-8 rounded-lg flex items-center justify-center mt-0.5 transition-colors
           ${isActive
             ? 'bg-primary/15 text-primary'
-            : 'bg-muted text-muted-foreground group-hover:bg-muted/80'
+            : 'bg-muted text-muted-foreground group-hover:bg-muted'
           }`}
         >
           <MessageSquare className="size-3.5" />
@@ -70,24 +73,25 @@ export function SessionItem({
                 <span className="sr-only">AI is answering</span>
               </span>
             ) : time && (
-              <span className="shrink-0 text-[10px] text-muted-foreground/50 font-medium">
+              <span className="shrink-0 text-xs text-muted-foreground font-medium">
                 {time}
               </span>
             )}
           </div>
           {/* Subtitle / preview */}
-          <p className="text-[11px] text-muted-foreground/50 line-clamp-1 leading-relaxed">
+          <p className="text-xs text-muted-foreground line-clamp-1 leading-relaxed">
             {session.title && session.title !== 'New Conversation'
               ? 'Tap to continue'
               : 'Start a new conversation'}
           </p>
         </div>
 
-        {/* Delete button — visible on hover */}
+        {/* Delete button: visible on hover, and always on a touch screen. It is above the button that covers the row. */}
         {onDelete && (
           <button
-            onClick={(e) => { e.stopPropagation(); onDelete(); }}
-            className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground/40 hover:text-destructive -mr-1"
+            aria-label="Delete session"
+            onClick={onDelete}
+            className="relative z-2 shrink-0 opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive -mr-1"
             title="Delete session"
           >
             <Trash2 className="size-3.5" />

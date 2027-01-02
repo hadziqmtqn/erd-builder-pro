@@ -48,7 +48,7 @@ export function NoteEditorRoute() {
   if (!isPublicView && !activeNoteUid) {
     if (id && (!processedUrlRef.current || isNoteItemLoading)) {
       return (
-        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
           <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading note...</p>
         </div>
@@ -58,7 +58,7 @@ export function NoteEditorRoute() {
       return <FileLoadFailed kind="note" reason={noteLoadFailure.reason} onRetry={() => void handleNoteSelect(id)} />;
     }
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
         <p className="text-sm font-medium text-muted-foreground">Select a note to view</p>
       </div>
     );
@@ -70,7 +70,7 @@ export function NoteEditorRoute() {
 
   if (!activeNote) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
         <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
         <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading note...</p>
       </div>
@@ -84,7 +84,7 @@ export function NoteEditorRoute() {
       <div className="flex-1 flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <span className="text-xs text-muted-foreground/60 animate-pulse">Loading note...</span>
+          <span className="text-xs text-muted-foreground animate-pulse">Loading note...</span>
         </div>
       </div>
     }>

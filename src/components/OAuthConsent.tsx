@@ -51,7 +51,7 @@ export function OAuthConsent() {
 
   const canWrite = Boolean(details?.scope.split(/\s+/).includes("mcp:write"));
   return (
-    <main className="flex min-h-svh items-center justify-center bg-muted/30 p-6">
+    <main className="flex min-h-svh items-center justify-center bg-muted/50 p-6">
       <Card className="w-full max-w-lg">
         <CardHeader>
           <div className="mb-2 flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -77,7 +77,7 @@ export function OAuthConsent() {
                 <p className="mt-1 text-muted-foreground">Projects, regular ERDs, Notes, Flowcharts, Drawings, and document history in the Personal workspace and active Teams accessible to {details.user.email}. This authorization covers all permitted workspaces and follows your current access permissions.</p>
               </div>
               {canWrite && (
-                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
+                <div className="rounded-md border border-warning/30 bg-warning/10 p-3">
                   <p className="font-medium">This client can also propose changes</p>
                   <p className="mt-1 text-muted-foreground">It can ask to create and edit Projects, Notes, Flowcharts, and ERDs. Nothing is written until you approve each request in ERD Builder Pro, unless you choose "Always allow" for this client there. It can never delete.</p>
                 </div>

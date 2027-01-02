@@ -37,11 +37,11 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
 
   return (
     <div className="min-h-0 flex-1 overflow-hidden flex flex-col">
-      <div className="flex shrink-0 items-center gap-4 border-b bg-muted/10 px-4 py-2">
+      <div className="flex shrink-0 items-center gap-4 border-b bg-muted/50 px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-xs font-medium text-muted-foreground">Name</span>
           <button
-            className="h-8 w-64 max-w-[32vw] truncate rounded-md border bg-background px-3 py-1.5 text-left text-sm font-medium hover:bg-muted/50"
+            className="h-8 w-64 max-w-[32vw] truncate rounded-md border bg-card px-3 py-1.5 text-left text-sm font-medium hover:bg-muted"
             onClick={onEditTable}
           >
             {table.table_name}
@@ -49,7 +49,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="text-xs font-medium text-muted-foreground">Primary</span>
-          <div className="h-8 min-w-32 flex-1 truncate rounded-md border bg-background px-3 py-1.5 text-sm">
+          <div className="h-8 min-w-32 flex-1 truncate rounded-md border bg-card px-3 py-1.5 text-sm">
             {columns.filter((col: any) => col.is_pk).map((col: any) => col.name).join(', ') || 'EMPTY'}
           </div>
         </div>
@@ -60,7 +60,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
       <div className="min-h-0 flex-3 overflow-auto custom-scrollbar">
         <Table>
           <TableHeader>
-            <TableRow className="sticky top-0 z-10 bg-background">
+            <TableRow className="sticky top-0 z-10 bg-card">
               {['#', 'column_name', 'data_type', 'character_set', 'collation', 'is_nullable', 'column_default', 'extra', 'foreign_key', 'comment'].map(header => (
                 <TableHead key={header} className="font-mono text-xs">{header}</TableHead>
               ))}
@@ -72,7 +72,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
               return (
                 <TableRow
                   key={column.name}
-                  className={`cursor-pointer ${selectedColumnName === column.name ? 'bg-muted/70' : ''}`}
+                  className={`cursor-pointer ${selectedColumnName === column.name ? 'bg-muted' : ''}`}
                   onClick={() => onSelectColumn(column.name)}
                 >
                   <TableCell className="w-14 text-right font-mono text-muted-foreground">{index + 1}</TableCell>
@@ -96,7 +96,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
         <div className="min-w-0 overflow-auto custom-scrollbar border-r">
           <Table>
             <TableHeader>
-              <TableRow className="sticky top-0 z-10 bg-background">
+              <TableRow className="sticky top-0 z-10 bg-card">
                 {['relation_name', 'column_name', 'reference', 'on_delete', 'on_update'].map(header => (
                   <TableHead key={header} className="font-mono text-xs">{header}</TableHead>
                 ))}
@@ -120,7 +120,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
         <div className="min-w-0 overflow-auto custom-scrollbar">
           <Table>
             <TableHeader>
-              <TableRow className="sticky top-0 z-10 bg-background">
+              <TableRow className="sticky top-0 z-10 bg-card">
                 {['index_name', 'index_algorithm', 'is_unique', 'column_name'].map(header => (
                   <TableHead key={header} className="font-mono text-xs">{header}</TableHead>
                 ))}
@@ -132,7 +132,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
               ) : indexes.map((index: any) => (
                 <TableRow
                   key={index.name}
-                  className={`cursor-pointer ${selectedIndexName === index.name ? 'bg-muted/70' : ''}`}
+                  className={`cursor-pointer ${selectedIndexName === index.name ? 'bg-muted' : ''}`}
                   onClick={() => onSelectIndex(index.name)}
                 >
                   <ValueCell value={index.name} />
@@ -147,7 +147,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
         <div className="min-w-0 overflow-auto custom-scrollbar border-l">
           <Table>
             <TableHeader>
-              <TableRow className="sticky top-0 z-10 bg-background">
+              <TableRow className="sticky top-0 z-10 bg-card">
                 {['check_name', 'expression'].map(header => (
                   <TableHead key={header} className="font-mono text-xs">{header}</TableHead>
                 ))}
@@ -159,7 +159,7 @@ export function DataViewerStructure({ table, isLoading = false, selectedColumnNa
               ) : checks.map((check: any) => (
                 <TableRow
                   key={check.name || check.expression}
-                  className={`cursor-pointer ${selectedCheckName === check.name ? 'bg-muted/70' : ''}`}
+                  className={`cursor-pointer ${selectedCheckName === check.name ? 'bg-muted' : ''}`}
                   onClick={() => check.name && onSelectCheck(check.name)}
                 >
                   <ValueCell value={check.name} />

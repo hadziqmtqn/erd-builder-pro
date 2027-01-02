@@ -4,8 +4,7 @@ import { sql as sqlLang } from '@codemirror/lang-sql';
 import { php } from '@codemirror/lang-php';
 import { javascript } from '@codemirror/lang-javascript';
 import { go } from '@codemirror/lang-go';
-import { oneDark } from '@codemirror/theme-one-dark';
-import { goHighlightExtensions } from '@/lib/codemirror-go-highlight';
+import { codeEditorTheme } from '@/lib/codemirror-theme';
 import {
   Dialog,
   DialogContent,
@@ -139,12 +138,12 @@ export const GeneratedCodeModal = ({
     switch (lang) {
       case 'sql': return [sqlLang()];
       case 'php': return [php()];
-      case 'go': return [go(), ...goHighlightExtensions(resolvedTheme)];
+      case 'go': return [go()];
       case 'prisma':
       case 'typescript': return [javascript({ typescript: true })];
       default: return [];
     }
-  }, [activeTab, resolvedTheme]);
+  }, [activeTab]);
 
   const copyToClipboard = () => {
     navigator.clipboard.writeText(currentCode);
@@ -184,7 +183,7 @@ export const GeneratedCodeModal = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-5xl bg-popover border-border text-popover-foreground shadow-2xl"
+        className="max-w-5xl bg-popover border-border text-popover-foreground"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
@@ -192,21 +191,21 @@ export const GeneratedCodeModal = ({
         <DialogHeader className="px-6 pt-6 pb-0 border-b border-border space-y-3">
           <div>
             <DialogTitle className="text-xl font-bold tracking-tight">Generate Code Schema</DialogTitle>
-            <div className="text-[10px] text-muted-foreground/40 font-bold uppercase tracking-widest mt-1">
+            <div className="text-xs text-muted-foreground font-bold uppercase mt-1">
               Table: {entity.name}
             </div>
           </div>
 
           {/* Category pills */}
-          <div className="overflow-x-auto scrollbar-hide w-full">
-            <div className="flex gap-1 bg-muted/40 border border-border rounded-lg p-0.5 w-fit">
+          <div className="overflow-x-auto overflow-y-hidden scrollbar-hide w-full">
+            <div className="flex gap-1 bg-muted/50 border border-border rounded-lg p-0.5 w-fit">
               {CATEGORIES.map(cat => (
                 <button
                   key={cat.id}
                   onClick={() => handleCategoryChange(cat.id)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[11px] font-semibold transition-all text-nowrap ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors text-nowrap ${
                     activeCategory === cat.id
-                      ? 'bg-background text-foreground shadow-sm'
+                      ? 'bg-card text-foreground shadow-segment'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -217,15 +216,15 @@ export const GeneratedCodeModal = ({
           </div>
 
           {/* Format pills for active category */}
-          <div className="overflow-x-auto scrollbar-hide w-full -mt-1 mb-2">
+          <div className="overflow-x-auto overflow-y-hidden scrollbar-hide w-full -mt-1 mb-2">
             <div className="flex gap-1 bg-muted border border-border rounded-lg p-1 w-fit">
               {visibleFormats.map(fmt => (
                 <button
                   key={fmt.id}
                   onClick={() => setActiveTab(fmt.id)}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-all text-nowrap ${
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors text-nowrap ${
                     activeTab === fmt.id
-                      ? 'bg-background text-foreground shadow-sm'
+                      ? 'bg-card text-foreground shadow-segment'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -241,7 +240,7 @@ export const GeneratedCodeModal = ({
             <CodeMirror
               value={currentCode}
               extensions={codeMirrorExtensions}
-              theme={resolvedTheme === 'dark' ? oneDark : undefined}
+              theme={codeEditorTheme(resolvedTheme)}
               readOnly
               height="100%"
               basicSetup={{
@@ -259,17 +258,17 @@ export const GeneratedCodeModal = ({
           </div>
         </DialogBody>
 
-        <DialogFooter className="border-t border-border p-4 bg-muted/20 gap-3">
+        <DialogFooter className="border-t border-border p-4 bg-muted/50 gap-3">
           <div className="flex items-center gap-2 mr-auto">
             <Button
               variant="outline"
               size="sm"
               onClick={downloadFile}
-              className="h-9 px-4 border-border hover:bg-muted bg-muted/50 text-xs font-semibold"
+              className="h-8.5 px-4 border-border hover:bg-muted bg-muted/50 text-xs font-semibold"
             >
               {downloaded ? (
                 <>
-                  <Check className="w-3.5 h-3.5 mr-2 text-green-400" />
+                  <Check className="w-3.5 h-3.5 mr-2 text-success" />
                   Downloaded
                 </>
               ) : (
@@ -283,11 +282,11 @@ export const GeneratedCodeModal = ({
               variant="outline"
               size="sm"
               onClick={copyToClipboard}
-              className="h-9 px-4 border-border hover:bg-muted bg-muted/50 text-xs font-semibold min-w-22.5"
+              className="h-8.5 px-4 border-border hover:bg-muted bg-muted/50 text-xs font-semibold min-w-22.5"
             >
               {copied ? (
                 <>
-                  <Check className="w-3.5 h-3.5 mr-2 text-green-400" />
+                  <Check className="w-3.5 h-3.5 mr-2 text-success" />
                   Copied
                 </>
               ) : (
@@ -300,7 +299,7 @@ export const GeneratedCodeModal = ({
           </div>
           <Button
             onClick={() => onOpenChange(false)}
-            className="h-9 px-6 bg-secondary text-secondary-foreground hover:bg-secondary/80 font-bold"
+            variant="secondary" className="px-6"
           >
             Close
           </Button>

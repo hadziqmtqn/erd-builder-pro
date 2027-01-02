@@ -21,8 +21,8 @@ export function DataViewerTableTabs({
   if (openTabs.length === 0) return null;
 
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b bg-muted/10 px-2 py-1">
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-hide">
+    <div className="flex shrink-0 items-center gap-2 border-b bg-muted/50 px-2 py-1">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden scrollbar-hide">
         {openTabs.map(tab => (
           (() => {
             const label = tab.label || tab.name;
@@ -33,7 +33,7 @@ export function DataViewerTableTabs({
             onDoubleClick={() => onPinTable(tab.name)}
             className={`group flex h-8 max-w-48 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors ${
               activeTable === tab.name
-                ? 'bg-background text-foreground shadow-sm'
+                ? 'bg-card text-foreground shadow-segment'
                 : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
             }`}
             title={tab.pinned ? `${label} (pinned)` : `${label} (double click to pin)`}
@@ -50,7 +50,7 @@ export function DataViewerTableTabs({
                   onCloseTable(tab.name);
                 }
               }}
-              className="ml-1 rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100"
+              className="ml-1 rounded-sm p-0.5 opacity-60 hover:bg-muted hover:opacity-100"
               title="Close table"
             >
               <X className="h-3 w-3" />

@@ -69,7 +69,7 @@ export function KeymapTab() {
 
       {sections.map(({ title, rows }) => (
         <section key={title} className="overflow-hidden rounded-lg border border-border">
-          <h3 className="border-b border-border bg-muted/40 px-4 py-2.5 text-sm font-medium">{title}</h3>
+          <h3 className="border-b border-border bg-muted/50 px-4 py-2.5 text-sm font-medium">{title}</h3>
           <div className="divide-y divide-border">
             {rows.map(([action, mac, windows]) => (
               <div key={action} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 text-sm">

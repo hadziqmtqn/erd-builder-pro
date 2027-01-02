@@ -21,7 +21,7 @@ export function FlowchartCanvasPreview({ canvas, title }: { canvas: FlowchartCan
       {!layout.nodes.length && <p className="absolute inset-0 z-10 flex items-center justify-center text-sm text-muted-foreground">Empty canvas</p>}
       <ReactFlowProvider><ReactFlow nodes={layout.nodes} edges={layout.edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.15 }} colorMode={resolvedTheme}
         nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} edgesReconnectable={false} deleteKeyCode={null} minZoom={0.08} maxZoom={2.5}>
-        <Background color={resolvedTheme === 'dark' ? '#333' : '#ddd'} />
+        <Background gap={22} size={2} color="var(--canvas-dot)" />
         <Controls showInteractive={false} />
       </ReactFlow></ReactFlowProvider>
     </div>
