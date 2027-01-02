@@ -6,6 +6,7 @@ import { createPersonalFile } from "../../lib/personal-file-quota.js";
 import { versionedWhere, writeOnVersion } from "../../lib/versioned-write.js";
 import { lastSave, versionAndLastSave, type SaveId } from "../../lib/last-save.js";
 import { ownFileIdentifierWhere, editableFileIdentifierWhere, fileIdentifierWhere, fileScopeWhere, projectScopeWhere } from "../../lib/team-scope.js";
+import { fileOrder, type FileSort } from "../../lib/file-order.js";
 import { isForeignProjectMove } from "../../lib/project-access.js";
 import { PUBLICLY_SHARED } from "../../lib/share-access.js";
 import { replacePrivateStorageUrlsInDrawingData } from "../../lib/storage-access.js";
@@ -76,7 +77,7 @@ const LIST_SELECT = {
 
 export async function listDrawings(
   userId: string,
-  params: { limit: number; offset: number; projectId?: string; q?: string; isPublic?: boolean | null }
+  params: { limit: number; offset: number; projectId?: string; q?: string; sort?: FileSort; isPublic?: boolean | null }
 ) {
   const where = whereClause(userId, params);
   await addDeletedProjectFilter(where, userId);
@@ -84,7 +85,7 @@ export async function listDrawings(
   const [data, total] = await Promise.all([
     prisma?.drawing.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: fileOrder(params.sort),
       skip: params.offset,
       take: params.limit,
       select: LIST_SELECT,
