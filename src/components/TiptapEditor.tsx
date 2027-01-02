@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
+import { scrollBehavior } from '@/lib/appearance';
 import { useEditor, EditorContent, ReactRenderer } from '@tiptap/react';
 import { mergeAttributes } from '@tiptap/core';
 import { DOMParser as ProseMirrorDOMParser } from '@tiptap/pm/model';
@@ -767,9 +768,9 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
       setTimeout(() => {
         const domAtPos = editor.view.domAtPos(pos);
         if (domAtPos.node instanceof HTMLElement) {
-          domAtPos.node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          domAtPos.node.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
         } else if (domAtPos.node.parentElement) {
-          domAtPos.node.parentElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          domAtPos.node.parentElement.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
         }
       }, 50);
     }

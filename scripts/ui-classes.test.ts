@@ -84,6 +84,8 @@ const RULES: Rule[] = [
       'src/components/ui/context-menu.tsx': 1,
       'src/components/ui/dropdown-menu.tsx': 2,
       'src/components/ui/select.tsx': 1,
+      // Takes the blur away again (Reduce effects).
+      'src/index.css': 2,
     },
   },
   {

@@ -81,12 +81,29 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - The text of a problem comes from `connection-problems.ts`, chosen with the `reason` of the server (`server/lib/db-connectors/connection-problem.ts`). What the driver said is only the small last line, without the user and password of an address.
 - A new SQLite file becomes a connection and a DB Client in one step, and the connection goes again when that fails (BUG-137). A database that was added for a DB Client that could not be made goes again too, unless something else uses it. Deleting a connection also deletes its DB Clients, the ones in the Trash too, so the dialog names each of them first (BUG-223).
 
+## Library and Usage (ERD-014.11)
+
+- Both exist only in Cloud (`user.isSso`). Any other mode shows "not found" for `/library` and has no Usage tab.
+- `server/lib/library.ts` reads from the files at that moment whether an image is used. Do not use `unreferenced_since` for that: the cleanup sets it only once a day. Library and Usage take their numbers from the same function, so they never differ. Only the next page and a search reuse what the first page found, for at most 30 seconds (`server/lib/library-references.ts`); call `forgetReferences` after every delete and restore.
+- An image names only files that the user may open in the active workspace. When something else uses it, it is "In use" without a name or a number, with the same text as for an older version and for an upload of the last ten minutes (`whyKept` in `src/lib/library.ts`, BUG-225).
+- "Delete all" sends no list: the server finds the unused images of every page again. Its answer holds the moment of the delete, and Undo restores exactly what was deleted at that moment.
+- Sizes come from `formatBytes` (`src/lib/storage-size.ts`), a limit is drawn with `Meter`, and dates write the month as a word.
+
 ## Screens before the app opens (ERD-014.23)
 
 - Login, Cloud sign-in, linking, the required password change, the MCP consent and a failed start are one card: `EntryPage`, `EntryCard` and `EntryForm` in `src/components/entry/`, with `EntryField`, `PasswordField` and `EntrySubmit`. Use the same parts for Setup (ERD-014.4).
 - A mistake in one field is the `error` of that field. Everything else is an `EntryProblem` in the card. Neither clears what was typed, and nothing here uses a toast.
 - The text of a refusal comes from a code of the server, never from its message or from the address: `login-problems.ts`, `sso-problems.ts` and `start-failure.ts` in `src/lib/`. The server gives a reason such as an inactive Team only after the password was right. A wrong password, an unknown email and a locked account look the same.
 - While the browser waits for the first answer it shows `Connecting`, and only after 300 ms. `server-log.ts` names the log file for each system.
+
+## Appearance (ERD-014.17)
+
+- `AppearanceButton` is the last part of every top bar (`MainHeader`, `PublicHeader`). A new top bar gets one too. There is no page for it in Settings; `openAppearance()` opens the panel from elsewhere, as its row in Search does.
+- The theme is in the workspace; accent, font and Reduce effects are in `src/lib/appearance.ts`. All of them stay in the browser. They are attributes on `<html>` that the script in `index.html` sets before the first paint: change the keys and the values in both places.
+- Accent changes `--primary` and what belongs to it. Text and icons in the accent are `text-primary`, which has its own value (`--primary-text`), because the blue of a button is too dark for text on a dark surface. The hover of a filled button is `hover:bg-primary-hover`, never an opacity: that makes blue lighter than white text allows. Measure both themes with both accents.
+- With Blue, a highlighted menu item is blue with white text and icons. Do not give an item a light background of its own.
+- Use `font-sans` and `font-mono`, or `var(--font-app)` and `var(--font-code)`. A font name in a component ignores the choice.
+- Under Reduce effects, and on a device that asks for less motion, CSS animations and transitions end after 1 ms, so their end events still come. Motion that code starts asks `reducesMotion()` or uses `scrollBehavior()`; Framer Motion follows `MotionConfig` in `src/main.tsx`.
 
 ## Messages
 

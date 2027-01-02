@@ -18,6 +18,7 @@ vi.mock('./useSettingsAccess', () => ({ useSettingsAccess: () => mocks.access })
 
 import { run } from '@/lib/testing-react';
 import type { FoundFile } from '@/lib/search-answer';
+import { searchGroups } from '@/lib/search-groups';
 import { useSearchSources, type FileInUse } from './useSearchSources';
 
 const shop = { id: '4', name: 'Shop' };
@@ -112,6 +113,22 @@ describe('useSearchSources (ERD-014.14)', () => {
     (await sources()).settings.find(({ name }) => name === 'Keymap')!.open!();
     expect(mocks.workspace.setSettingsTab).toHaveBeenCalledExactlyOnceWith('keymap');
     expect(mocks.workspace.setIsSettingsOpen).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it.each([['a user', {}], ['a Guest', { isGuest: true }], ['a Cloud user', { isSso: true }]])('opens the Appearance panel for %s, not a page of Settings (ERD-014.17)', async (_who, access) => {
+    mocks.access = { ...mocks.access, ...access };
+    const rows = (await sources()).settings.filter(({ name }) => name === 'Appearance');
+    expect(rows).toHaveLength(1);
+    const opened = vi.fn();
+    window.addEventListener('workspace:open-appearance', opened);
+    rows[0].open!();
+    expect(opened).toHaveBeenCalledOnce();
+    expect(mocks.workspace.setIsSettingsOpen).not.toHaveBeenCalled();
+  });
+
+  it.each(['appearance', 'theme', 'dark', 'font', 'accent'])('finds the Appearance panel with "%s"', async query => {
+    const all = await sources();
+    expect(searchGroups(query, 'all', all).find(({ title }) => title === 'Settings')?.items[0].name).toBe('Appearance');
   });
 
   it('creates the types that are possible, in the order of the New file menu', async () => {

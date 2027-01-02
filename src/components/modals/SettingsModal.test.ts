@@ -11,6 +11,7 @@ vi.mock('@/components/ui/dialog', () => {
   return { Dialog: Part, DialogContent: Part, DialogTitle: Part, DialogDescription: Part };
 });
 vi.mock('@/components/settings/AccountTab', () => ({ AccountTab: () => 'ACCOUNT PAGE' }));
+vi.mock('@/components/settings/UsageTab', () => ({ UsageTab: () => 'USAGE PAGE' }));
 vi.mock('@/lib/api', async original => ({
   ...await original<typeof import('@/lib/api')>(),
   apiFetch: async (url: string) => {
@@ -174,5 +175,17 @@ describe('DATA-011 Import & Export Data in Settings', () => {
     await click('Import Data');
     await click('Export Data');
     expect(page.textContent).toContain('Exporting...');
+  });
+});
+
+describe('ERD-014.17 Appearance is no longer a page of Settings', () => {
+  it.each([
+    ['a Guest', {}, { isGuest: true }, 'Keymap'],
+    ['a member', {}, {}, 'ACCOUNT PAGE'],
+    ['a Cloud user', { isSso: true }, {}, 'USAGE PAGE'],
+  ])('opens another page for %s', async (_, user, options, first) => {
+    await open(user, options);
+    expect(menu().join()).not.toContain('Appearance');
+    expect(page.textContent).toContain(first);
   });
 });

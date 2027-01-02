@@ -126,7 +126,7 @@ export function NewDashboardPreview() {
             aria-label="Send"
             onClick={handleSend}
             disabled={!inputValue.trim()}
-            className="shrink-0 size-8.5 rounded-lg bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 disabled:opacity-30 disabled:cursor-not-allowed transition"
+            className="shrink-0 size-8.5 rounded-lg bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary-hover disabled:opacity-30 disabled:cursor-not-allowed transition"
           >
             <Send className="size-4" />
           </button>

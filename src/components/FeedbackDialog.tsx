@@ -132,7 +132,7 @@ export function FeedbackDialog({
               >
                 Batal
               </Button>
-              <Button type="submit" disabled={loading} className="bg-primary text-primary-foreground hover:bg-primary/90">
+              <Button type="submit" disabled={loading} className="bg-primary text-primary-foreground hover:bg-primary-hover">
                 {loading ? "Mengirim..." : "Kirim Masukan"}
               </Button>
             </DialogFooter>

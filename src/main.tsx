@@ -1,13 +1,15 @@
-import {StrictMode, useEffect} from 'react';
+import {StrictMode, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { ReactFlowProvider } from '@xyflow/react';
+import { MotionConfig } from 'framer-motion';
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import App from './App.tsx';
 import { AuthProvider } from './hooks/useAuth';
 import './index.css';
 import "@excalidraw/excalidraw/index.css";
+import { useAppearance } from './lib/appearance';
 import { getApiBaseUrl, clearAuthToken } from './lib/api';
 import { applyToastDefaults } from './lib/notify';
 import { isPublicDocumentRequest } from './lib/public-document';
@@ -62,13 +64,17 @@ if ('serviceWorker' in navigator) {
   }
 }
 
+function MotionPreference({ children }: { children: ReactNode }) {
+  return <MotionConfig reducedMotion={useAppearance().reduceEffects ? 'always' : 'user'}>{children}</MotionConfig>;
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <ReactFlowProvider>
         <TooltipProvider>
           <AuthProvider>
-            <App />
+            <MotionPreference><App /></MotionPreference>
             <Toaster />
           </AuthProvider>
         </TooltipProvider>
