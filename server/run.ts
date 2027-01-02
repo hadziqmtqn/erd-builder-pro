@@ -48,8 +48,10 @@ if (isProd) {
       res.set("Expires", "0");
       const html = fs.readFileSync(path.join(distPath, "index.html"), "utf8");
       const mode = process.env.ERD_INSTALL_MODE || "";
+      // The CLI also names its system, so that a failed start points to the right log folder (ERD-014.23).
+      const platform = mode === "cli" ? `;window.ERD_CLI_PLATFORM="${process.platform}"` : "";
       const injected = mode
-        ? html.replace("</head>", `<script>window.ERD_INSTALL_MODE="${mode}"</script></head>`)
+        ? html.replace("</head>", `<script>window.ERD_INSTALL_MODE="${mode}"${platform}</script></head>`)
         : html;
       res.type("html").send(injected);
     });

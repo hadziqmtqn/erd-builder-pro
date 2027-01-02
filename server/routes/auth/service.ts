@@ -277,7 +277,7 @@ export function getDbReadyStatus(): {
       dbReady: false,
       isPermanent,
       message: isPermanent
-        ? "Database driver failed to load. This is likely because the bundled native module is incompatible with your Node.js version. Check ~/Library/Logs/com.erdbuilderpro.app/server-startup.log"
+        ? "Database driver failed to load. This is likely because the bundled native module is incompatible with your Node.js version. See the newest server log."
         : "Database is still initializing. Please wait.",
     };
   }
@@ -341,7 +341,7 @@ export async function updateLocalAccount(
     }
     const storedPassword = (user as any).password || (user as any).encrypted_password || "";
     if (!verifyPassword(data.currentPassword, storedPassword)) {
-      return { error: "Current password is incorrect" };
+      return { error: "Current password is incorrect", code: "CURRENT_PASSWORD_INCORRECT" };
     }
   }
 
