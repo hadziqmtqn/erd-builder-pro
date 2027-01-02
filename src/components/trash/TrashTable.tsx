@@ -28,7 +28,7 @@ interface TrashTableProps extends TrashListProps {
 const HEAD = 'h-9 px-3 text-xs font-semibold text-muted-foreground';
 const CELL = 'px-3 py-0';
 /** The square is small, and everything around it in its cell selects as well. */
-const TICK = 'flex h-full min-h-11 w-11 cursor-pointer items-center justify-center has-data-disabled:cursor-default';
+const TICK = 'flex h-9 w-11 cursor-pointer items-center justify-center has-data-disabled:cursor-default';
 
 function Locked({ item }: { item: Pick<TrashItem, 'lock' | 'deleted_by'> }) {
   const { label, title } = lockText(item);
@@ -63,7 +63,7 @@ export function TrashTable({ rows, isTeam, hasEnd, selected, onSelect, isOpen, o
             return [
               <TableRow key={key} data-state={selected.has(key) ? 'selected' : undefined} className="h-14.5 has-aria-expanded:bg-transparent pointer-coarse:h-16">
                 <TableCell className="p-0">
-                  {isOwn && <label className={TICK}><Checkbox aria-label={`Select ${item.name}`} checked={selected.has(key)} onCheckedChange={() => toggle(key)} /></label>}
+                  {isOwn && <label className={cn(TICK, 'h-14 pointer-coarse:h-16')}><Checkbox aria-label={`Select ${item.name}`} checked={selected.has(key)} onCheckedChange={() => toggle(key)} /></label>}
                 </TableCell>
                 <TableCell className={CELL}>
                   <div className="flex min-w-0 items-center gap-3">

@@ -93,7 +93,7 @@ export function TrashRoute() {
           <div className="flex shrink-0 items-center gap-3">
             <span className="flex size-10 items-center justify-center rounded-lg bg-muted"><Trash2 aria-hidden="true" className="size-5" /></span>
             <div className="min-w-0 flex-1">
-              <h1 className="text-xl font-semibold">Trash</h1>
+              <h1 className="text-[28px] leading-8 font-semibold tracking-tight">Trash</h1>
               {status ? <p role="status" className="text-xs text-muted-foreground">{status}</p> : !list && !hasFailed && <Skeleton className="my-0.5 h-3 w-40" />}
             </div>
             {empty}
