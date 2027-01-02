@@ -122,6 +122,7 @@ interface ERDViewProps {
 import { ERDToolbar } from '@/components/diagram/ERDToolbar';
 import { LinkTablesBar } from '@/components/diagram/LinkTablesBar';
 import { useLinkTables } from '@/hooks/useLinkTables';
+import { sendWaitingEdit } from '@/hooks/useWaitingTableEdit';
 import { useIsTouch } from '@/hooks/useIsTouch';
 import { useEditorActive } from '@/contexts/FileSessionContext';
 import { ActiveColumnsContext, ERDTableActionsContext } from '@/contexts/ERDPanelContext';
@@ -423,10 +424,26 @@ const ERDViewComponent = ({
   const { isOn: isLinking, takesClicks, pick: pickTable, cancel: cancelLink } = link;
   const previewTableIdRef = React.useRef(link.previewTableId);
   previewTableIdRef.current = link.previewTableId;
-  const toggleLinkTables = () => {
+  const openFileId = String(activeDiagram?.uid ?? activeDiagram?.id ?? '');
+  /** The file that is on screen here; null once this view is gone. */
+  const openFileRef = React.useRef<string | null>(openFileId);
+  React.useEffect(() => {
+    openFileRef.current = openFileId;
+    return () => { openFileRef.current = null; };
+  }, [openFileId]);
+  const isStartingLinkRef = React.useRef(false);
+  const toggleLinkTables = async () => {
     if (isLinking) { cancelLink(); return; }
+    if (isStartingLinkRef.current) return;
     // What was just changed or typed in the panel belongs to the file before its tables are linked.
-    void waitingTableEditRef.current?.();
+    if (waitingTableEditRef.current) {
+      isStartingLinkRef.current = true;
+      try {
+        if (!await sendWaitingEdit(waitingTableEditRef, () => openFileRef.current === openFileId)) return;
+      } finally {
+        isStartingLinkRef.current = false;
+      }
+    }
     setMultiSelectedIds([]);
     onPaneClick();
     if (place.side === 'right') deselect();
@@ -968,7 +985,7 @@ const ERDViewComponent = ({
       {!pendingDiff && !(isPhone && isPanelOpen) && <ERDToolbar
         isReadOnly={isReadOnly} isProductionDb={isProductionDb} isPhone={isPhone}
         tableCount={nodes.length} onOpenTables={() => panels.openList('tables')}
-        addEntity={addTable} isLinking={isLinking} onLinkTables={toggleLinkTables} onImportSQL={onImportSQL} onAutoLayout={onAutoLayout && autoLayout}
+        addEntity={addTable} isLinking={isLinking} onLinkTables={() => void toggleLinkTables()} onImportSQL={onImportSQL} onAutoLayout={onAutoLayout && autoLayout}
         isTextOpen={panels.dbmlOpen} onOpenDBML={panels.toggleDBML}
         onOpenRepository={() => setRightPanelMode('repository')}
         handleSync={handleSync} isSyncing={isSyncing}

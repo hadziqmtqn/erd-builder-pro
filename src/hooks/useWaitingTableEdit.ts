@@ -14,6 +14,17 @@ export type WaitingEditRef = { current: WaitingEdit };
 /** The save status follows it, so "Saved" is not shown while an edit still waits. */
 export type FollowedWaitingEditRef = FollowedRef<WaitingEdit>;
 
+/**
+ * Sends what waits, also what was typed during that save, before something else starts. False when it could not be saved,
+ * or when `isStillHere` says that the user has left meanwhile: then it must not start.
+ */
+export async function sendWaitingEdit(ref: WaitingEditRef, isStillHere: () => boolean): Promise<boolean> {
+  while (ref.current) {
+    if (await ref.current() === false || !isStillHere()) return false;
+  }
+  return true;
+}
+
 interface WaitingTableEditParams {
   activeDiagramId: number | string | null;
   view: string;

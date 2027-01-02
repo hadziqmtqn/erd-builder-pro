@@ -41,8 +41,14 @@ export function useLinkTables({ nodes, edges, canLink, fileId, onChange, onLinke
   const endedByThisClick = useRef(false);
   useEffect(() => {
     const onClick = (event: MouseEvent) => { if (event.detail <= 1) endedByThisClick.current = false; };
+    // After a link that was made with the keyboard, no second click follows.
+    const onKeyDown = () => { endedByThisClick.current = false; };
     window.addEventListener('click', onClick, true);
-    return () => window.removeEventListener('click', onClick, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('click', onClick, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
   }, []);
 
   const find = (id: string | null | undefined) => id ? nodes.find(node => node.id === id)?.data : undefined;

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, expect, it } from 'vitest';
-import { useWaitingTableEdit } from './useWaitingTableEdit';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { sendWaitingEdit, useWaitingTableEdit, type WaitingEditRef } from './useWaitingTableEdit';
 
 const log: string[] = [];
 beforeEach(() => { log.length = 0; });
@@ -45,4 +45,24 @@ it('BUG-183 saves other edits at once while no edit waits, because a lost Team c
   const { flush } = renderHook();
   void flush();
   expect(log).toEqual(['auto-save']);
+});
+
+describe('ERD-014.18 what waits is saved before linking starts', () => {
+  const here = () => true;
+
+  it('waits for the save, and for what was typed during it', async () => {
+    const order: string[] = [];
+    const ref: WaitingEditRef = { current: null };
+    const edit = (name: string, next: WaitingEditRef['current']) => async () => { ref.current = null; await Promise.resolve(); order.push(name); ref.current = next; };
+    ref.current = edit('first', edit('second', null));
+    expect(await sendWaitingEdit(ref, here)).toBe(true);
+    expect(order).toEqual(['first', 'second']);
+  });
+
+  it('says no when the save failed, or when the file or the pane was left meanwhile', async () => {
+    const waiting = (saved: boolean | void): WaitingEditRef => { const ref: WaitingEditRef = { current: async () => { ref.current = null; return saved; } }; return ref; };
+    expect(await sendWaitingEdit(waiting(false), here)).toBe(false);
+    expect(await sendWaitingEdit(waiting(undefined), () => false)).toBe(false);
+    expect(await sendWaitingEdit(waiting(undefined), here)).toBe(true);
+  });
 });
