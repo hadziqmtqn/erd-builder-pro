@@ -26,7 +26,7 @@ export const DrawingsView = React.memo(({
 
   if (showLoader) {
     return (
-      <OpeningFile />
+      <OpeningFile name={activeDrawing?.title} />
     );
   }
 

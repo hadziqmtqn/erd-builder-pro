@@ -26,7 +26,7 @@ import { DashboardRoute } from './routes/DashboardRoute';
 import { OAuthConsent } from './components/OAuthConsent';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { CloudFeatureRoute } from './components/CloudFeatureRoute';
-import { NoteSkeleton, OpeningFile, PageLoading } from './components/OpeningFile';
+import { OpeningRoute, PageLoading } from './components/OpeningFile';
 import { LegacyTableRedirect, ProjectFilesRoute } from './routes/ProjectFilesRoute';
 import { loadDbmlCore } from './lib/dbml-core';
 
@@ -161,11 +161,11 @@ function AppContent() {
           <Route path="table/:feature" element={<LegacyTableRedirect />} />
 
           {/* Document editors */}
-          <Route path="notes/:id" element={<CloudFeatureRoute capability="notes">{lazyRoute(<NoteEditorRoute />, <NoteSkeleton />)}</CloudFeatureRoute>} />
-          <Route path="diagrams/:id" element={<CloudFeatureRoute capability="erd_builder">{lazyRoute(<DiagramEditorRoute />, <OpeningFile />)}</CloudFeatureRoute>} />
+          <Route path="notes/:id" element={<CloudFeatureRoute capability="notes">{lazyRoute(<NoteEditorRoute />, <OpeningRoute type="notes" />)}</CloudFeatureRoute>} />
+          <Route path="diagrams/:id" element={<CloudFeatureRoute capability="erd_builder">{lazyRoute(<DiagramEditorRoute />, <OpeningRoute type="erd" />)}</CloudFeatureRoute>} />
           <Route path="db-client/:id" element={<CloudFeatureRoute capability="desktop_only">{lazyRoute(<DbClientEditorRoute />)}</CloudFeatureRoute>} />
-          <Route path="drawings/:id" element={<CloudFeatureRoute capability="drawings">{lazyRoute(<DrawingEditorRoute />, <OpeningFile />)}</CloudFeatureRoute>} />
-          <Route path="flowcharts/:id" element={<CloudFeatureRoute capability="flowcharts">{lazyRoute(<FlowchartEditorRoute />, <OpeningFile />)}</CloudFeatureRoute>} />
+          <Route path="drawings/:id" element={<CloudFeatureRoute capability="drawings">{lazyRoute(<DrawingEditorRoute />, <OpeningRoute type="drawings" />)}</CloudFeatureRoute>} />
+          <Route path="flowcharts/:id" element={<CloudFeatureRoute capability="flowcharts">{lazyRoute(<FlowchartEditorRoute />, <OpeningRoute type="flowchart" />)}</CloudFeatureRoute>} />
 
           {/* Public links open read-only, also for guests, so the visitor's own plan is not checked */}
           {PublicEditor && <Route path="view/:kind/:uid" element={lazyRoute(<PublicEditor />)} />}

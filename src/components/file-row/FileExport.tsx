@@ -16,8 +16,9 @@ type Trigger = Omit<React.ComponentProps<typeof Button>, 'className'> & { classN
 
 /** The result of the work: the only filled button of the row, alone at its end. What it opens depends on the kind of file. */
 export function FileExport({ file, className }: { file: OpenFile; className?: string }) {
-  const isReady = !file.isLoading && !file.failure;
-  const props: Trigger = { type: 'button', disabled: !isReady, className: cn(LOOK, className), 'aria-label': 'Export' };
+  // A file that could not be loaded has nothing to export.
+  if (file.failure) return null;
+  const props: Trigger = { type: 'button', disabled: file.isLoading, className: cn(LOOK, className), 'aria-label': 'Export' };
   const label = <><Download className="max-md:hidden" /><span className="@max-[430px]/filebar:hidden">Export</span></>;
   if (file.type === 'notes') return <NoteExport trigger={props} label={label} />;
   if (file.type === 'erd') return <DiagramExport file={file} trigger={props} label={label} />;

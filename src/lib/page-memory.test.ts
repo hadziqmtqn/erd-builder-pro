@@ -20,6 +20,11 @@ describe('ERD-014.2 names that a list already showed', () => {
     expect(knownFile('notes', '7')).toEqual({ title: 'Plan', projectId: null });
   });
 
+  it('reads the Project of a row in the recent files, which comes as an object', () => {
+    rememberFiles('erd', [{ id: 7, uid: 'u7', name: 'Shop', project: { id: 3 } }, { id: 8, uid: 'u8', name: 'Blog', project: null }]);
+    expect([knownFile('erd', 'u7')?.projectId, knownFile('erd', 'u8')?.projectId]).toEqual(['3', null]);
+  });
+
   it('forgets them all, for the next user', () => {
     rememberFiles('notes', [{ id: 7, title: 'Plan' }]);
     forgetKnownFiles();

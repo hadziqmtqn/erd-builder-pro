@@ -86,10 +86,11 @@ export function WorkspaceSidebarPanel({
   return (
     <>
       <SidebarGroup>
-        <SidebarGroupLabel>Projects</SidebarGroupLabel>
+        <SidebarGroupLabel className="pointer-coarse:h-11">Projects</SidebarGroupLabel>
         <SidebarGroupAction
           title="New Project"
           aria-label="New Project"
+          className="pointer-coarse:top-3"
           onClick={() => {
             setCreateName("")
             setIsCreateOpen(true)

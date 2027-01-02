@@ -35,7 +35,8 @@ export function FileTab({ file, width, isOpen, splitBlocked, onSplit, onRename, 
           ? <RenameInput name={file.title} onDone={name => { setIsRenaming(false); if (name) onRename(name); }} />
           : <Tooltip>
             <TooltipTrigger render={<TabsTrigger value={file.key} onDoubleClick={() => { if (onRename) setIsRenaming(true); }} />}
-              className="h-full min-w-0 justify-start gap-1.5 rounded-full px-2.5 text-sm text-inherit group-data-[variant=line]/tabs-list:px-2.5 group-data-[variant=line]/tabs-list:data-active:bg-transparent">
+              className={cn('h-full min-w-0 justify-start gap-1.5 rounded-full px-2.5 text-sm text-inherit group-data-[variant=line]/tabs-list:px-2.5 group-data-[variant=line]/tabs-list:data-active:bg-transparent',
+                canSplit && 'tap-beside-action')}>
               <Icon aria-hidden="true" className={color} /><TabName name={file.title} width={width} hasSideButton={canSplit} />
             </TooltipTrigger>
             <TooltipContent side="bottom" align="start" sideOffset={8} className="flex-col items-start gap-0.5"><span className="break-words">{file.title}</span><span className="text-muted-foreground">{FILE_KIND[file.type]}</span></TooltipContent>

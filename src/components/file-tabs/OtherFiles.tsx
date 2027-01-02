@@ -58,7 +58,7 @@ export function OtherFilesList({ projectName, files, rest, isPhone = false, isOp
             return (
               <li key={file.key} className="group/row relative">
                 <button type="button" data-list-stop title={file.title} onClick={() => onPick(file)}
-                  className="flex min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.25 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent pointer-coarse:min-h-11">
+                  className={cn('flex min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.25 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent pointer-coarse:min-h-11', canSplit && 'tap-beside-action')}>
                   <Icon aria-hidden="true" className={cn('size-4.25 shrink-0', color)} /><span className="min-w-0 flex-1 truncate">{file.title}</span>
                   <span className={cn('shrink-0 text-xs text-muted-foreground', canSplit && 'group-hover/row:opacity-0 group-focus-within/row:opacity-0 pointer-coarse:mr-10 pointer-coarse:opacity-100')}>{shortFileTime(file.updatedAt)}</span>
                 </button>

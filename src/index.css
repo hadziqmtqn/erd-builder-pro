@@ -199,6 +199,19 @@
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 
+/* For a button with a smaller one on its right end. Where two buttons overlap, a browser can give a tap on the smaller one
+   to the larger one, so under a finger the larger one stops 44 px before its end. */
+@utility tap-beside-action {
+  @media (pointer: coarse) {
+    pointer-events: none;
+
+    &::before {
+      right: 44px;
+      pointer-events: auto;
+    }
+  }
+}
+
 /* The area of a file: the canvas of an ERD or a Flowchart (`file-canvas`), or the sheet of a note or a drawing
    (`file-page`). On its own, such as on a public page, it is a box with a border. */
 @layer components {

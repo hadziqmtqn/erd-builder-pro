@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { PaneFile } from '@/lib/file-panes';
+import { knownFile } from '@/lib/known-files';
 
 /** A quick answer needs no spinner: it would only flash. */
 const SPINNER_DELAY_MS = 300;
@@ -49,4 +52,11 @@ export function NoteSkeleton({ name }: { name?: string | null }) {
       </div>}
     </div>
   );
+}
+
+/** For a file page whose code still loads: the name is there when a list already showed it. */
+export function OpeningRoute({ type }: { type: PaneFile['type'] }) {
+  const { id = '' } = useParams();
+  const name = knownFile(type, id)?.title;
+  return type === 'notes' ? <NoteSkeleton name={name} /> : <OpeningFile name={name} />;
 }

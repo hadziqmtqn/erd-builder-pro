@@ -70,13 +70,13 @@ export function ExportAllDialog({ open, onOpenChange, nodes, edges, fileUid, fil
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="3xl" className="md:h-160 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none" onDoubleClick={event => event.stopPropagation()}>
-        <DialogHeader className="gap-1 bg-transparent px-6 pt-5">
-          <DialogTitle className="truncate text-xl font-semibold">Export {fileName}</DialogTitle>
-          <DialogDescription>{counted(nodes.length, 'table')}, {counted(edges.length, 'relationship')}</DialogDescription>
+        <DialogHeader className="gap-1 bg-transparent px-6 pt-5 max-md:h-14 max-md:justify-center max-md:px-4 max-md:py-0">
+          <DialogTitle className="truncate text-xl font-semibold max-md:text-base">Export<span className="max-md:sr-only"> {fileName}</span></DialogTitle>
+          <DialogDescription className="max-md:sr-only">{counted(nodes.length, 'table')}, {counted(edges.length, 'relationship')}</DialogDescription>
         </DialogHeader>
-        <div className="flex shrink-0 items-center gap-3 border-b px-6 py-3">
-          <label htmlFor="export-format" className="text-sm font-medium">Format</label>
-          <div className="w-60 min-w-0"><ExportFormatSelect id="export-format" value={formatId} onChange={choose} /></div>
+        <div className="flex shrink-0 items-center gap-3 border-b px-6 py-3 max-md:px-3">
+          <label htmlFor="export-format" className="text-sm font-medium max-md:sr-only">Format</label>
+          <div className="w-60 min-w-0 max-md:w-full"><ExportFormatSelect id="export-format" value={formatId} onChange={choose} /></div>
         </div>
         <DialogBody className="overflow-hidden bg-muted/40 p-0" aria-busy={isPreparing}>
           {isPreparing
@@ -85,9 +85,9 @@ export function ExportAllDialog({ open, onOpenChange, nodes, edges, fileUid, fil
         </DialogBody>
         <DialogFooter className="items-center border-t-0 bg-transparent px-5 py-3.5 max-md:flex-row">
           <p className="mr-auto px-1 text-xs text-muted-foreground max-md:hidden">The format is remembered for this file.</p>
-          <Button variant="secondary" className="h-9.5 rounded-full px-4 max-md:hidden" onClick={onDownloadImage}><Image />Download SVG</Button>
-          <Button variant="secondary" className="h-9.5 min-w-0 rounded-full px-4 max-md:h-11" disabled={isPreparing || isDownloading} onClick={() => void download()}>
-            {isDownloading ? <Loader2 className="animate-spin" /> : <Download />}<span className="truncate">{downloadAs}</span>
+          <Button variant="secondary" aria-label="Download SVG" className="h-9.5 rounded-full px-4 max-md:size-11 max-md:p-0" onClick={onDownloadImage}><Image /><span className="max-md:hidden">Download SVG</span></Button>
+          <Button variant="secondary" aria-label={`Download ${downloadAs}`} className="h-9.5 min-w-0 rounded-full px-4 max-md:size-11 max-md:p-0" disabled={isPreparing || isDownloading} onClick={() => void download()}>
+            {isDownloading ? <Loader2 className="animate-spin" /> : <Download />}<span className="truncate max-md:hidden">{downloadAs}</span>
           </Button>
           <Button className="h-9.5 rounded-full px-4 max-md:h-11 max-md:flex-1" disabled={isPreparing} onClick={() => void copy()}><Copy />Copy code</Button>
         </DialogFooter>
