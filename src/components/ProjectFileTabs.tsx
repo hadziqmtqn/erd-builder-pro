@@ -266,15 +266,16 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
     if (await copyText(`${PATH_LABELS[file.type]} > ${projectName} > ${file.title}`)) notify.success('File path copied')
     else notify.error('The path was not copied', { description: 'Your browser did not allow it.' })
   }
+  const onCreate = isOnline ? (type: NewFileType) => void create(type) : undefined
   const seeAll = () => navigate(projectPath(project))
   const isOpen = (file: ProjectTab) => open.includes(file.key)
 
   return <>
     {tabsTarget && createPortal(
       <FileTabBar files={projectFiles} open={open} active={activeKey} projectName={projectName} splitBlocked={splitBlocked} isCreating={isCreating}
-        onSelect={select} onSplit={split} onRename={canRename ? rename : undefined} onCopyPath={file => void copyPath(file)} onCreate={isOnline ? type => void create(type) : undefined} onSeeAll={seeAll} />,
+        onSelect={select} onSplit={split} onRename={canRename ? rename : undefined} onCopyPath={file => void copyPath(file)} onCreate={onCreate} onSeeAll={seeAll} />,
       tabsTarget,
     )}
-    <ProjectFileSheets projectName={projectName} files={projectFiles} isOpen={isOpen} onPick={select} onSeeAll={seeAll} onCreate={type => void create(type)} />
+    <ProjectFileSheets projectName={projectName} files={projectFiles} isOpen={isOpen} onPick={select} onSeeAll={seeAll} onCreate={onCreate} />
   </>
 }

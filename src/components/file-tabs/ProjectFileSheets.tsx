@@ -9,7 +9,9 @@ import { FILE_KIND, NEW_FILE_TYPES, type NewFileType, type ProjectTab } from './
 /** A phone has no tabs: the menu of a file opens these two lists instead. */
 export function ProjectFileSheets({ projectName, files, isOpen, onPick, onSeeAll, onCreate }: {
   projectName: string; files: readonly ProjectTab[]; isOpen: (file: ProjectTab) => boolean;
-  onPick: (file: ProjectTab) => void; onSeeAll: () => void; onCreate: (type: NewFileType) => void;
+  onPick: (file: ProjectTab) => void; onSeeAll: () => void;
+  /** Left out while a file cannot be created, such as without a connection. */
+  onCreate?: (type: NewFileType) => void;
 }) {
   const isPhone = useIsMobile();
   const [list, setList] = useState<ProjectFilesList | null>(null);
@@ -25,7 +27,7 @@ export function ProjectFileSheets({ projectName, files, isOpen, onPick, onSeeAll
       <BottomSheetLabel>Opens right away in {projectName}</BottomSheetLabel>
       {NEW_FILE_TYPES.map(type => {
         const { icon, color } = FILE_TYPE_LOOK[type];
-        return <BottomSheetItem key={type} icon={icon} iconClassName={color} onClick={() => { setList(null); onCreate(type); }}>{FILE_KIND[type]}</BottomSheetItem>;
+        return <BottomSheetItem key={type} icon={icon} iconClassName={color} disabled={!onCreate} onClick={() => { setList(null); onCreate?.(type); }}>{FILE_KIND[type]}</BottomSheetItem>;
       })}
     </BottomSheet>
   </>;

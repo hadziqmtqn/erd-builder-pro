@@ -12,7 +12,8 @@ const DB_VERSION = 3;
 
 import { DraftType } from '../types';
 import { draftChain, draftLineage, nextDraftTime, type DraftBase } from './draft-lineage';
-import { forgetDraftStates, isDraftUnsent, noteDraftState } from './unsent-drafts';
+import { forgetUpload, forgetUploads } from './draft-uploads';
+import { beginDraftWrite, forgetDraftStates, isDraftUnsent, noteDraftState, noticeSentDrafts } from './unsent-drafts';
 
 export interface Draft {
   id: string | number;
@@ -125,12 +126,15 @@ class LocalPersistence {
     const owner = currentOwner;
     const before = isDraftUnsent(owner, type, id);
     // Before the write, so the file never counts as saved in between.
+    const endWrite = beginDraftWrite(owner, type, id);
     if (sync_pending) noteDraftState(owner, type, id, true);
     try {
       await this.writeDraft(type, id, data, sync_pending, base, updated_at);
     } catch (error) {
       if (before !== undefined) noteDraftState(owner, type, id, before);
       throw error;
+    } finally {
+      endWrite();
     }
     if (!sync_pending) noteDraftState(owner, type, id, false);
   }
@@ -218,6 +222,7 @@ class LocalPersistence {
       cursor.continue();
     };
     await transactionDone(transaction);
+    forgetUploads();
     forgetDraftStates();
   }
 
@@ -227,14 +232,19 @@ class LocalPersistence {
     const store = transaction.objectStore(STORE_NAME);
     for (const key of this.keys(type, id)) store.delete(key);
     await transactionDone(transaction);
+    for (const [owner_user_id] of this.keys(type, id)) forgetUpload({ type, id, owner_user_id });
     noteDraftState(currentOwner, type, id, false);
   }
 
   /** Pending drafts that may be sent with the current session: the user's own and unowned ones. */
   async getAllPendingSyncs(): Promise<Draft[]> {
     const db = await this.init();
+    const owner = currentOwner;
+    const noticeSent = noticeSentDrafts(owner);
     const all = await requestResult(db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll()) as Draft[];
-    return all.filter((draft) => draft.sync_pending && draftBelongsTo(draft, currentOwner));
+    const pending = all.filter((draft) => draft.sync_pending && draftBelongsTo(draft, owner));
+    noticeSent(pending);
+    return pending;
   }
 
   // --- Resource Management (New for Guest Mode) ---

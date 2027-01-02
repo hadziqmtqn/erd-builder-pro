@@ -6,8 +6,9 @@ import { BottomSheet, BottomSheetItem, BottomSheetLabel, BottomSheetLine } from 
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePageTools } from '@/contexts/PageToolsContext';
+import { useWorkspace } from '@/providers/WorkspaceContext';
 import { requestCollaboration, useFileCollaboration } from '@/lib/file-collaboration';
-import { requestProjectFiles } from '@/lib/project-files-request';
+import { requestProjectFiles, useHasProjectFiles } from '@/lib/project-files-request';
 import type { FileAction } from '@/hooks/useFileActions';
 import type { OpenFile } from '@/hooks/useOpenFile';
 import { FileExport } from './FileExport';
@@ -22,6 +23,8 @@ export function FilePhoneBar({ file, status, actions, onShare, noteContent }: { 
   const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { assistant } = usePageTools();
+  const { isOnline } = useWorkspace();
+  const hasProjectFiles = useHasProjectFiles();
   const collaboration = useFileCollaboration(file.document?.uid);
   const run = (action?: () => void) => () => { setIsMenuOpen(false); action?.(); };
   return (
@@ -35,9 +38,11 @@ export function FilePhoneBar({ file, status, actions, onShare, noteContent }: { 
       <FileExport file={file} className="h-11 px-3.5 pointer-coarse:h-11" />
       <Button type="button" variant="ghost" className="size-11 rounded-full" aria-label="More" aria-haspopup="dialog" aria-expanded={isMenuOpen} onClick={() => setIsMenuOpen(true)}><Ellipsis /></Button>
       <BottomSheet open={isMenuOpen} onOpenChange={setIsMenuOpen} title="More">
-        <BottomSheetLabel>{file.projectName ? `${file.projectName}, all files` : 'All files'}</BottomSheetLabel>
-        <BottomSheetItem icon={Plus} onClick={run(() => requestProjectFiles('new'))}>New file</BottomSheetItem>
-        <BottomSheetItem icon={FolderOpen} onClick={run(() => requestProjectFiles('all'))}>Open file</BottomSheetItem>
+        {hasProjectFiles && <>
+          <BottomSheetLabel>{file.projectName ? `${file.projectName}, all files` : 'All files'}</BottomSheetLabel>
+          <BottomSheetItem icon={Plus} disabled={!isOnline} onClick={run(() => requestProjectFiles('new'))}>New file</BottomSheetItem>
+          <BottomSheetItem icon={FolderOpen} onClick={run(() => requestProjectFiles('all'))}>Open file</BottomSheetItem>
+        </>}
         {assistant && <BottomSheetItem icon={Sparkles} onClick={run(assistant.onToggle)}>AI Assistant</BottomSheetItem>}
         {collaboration && <BottomSheetItem icon={MessagesSquare} onClick={run(() => requestCollaboration({ fileId: file.document.uid, tab: 'discussions', anchor: null }))}
           end={collaboration.unread.discussions > 0 && <Badge variant="info">{collaboration.unread.discussions}</Badge>}>Discussions</BottomSheetItem>}

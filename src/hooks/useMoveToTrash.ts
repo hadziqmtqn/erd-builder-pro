@@ -3,6 +3,7 @@ import { useFilePanes } from '@/contexts/FilePanesContext';
 import { useWorkspace } from '@/providers/WorkspaceContext';
 import { paneUrl, type PaneFile } from '@/lib/file-panes';
 import type { FileTypeKey } from '@/lib/file-types';
+import { savedBeforeLeaving } from '@/lib/failed-saves';
 import { named, notify } from '@/lib/notify';
 import { restoreFile } from '@/lib/restore-file';
 import { markTrashed } from '@/lib/trashed-files';
@@ -27,8 +28,9 @@ export function useMoveToTrash() {
     }[type] as (id: string) => Promise<boolean | void>;
     const key = `${type}:${uid}`;
 
-    // Undo has to bring back the last edit too.
-    if (open) await Promise.resolve(workspace.flushPendingSaves()).catch(() => {});
+    // Undo has to bring back the last edit too, so the file stays when the browser cannot store it; its row says so. Any
+    // other problem does not keep it.
+    if (open && !await savedBeforeLeaving(workspace.flushPendingSaves).catch(() => workspace.failedSaves.size === 0)) return;
     if (!await remove(uid).catch(() => false)) {
       notify.error(named(name, 'was not moved to Trash'), { id: `trash:${key}`, description: 'The server did not answer. Your file is safe.', action: { label: 'Try again', onClick: () => void moveToTrash({ type, uid, name }, open) } });
       return;

@@ -22,6 +22,37 @@ export function noteDraftState(owner: string, type: string, id: Id, isUnsent: bo
 /** Undefined until the draft of this file was read or written once. */
 export const isDraftUnsent = (owner: string, type: string, id: Id): boolean | undefined => unsent.get(keyOf(owner, type, id));
 
+/** Writes to IndexedDB that still run, and the number of the last one, by file. */
+const running = new Map<string, number>();
+const writes = new Map<string, number>();
+
+/** Call it before a draft is written, and the function that it returns when the write has ended. */
+export function beginDraftWrite(owner: string, type: string, id: Id): () => void {
+  const key = keyOf(owner, type, id);
+  writes.set(key, (writes.get(key) ?? 0) + 1);
+  running.set(key, (running.get(key) ?? 0) + 1);
+  return () => {
+    const left = running.get(key)! - 1;
+    if (left) running.set(key, left);
+    else running.delete(key);
+  };
+}
+
+/**
+ * Every tab of this browser sends the drafts of all of them, but tells only itself. Call it before the pending drafts are
+ * read, and the function that it returns with what was read: a file that is not among them any more was sent by another
+ * tab. A file with a write since then keeps its state, because the read may have missed that draft.
+ */
+export function noticeSentDrafts(owner: string): (pending: { type: string; id: Id }[]) => void {
+  const waiting = [...unsent.keys()].filter(key => unsent.get(key) && key.startsWith(`${owner}:`) && !running.has(key)).map(key => [key, writes.get(key)] as const);
+  return pending => {
+    const left = new Set(pending.map(({ type, id }) => keyOf(owner, type, id)));
+    const sent = waiting.filter(([key, write]) => !left.has(key) && unsent.get(key) && writes.get(key) === write);
+    sent.forEach(([key]) => unsent.set(key, false));
+    if (sent.length) draftSignal.emit();
+  };
+}
+
 /** Forgets everything, so each file is read from IndexedDB again. */
 export function forgetDraftStates(): void {
   unsent.clear();

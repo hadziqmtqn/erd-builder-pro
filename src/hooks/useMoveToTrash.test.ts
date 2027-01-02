@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
-const page = vi.hoisted(() => ({ navigate: vi.fn(), panes: null as any, order: [] as string[], isDeleted: true, isRestored: true }));
+const page = vi.hoisted(() => ({ navigate: vi.fn(), panes: null as any, order: [] as string[], isDeleted: true, isRestored: true, problem: null as Error | null }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => page.navigate }));
 vi.mock('@/contexts/FilePanesContext', () => ({ useFilePanes: () => page.panes }));
 vi.mock('./useDbClients', () => ({ useDbClients: () => ({ deleteDbClient: vi.fn() }) }));
@@ -10,11 +10,13 @@ vi.mock('@/lib/restore-file', () => ({ restoreFile: async () => page.isRestored 
 vi.mock('@/providers/WorkspaceContext', () => ({
   useWorkspace: () => ({
     isGuest: false, fetchTrash: async () => {},
-    flushPendingSaves: async () => { page.order.push('save'); },
+    failedSaves: { size: 0 },
+    flushPendingSaves: async () => { page.order.push('save'); if (page.problem) throw page.problem; },
     deleteDiagram: async () => { page.order.push('delete'); return page.isDeleted; },
   }),
 }));
 
+import { UnsavedChangesError } from '@/lib/failed-saves';
 import { text } from '@/lib/testing-react';
 import { isTrashed } from '@/lib/trashed-files';
 import { useMoveToTrash } from './useMoveToTrash';
@@ -25,7 +27,7 @@ const undo = () => toast.success.mock.calls.at(-1)![1].action.onClick();
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(page, { panes: null, order: [], isDeleted: true, isRestored: true });
+  Object.assign(page, { panes: null, order: [], isDeleted: true, isRestored: true, problem: null });
   vi.stubGlobal('window', { location: { pathname: open.next } });
 });
 const move = (at?: typeof open) => useMoveToTrash()({ type: 'erd', uid: 'shop', name: 'Shop' }, at);
@@ -42,6 +44,20 @@ describe('ERD-014.2 moving one file to the Trash', () => {
     await settle();
     expect(isTrashed('erd:shop')).toBe(false);
     expect(page.navigate).toHaveBeenLastCalledWith(expect.stringContaining('/diagrams/shop'), { replace: true });
+  });
+
+  it('keeps a file whose last edit the browser could not store', async () => {
+    page.problem = new UnsavedChangesError();
+    await move(open);
+    expect(page.order).toEqual(['save']);
+    expect(page.navigate).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('goes on after another problem while saving', async () => {
+    page.problem = new Error('The file is gone');
+    await move(open);
+    expect(page.order).toEqual(['save', 'delete']);
   });
 
   it('Undo does not take the user away from the page they went to since', async () => {

@@ -23,6 +23,17 @@ export const noteConflictedUpload = (draft: Draft): void => {
   conflicts.add(keyOf(draft));
   draftSignal.emit();
 };
+/** The draft is gone, for example because the latest version took its place: what happened to it says nothing about the next one. */
+export const forgetUpload = (draft: DraftKey): void => {
+  failures.delete(keyOf(draft));
+  conflicts.delete(keyOf(draft));
+  draftSignal.emit();
+};
+export const forgetUploads = (): void => {
+  failures.clear();
+  conflicts.clear();
+  draftSignal.emit();
+};
 /** Why the round of retries that began at `since` leaves this draft out: the server refused it, or this round already tried it. */
 export const leftOutOfRetry = (draft: Draft, since: number): 'refused' | 'tried' | null => {
   const failure = failures.get(keyOf(draft));

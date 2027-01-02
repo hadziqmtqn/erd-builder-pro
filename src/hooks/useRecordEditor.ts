@@ -80,7 +80,8 @@ export function useRecordEditor({
   const storeRecord = useCallback(async () => {
     if (!activeTable || !selectedRow || !records) return;
     const key = Object.fromEntries(primaryKeyColumns.map((col: string) => [col, selectedRow[col]]));
-    if (primaryKeyColumns.length === 0 || Object.keys(changedValues).length === 0) return;
+    if (Object.keys(changedValues).length === 0) return;
+    if (primaryKeyColumns.length === 0) throw new Error('This table has no primary key, so a changed row cannot be saved.');
     setIsSavingRecord(true);
     try {
       await updateRecord(activeTable, key, changedValues);

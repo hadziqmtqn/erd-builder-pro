@@ -17,7 +17,8 @@ export function ShareForm({ name, settings, teamName, isOnline, onManageAccess, 
   const id = useId();
   const { saved, draft, link, change, hasChanges, isSaving } = settings;
   const [isTouched, setIsTouched] = useState(false);
-  const problem = daysProblem(draft.days);
+  // The field is not there while public access is off, so what it holds does not count then.
+  const problem = draft.isPublic ? daysProblem(draft.days) : null;
   const ends = expiryOf(draft.days);
   const submit = async (event: FormEvent) => {
     event.preventDefault();

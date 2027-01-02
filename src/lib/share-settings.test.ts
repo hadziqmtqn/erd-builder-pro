@@ -9,10 +9,14 @@ describe('share settings', () => {
       .toEqual({ isPublic: true, code: 'K7QX2MRA', days: '30' });
   });
 
-  it('shows no days for a link that never ends or has ended', () => {
+  it('shows no days for a link that never ends', () => {
     expect(readShare({ is_public: true }, NOW).days).toBe('');
-    expect(readShare({ is_public: true, expiry_date: '2026-12-31T00:00:00Z' }, NOW).days).toBe('');
     expect(readShare(undefined, NOW)).toEqual({ isPublic: false, code: '', days: '' });
+  });
+
+  it('shows a link that has ended as off, and keeps its code', () => {
+    expect(readShare({ is_public: true, share_token: 'K7QX2MRA', expiry_date: '2026-12-31T00:00:00Z' }, NOW))
+      .toEqual({ isPublic: false, code: 'K7QX2MRA', days: '' });
   });
 
   it('refuses a duration of 0, a fraction and text', () => {

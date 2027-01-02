@@ -16,9 +16,11 @@ const webOrigin = () => /^https?:/.test(window.location.origin) ? window.locatio
 export const publicLink = (type: PaneFile['type'], uid: string, origin = webOrigin()): string =>
   `${origin}/view/${LINK_TYPE[type]}/${uid}`;
 
+/** A link that has ended is off: nobody can open it, and it only works again when someone turns it on. */
 export function readShare(stored: StoredShare | null | undefined, now = Date.now()): ShareDraft {
-  const left = stored?.expiry_date ? Math.ceil((new Date(stored.expiry_date).getTime() - now) / DAY) : 0;
-  return { isPublic: Boolean(stored?.is_public), code: stored?.share_token ?? '', days: left > 0 ? String(left) : '' };
+  const left = stored?.expiry_date ? Math.ceil((new Date(stored.expiry_date).getTime() - now) / DAY) : null;
+  const hasEnded = left !== null && left <= 0;
+  return { isPublic: Boolean(stored?.is_public) && !hasEnded, code: stored?.share_token ?? '', days: left === null || hasEnded ? '' : String(left) };
 }
 
 export const sameShare = (a: ShareDraft, b: ShareDraft): boolean => a.isPublic === b.isPublic && a.code === b.code && a.days === b.days;
