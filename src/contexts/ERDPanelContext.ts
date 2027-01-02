@@ -1,10 +1,10 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 
 /**
- * What a table on the canvas asks the ERD of its own pane to do (ERD-004). Give it one object that never changes, so
- * that opening the editor does not render every table again.
+ * What a table on the canvas asks the ERD of its own pane to do (ERD-004). Give it one object that only changes with
+ * `isLinking`, so that opening the editor does not render every table again.
  */
-export interface ERDTableActions { edit: (id: string) => void; duplicate: (id: string) => void }
+export interface ERDTableActions { edit: (id: string) => void; duplicate: (id: string) => void; /** A click on a table picks it for a relationship. */ isLinking: boolean }
 export const ERDTableActionsContext = createContext<ERDTableActions | null>(null);
 export const useERDTableActions = () => useContext(ERDTableActionsContext);
 

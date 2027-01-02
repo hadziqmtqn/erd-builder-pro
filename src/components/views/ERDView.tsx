@@ -120,6 +120,9 @@ interface ERDViewProps {
 
 
 import { ERDToolbar } from '@/components/diagram/ERDToolbar';
+import { LinkTablesBar } from '@/components/diagram/LinkTablesBar';
+import { useLinkTables } from '@/hooks/useLinkTables';
+import { useIsTouch } from '@/hooks/useIsTouch';
 import { useEditorActive } from '@/contexts/FileSessionContext';
 import { ActiveColumnsContext, ERDTableActionsContext } from '@/contexts/ERDPanelContext';
 import { useFilePanes } from '@/contexts/FilePanesContext';
@@ -139,11 +142,11 @@ import { FileCanvas } from '@/components/FileCanvas';
 import { useCutNameTip } from '@/components/ui/cut-name';
 import { cn } from '@/lib/utils';
 
-/** Focuses and selects a table's name field once its editor has rendered (a few frames at most). */
-function focusTableName(id: string, frames = 30) {
-  const input = document.querySelector<HTMLInputElement>(`[data-table-name-input="${CSS.escape(id)}"]`);
-  if (input) { input.focus(); input.select(); return; }
-  if (frames > 0) requestAnimationFrame(() => focusTableName(id, frames - 1));
+/** Focuses and selects the name field of a table or a relationship once its editor has rendered (a few frames at most). */
+function focusName(field: 'table-name-input' | 'link-column', id: string, frames = 30) {
+  const input = document.querySelector<HTMLInputElement>(`[data-${field}="${CSS.escape(id)}"]`);
+  if (input) { input.focus({ preventScroll: true }); input.select(); return; }
+  if (frames > 0) requestAnimationFrame(() => focusName(field, id, frames - 1));
 }
 
 const ERDViewComponent = ({
@@ -293,7 +296,8 @@ const ERDViewComponent = ({
 
   const saveCanvasAfterNodeDrag = useCallback(() => {
     if (!saveDiagram) return;
-    const currentNodes = getNodes() as Node<Entity>[];
+    // While tables are linked, React Flow also has the column that is not there yet.
+    const currentNodes = previewTableIdRef.current ? nodesRef.current : getNodes() as Node<Entity>[];
     if (currentNodes.length === 0) return;
 
     // Not getEdges(): those are the styled copies that are drawn, and the auto-save would save the same drag again (BUG-181).
@@ -400,7 +404,50 @@ const ERDViewComponent = ({
   };
   const duplicateTableRef = React.useRef(duplicateTable);
   duplicateTableRef.current = duplicateTable;
-  const tableActions = React.useMemo(() => ({ edit: openTableEditor, duplicate: (id: string) => void duplicateTableRef.current(id) }), [openTableEditor]);
+
+  // ─── Link tables (ERD-014.18) ────────────────────────
+  const isTouch = useIsTouch();
+  const link = useLinkTables({
+    nodes, edges, canLink: canEdit && !pendingDiff && !isLoading, fileId: String(activeDiagram?.uid ?? activeDiagram?.id ?? ''),
+    onChange: next => {
+      takeSnapshotRef.current?.(nodesRef.current, edgesRef.current);
+      setNodes(next.nodes);
+      setEdges(next.edges);
+    },
+    onLinked: (edgeId, hasNewName) => {
+      openRelationship(edgeId);
+      // A keyboard over the canvas of a touch screen would hide the result.
+      if (hasNewName && !isTouch && !isPhone) requestAnimationFrame(() => focusName('link-column', edgeId));
+    },
+  });
+  const { isOn: isLinking, takesClicks, pick: pickTable, cancel: cancelLink } = link;
+  const previewTableIdRef = React.useRef(link.previewTableId);
+  previewTableIdRef.current = link.previewTableId;
+  const toggleLinkTables = () => {
+    if (isLinking) { cancelLink(); return; }
+    // What was just changed or typed in the panel belongs to the file before its tables are linked.
+    void waitingTableEditRef.current?.();
+    setMultiSelectedIds([]);
+    onPaneClick();
+    if (place.side === 'right') deselect();
+    else panels.closePanel();
+    panels.closeDBML();
+    setRightPanelMode('closed');
+    link.start();
+  };
+  // Another way to edit takes over.
+  const isEditing = selection !== null || panels.dbmlOpen;
+  React.useEffect(() => { if (isEditing) cancelLink(); }, [isEditing, cancelLink]);
+  // The button that had the focus is gone with the bar.
+  const wasLinking = React.useRef(false);
+  React.useEffect(() => {
+    if (wasLinking.current && !isLinking && !isEditing && document.activeElement === document.body) area?.querySelector<HTMLElement>('[data-link-tables]')?.focus({ preventScroll: true });
+    wasLinking.current = isLinking;
+  }, [isLinking, isEditing, area]);
+
+  const tableActions = React.useMemo(() => ({
+    edit: (id: string) => { if (!takesClicks()) openTableEditor(id); }, duplicate: (id: string) => void duplicateTableRef.current(id), isLinking,
+  }), [openTableEditor, takesClicks, isLinking]);
 
   // A new table opens its editor with the name selected, so typing names it straight away (ERD-007.3).
   const addTable = useCallback(() => {
@@ -411,7 +458,7 @@ const ERDViewComponent = ({
     requestAnimationFrame(() => {
       editTable(id);
       if (!isPhone) afterResize(refit);
-      focusTableName(id);
+      focusName('table-name-input', id);
     });
   }, [addEntity, camera, canEdit, editTable, getViewport, isPhone, refit]);
   const autoLayout = () => {
@@ -420,6 +467,8 @@ const ERDViewComponent = ({
   };
 
   const handleNodeClickLocal = useCallback((e: React.MouseEvent, n: Node) => {
+    if (isLinking) { pickTable(n.id); return; }
+    if (takesClicks()) return;
     if (e.ctrlKey || e.metaKey) {
       e.stopPropagation();
       setMultiSelectedIds(prev => {
@@ -431,24 +480,27 @@ const ERDViewComponent = ({
     setMultiSelectedIds([]);
     onNodeClick(e, n);
     panelsNodeClick(n.id, e.target);
-  }, [onNodeClick, panelsNodeClick]);
+  }, [onNodeClick, panelsNodeClick, isLinking, pickTable, takesClicks]);
 
   // The DB Client view passes neither handler.
   const handleNodeDoubleClickLocal = useCallback((e: React.MouseEvent, n: Node) => {
+    if (takesClicks()) return;
     onNodeDoubleClick?.(e, n);
     panelsNodeDoubleClick(n.id, e.target);
-  }, [onNodeDoubleClick, panelsNodeDoubleClick]);
+  }, [onNodeDoubleClick, panelsNodeDoubleClick, takesClicks]);
 
   const handlePaneClickLocal = useCallback(() => {
+    if (isLinking) { cancelLink(); return; }
     setMultiSelectedIds([]);
     onPaneClick();
     deselect();
-  }, [onPaneClick, deselect]);
+  }, [onPaneClick, deselect, isLinking, cancelLink]);
 
   const handleEdgeClickLocal = useCallback((e: React.MouseEvent, edge: Edge) => {
+    if (isLinking) return;
     onEdgeClick?.(e, edge);
     openRelationship(edge.id);
-  }, [onEdgeClick, openRelationship]);
+  }, [onEdgeClick, openRelationship, isLinking]);
 
   // Collect all visually-selected node IDs (multi-select + primary)
   const allSelectedIds = React.useMemo(() => {
@@ -458,14 +510,15 @@ const ERDViewComponent = ({
   }, [multiSelectedIds, selectedNodeId]);
 
   const { focus } = panels;
+  const { preview, marks } = link;
   // Styled copies kept per table, so a dim or focus class does not re-create every node on each drag frame.
   const styledCacheRef = React.useRef(new Map<string, { node: Node<Entity>; selected: boolean; className?: string; styled: Node<Entity> }>());
   const styledNodes = React.useMemo(() => {
     const cache = styledCacheRef.current;
     const next = new Map<string, { node: Node<Entity>; selected: boolean; className?: string; styled: Node<Entity> }>();
-    const result = nodes.map(node => {
+    const result = (preview?.nodes ?? nodes).map(node => {
       const selected = allSelectedIds.includes(node.id);
-      const className = focus?.tables.has(node.id) ? 'erd-node-focus' : undefined;
+      const className = marks?.get(node.id) ?? (focus?.tables.has(node.id) ? 'erd-node-focus' : undefined);
       // Use !! to normalize undefined/null to boolean — avoids creating wrappers
       // for all nodes on the first drag after setNodes() (which may lack `selected`)
       if (!!node.selected === selected && node.className === className) return node;
@@ -476,7 +529,7 @@ const ERDViewComponent = ({
     });
     styledCacheRef.current = next;
     return result;
-  }, [nodes, allSelectedIds, focus]);
+  }, [nodes, allSelectedIds, focus, preview, marks]);
 
   const diffNodesWithMode = React.useMemo(() => {
     if (!pendingDiff) return [];
@@ -490,10 +543,10 @@ const ERDViewComponent = ({
   }, [pendingDiff]);
 
   const hasComments = Boolean(comments);
-  const styledEdges = React.useMemo(() => styleErdEdges(edges, allSelectedIds, hoveredEdgeId).map(edge => {
+  const styledEdges = React.useMemo(() => styleErdEdges(edges, allSelectedIds, isLinking ? null : hoveredEdgeId).map(edge => {
     const styled = focus?.edges.has(edge.id) ? focusErdEdge(edge) : edge;
     return hasComments ? { ...styled, type: 'commentable' } : styled;
-  }), [edges, allSelectedIds, hasComments, hoveredEdgeId, focus]);
+  }).concat(preview ? styleErdEdges(preview.edges.slice(-1), [], preview.edges[preview.edges.length - 1].id) : []), [preview, edges, allSelectedIds, hasComments, hoveredEdgeId, isLinking, focus]);
   const styledDiffEdges = React.useMemo(
     () => pendingDiff ? styleErdEdges(pendingDiff.diffEdges) : [],
     [pendingDiff],
@@ -502,7 +555,8 @@ const ERDViewComponent = ({
   // Filter out selection-only changes to avoid unnecessary re-renders from React Flow
   const handleNodesChangeLocal = useCallback(
     (changes: any[]) => {
-      const dataChanges = changes.filter((change: any) => change.type !== 'select');
+      // A table that shows the column of Link tables is higher than the real one.
+      const dataChanges = changes.filter((change: any) => change.type !== 'select' && !(change.type === 'dimensions' && change.id === previewTableIdRef.current));
       if (dataChanges.length === 0) return;
       const safeChanges = isProductionDb ? constrainDbClientChanges(dataChanges, nodesRef.current)
         : isReadOnly ? dataChanges : constrainTableChanges(dataChanges, nodesRef.current);
@@ -910,23 +964,24 @@ const ERDViewComponent = ({
         </div>
       )}
 
-      {!pendingDiff && !isPhone && !isPanelOpen && !isLoading && <ERDOpenPanel count={nodes.length} shortcut={isProductionDb ? undefined : panels.listShortcut} onOpen={() => panels.openList('tables')} />}
+      {!pendingDiff && !isPhone && !isPanelOpen && !isLoading && !isLinking && <ERDOpenPanel count={nodes.length} shortcut={isProductionDb ? undefined : panels.listShortcut} onOpen={() => panels.openList('tables')} />}
       {!pendingDiff && !(isPhone && isPanelOpen) && <ERDToolbar
         isReadOnly={isReadOnly} isProductionDb={isProductionDb} isPhone={isPhone}
         tableCount={nodes.length} onOpenTables={() => panels.openList('tables')}
-        addEntity={addTable} onImportSQL={onImportSQL} onAutoLayout={onAutoLayout && autoLayout}
+        addEntity={addTable} isLinking={isLinking} onLinkTables={toggleLinkTables} onImportSQL={onImportSQL} onAutoLayout={onAutoLayout && autoLayout}
         isTextOpen={panels.dbmlOpen} onOpenDBML={panels.toggleDBML}
         onOpenRepository={() => setRightPanelMode('repository')}
         handleSync={handleSync} isSyncing={isSyncing}
         handleExportImage={handleExportImage} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo}
         zoom={view}
       />}
+      <LinkTablesBar link={link} />
       {isLoading && (
         <div className="absolute inset-0 z-20 flex"><OpeningFile name={activeDiagram?.name} /></div>
       )}
       {canEdit && !isLoading && !pendingDiff && nodes.length === 0 && <ERDEmptyHint onAddTable={addTable} onImportSQL={onImportSQL} onOpenDBML={panels.toggleDBML} />}
       {/* Hidden without a class: React would write `className` again and drop `erd-canvas-low-detail`. */}
-      <div ref={canvasRef} {...names.props} data-name-tips="bottom" className="min-h-0 flex-1" style={{ opacity: isLoading || (nodes.length > 0 && !view.isShown) ? 0 : undefined }}>
+      <div ref={canvasRef} {...names.props} {...link.canvasProps} data-name-tips="bottom" className="min-h-0 flex-1" style={{ opacity: isLoading || (nodes.length > 0 && !view.isShown) ? 0 : undefined }}>
         <ReactFlow
           id={isProductionDb ? `db-client-${sourceConnectionId}` : activeDiagram?.uid ? `erd-${activeDiagram.uid}` : undefined}
           nodes={pendingDiff ? diffNodesWithMode : styledNodes}
@@ -950,10 +1005,11 @@ const ERDViewComponent = ({
           colorMode={resolvedTheme}
           onlyRenderVisibleElements={nodes.length > ALWAYS_RENDERED_NODES}
           // Production DB ERD stays read-only for schema edits, but table positions are editable.
-          nodesDraggable={!pendingDiff && (!isReadOnly || isProductionDb)}
-          nodesConnectable={!pendingDiff && (!isReadOnly || (isProductionDb && isReconnecting))}
+          nodesDraggable={!pendingDiff && !isLinking && (!isReadOnly || isProductionDb)}
+          nodesConnectable={!pendingDiff && !isLinking && (!isReadOnly || (isProductionDb && isReconnecting))}
           elementsSelectable={!pendingDiff && (!isReadOnly || isProductionDb)}
-          edgesReconnectable={!pendingDiff && (!isReadOnly || isProductionDb)}
+          edgesReconnectable={!pendingDiff && !isLinking && (!isReadOnly || isProductionDb)}
+          zoomOnDoubleClick={!isLinking}
           onNodeDragStart={handleNodeDragStartLocal}
           onNodeDragStop={handleNodeDragStopLocal}
           onMoveEnd={onMoveEnd}
@@ -1008,7 +1064,7 @@ const ERDViewComponent = ({
     </FileCanvas>
   );
   const routingNodes = pendingDiff ? diffNodesWithMode : nodes;
-  const settledCanvas = useSettledERDCanvasSnapshot(React.useMemo(() => ({ nodes: routingNodes, edges }), [routingNodes, edges]));
+  const settledCanvas = useSettledERDCanvasSnapshot(React.useMemo(() => ({ nodes: routingNodes, edges: preview?.edges ?? edges }), [routingNodes, edges, preview]));
   const obstacles = React.useMemo(() => settledCanvas.nodes.map(node => ({ id: node.id, ...node.position, ...tableSize(node) })), [settledCanvas.nodes]);
   const activeEdgeId = hoveredEdgeId ?? edges.find(edge => edge.selected)?.id ?? null;
   const routedContent = <ERDRoutingContext.Provider value={obstacles}>
@@ -1019,12 +1075,12 @@ const ERDViewComponent = ({
             {content}
             {isPanelOpen && <ERDPanelContent
               panels={panels} place={place} nodes={nodes} edges={edges} canEdit={canEdit}
-              onShowTable={showTableOnCanvas} onDuplicateTable={id => void duplicateTable(id)}
+              onShowTable={isLinking ? pickTable : showTableOnCanvas} onPointAtTable={isLinking ? link.pointAt : undefined} onDuplicateTable={id => void duplicateTable(id)}
               onCommentOnTable={comments && (id => window.dispatchEvent(new CustomEvent(OPEN_COMMENT_EVENT, { detail: { type: 'table', id } })))}
               onViewRelationship={viewRelationship}
               relationshipActions={{
                 onUpdate: handleEdgeUpdate, onSaveText: handleRelationshipUpdate, onMoveSide: handleEdgeFlip, onDelete: deleteEdge,
-                onUpdateTable: handleEntityUpdate, onEditAgain: panels.editAgain, waitingEditRef: waitingTableEditRef,
+                onUpdateTable: handleEntityUpdate, onEditAgain: panels.editAgain, onUndo: undo, waitingEditRef: waitingTableEditRef,
               }}
             />}
           </div>

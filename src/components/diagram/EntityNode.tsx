@@ -114,18 +114,18 @@ const EntityNode = ({ data, id, selected, isConnectable }: EntityNodeProps) => {
   const handleEdit = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (isReadOnly) return;
+    if (isReadOnly || actions?.isLinking) return;
     if (isNotesCompanion) {
       window.dispatchEvent(new CustomEvent(NOTES_COMPANION_ENTITY_EDIT_EVENT, { detail: { id } }));
       return;
     }
-    setSelectedNodeId(id);
-    actions?.edit(id);
+    if (actions) actions.edit(id);
+    else setSelectedNodeId(id);
   }, [isReadOnly, isNotesCompanion, id, setSelectedNodeId, actions]);
 
   // ERD-007.3: a single click on a table opens its editor (owner's call A, 11 December 2026). The Notes companion
   // pane keeps double-click, so its hint stays.
-  const editHint = isReadOnly ? undefined : isNotesCompanion ? "Double-click to edit table" : "Click to edit table";
+  const editHint = isReadOnly || actions?.isLinking ? undefined : isNotesCompanion ? "Double-click to edit table" : "Click to edit table";
 
   const handleDeleteClick = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -213,7 +213,7 @@ const EntityNode = ({ data, id, selected, isConnectable }: EntityNodeProps) => {
               <DropdownMenuTrigger
                 aria-label={`Table actions: ${data.name}`}
                 tabIndex={-1}
-                className="nodrag nopan grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground opacity-0 outline-none group-hover/table:opacity-100 hover:bg-foreground/8 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:hidden"
+                className="nodrag nopan grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground opacity-0 outline-none group-hover/table:opacity-100 hover:bg-foreground/8 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-popup-open:opacity-100 in-data-linking:hidden pointer-coarse:hidden"
                 onPointerDown={stop} onPointerUp={stop} onClick={stop} onDoubleClick={stop}
               >
                 <Ellipsis className="size-4" />
@@ -226,7 +226,7 @@ const EntityNode = ({ data, id, selected, isConnectable }: EntityNodeProps) => {
         </div>
         <div className={cn('flex flex-col', !isReadOnly && 'cursor-pointer')} onDoubleClick={isReadOnly ? undefined : handleEdit} title={editHint}>
           {sortedColumns.map((col: any) => (
-            <EntityColumnRow key={col.id} col={col} isActive={activeColumns.includes(col.id)} hideHandles={isProductionDb} isConnectable={isConnectable} onDoubleClick={isReadOnly ? undefined : handleEdit} />
+            <EntityColumnRow key={col.id} col={col} isActive={col._isPreview || activeColumns.includes(col.id)} hideHandles={isProductionDb} isConnectable={isConnectable} onDoubleClick={isReadOnly ? undefined : handleEdit} />
           ))}
         </div>
       </div>

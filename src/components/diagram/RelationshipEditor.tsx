@@ -34,6 +34,7 @@ export interface RelationshipActions {
   onDelete: (edgeId: string) => void;
   onUpdateTable: (table: Entity, options?: { immediate?: boolean }) => void | Promise<void | boolean>;
   onEditAgain: (refused: RefusedName) => void;
+  onUndo?: () => void;
   waitingEditRef: WaitingEditRef;
 }
 
@@ -148,12 +149,19 @@ function RelationshipForm({ edge, child, parent, actions, onOpenTable }: { edge:
         <Field label={<span className="flex min-w-0 whitespace-pre"><span className="shrink-0">Column in </span><CutName name={childName} /></span>} htmlFor={`${fieldId}-column`}>
           <Input
             id={`${fieldId}-column`}
+            data-link-column={edge.id}
             autoComplete="off"
             spellCheck={false}
             value={column.name}
             onChange={event => typeColumnName(event.target.value)}
             onBlur={event => editingEntity && syncWithParent(updateColumn(editingEntity, column.id, { name: event.target.value.trim() }))}
-            onKeyDown={leaveOnKeys}
+            onKeyDown={event => {
+              // Link tables leaves the focus here. Until something is typed, there is no text to undo.
+              if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z' && column.name === child.column?.name) {
+                event.preventDefault();
+                actions.onUndo?.();
+              } else leaveOnKeys(event);
+            }}
           />
           {parent.column && <p className="px-0.5 text-[13px] leading-snug text-muted-foreground wrap-anywhere">
             {typeLabel(column)}, {typeLabel(column) === typeLabel(parent.column) ? 'same as' : 'links to'} {parentName}.{parent.column.name}

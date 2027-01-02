@@ -21,6 +21,8 @@ interface ERDPanelListProps {
   /** The table that the list points at on the canvas. */
   activeId: string | null;
   onShow: (tableId: string) => void;
+  /** A row is pointed at or has the keyboard focus, or no longer. Only while Link tables waits for a table. */
+  onPoint?: (tableId: string, isOver: boolean) => void;
   /** Opens the editor of a table; left out when the file cannot be changed. */
   onEdit?: (tableId: string) => void;
   onOpenRelationship: (edgeId: string) => void;
@@ -36,7 +38,7 @@ const Count = ({ children }: { children: number }) => <span className="text-xs t
 const Empty = ({ children }: { children: string }) => <p className="px-4 py-10 text-center text-[13px] text-muted-foreground">{children}</p>;
 
 /** What the panel shows while nothing is being edited: every table and every relationship of the file. */
-export function ERDPanelList({ nodes, edges, tab, onTabChange, search, onSearchChange, activeId, onShow, onEdit, onOpenRelationship, onClose }: ERDPanelListProps) {
+export function ERDPanelList({ nodes, edges, tab, onTabChange, search, onSearchChange, activeId, onShow, onPoint, onEdit, onOpenRelationship, onClose }: ERDPanelListProps) {
   // Without the relationships whose table is gone, so the number in the tab is the number of rows.
   const relationships = useMemo(() => buildERDRelationshipRows(nodes, edges), [nodes, edges]);
   return (
@@ -51,13 +53,13 @@ export function ERDPanelList({ nodes, edges, tab, onTabChange, search, onSearchC
         <Button type="button" variant="ghost" size="icon" aria-label="Close panel" title="Close" onClick={onClose} className="size-7.5 shrink-0 rounded-full pointer-coarse:size-11"><X /></Button>
       </div>
       {tab === 'tables'
-        ? <TableRows nodes={nodes} search={search} onSearchChange={onSearchChange} activeId={activeId} onShow={onShow} onEdit={onEdit} />
-        : <RelationshipRows relationships={relationships} activeId={activeId} onOpen={onOpenRelationship} />}
+        ? <TableRows nodes={nodes} search={search} onSearchChange={onSearchChange} activeId={activeId} onShow={onShow} onPoint={onPoint} onEdit={onEdit} />
+        : <RelationshipRows relationships={relationships} activeId={activeId} onOpen={onOpenRelationship} canEdit={Boolean(onEdit)} />}
     </>
   );
 }
 
-function TableRows({ nodes, search, onSearchChange, activeId, onShow, onEdit }: Pick<ERDPanelListProps, 'nodes' | 'search' | 'onSearchChange' | 'activeId' | 'onShow' | 'onEdit'>) {
+function TableRows({ nodes, search, onSearchChange, activeId, onShow, onPoint, onEdit }: Pick<ERDPanelListProps, 'nodes' | 'search' | 'onSearchChange' | 'activeId' | 'onShow' | 'onPoint' | 'onEdit'>) {
   const tables = useMemo(() => filterERDTables(nodes, search), [nodes, search]);
   const listRef = useRef<HTMLDivElement>(null);
   useScrollActiveRowIntoView(listRef);
@@ -81,7 +83,9 @@ function TableRows({ nodes, search, onSearchChange, activeId, onShow, onEdit }: 
         {tables.map(({ id, data: { name, color, columns } }) => {
           return (
             <div key={id} className={`${ROW} pr-1 hover:bg-foreground/4 has-[[aria-current]]:bg-muted`}>
-              <button type="button" aria-label={`${name}, ${columns.length} ${columns.length === 1 ? 'column' : 'columns'}`} aria-current={id === activeId || undefined} onClick={() => onShow(id)} className={ROW_BUTTON}>
+              <button type="button" aria-label={`${name}, ${columns.length} ${columns.length === 1 ? 'column' : 'columns'}`} aria-current={id === activeId || undefined} onClick={() => onShow(id)} className={ROW_BUTTON}
+                onPointerEnter={event => { if (event.pointerType !== 'touch') onPoint?.(id, true); }} onPointerLeave={() => onPoint?.(id, false)}
+                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) onPoint?.(id, true); }} onBlur={() => onPoint?.(id, false)}>
                 <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
                 <CutName name={name} className="flex-1 font-medium" />
                 <span className="shrink-0 pr-1 pl-2 text-xs text-muted-foreground tabular-nums">
@@ -98,7 +102,7 @@ function TableRows({ nodes, search, onSearchChange, activeId, onShow, onEdit }: 
   );
 }
 
-function RelationshipRows({ relationships, activeId, onOpen }: { relationships: ReturnType<typeof buildERDRelationshipRows>; activeId: string | null; onOpen: (edgeId: string) => void }) {
+function RelationshipRows({ relationships, activeId, onOpen, canEdit }: { relationships: ReturnType<typeof buildERDRelationshipRows>; activeId: string | null; onOpen: (edgeId: string) => void; canEdit: boolean }) {
   const rows = useMemo(() => [...relationships]
     .sort((a, b) => a.toTable.localeCompare(b.toTable) || a.fromTable.localeCompare(b.fromTable) || a.fromColumn.localeCompare(b.fromColumn)), [relationships]);
   return (
@@ -115,7 +119,7 @@ function RelationshipRows({ relationships, activeId, onOpen }: { relationships: 
           </button>
         );
       })}
-      {rows.length === 0 && <Empty>No relationships yet.</Empty>}
+      {rows.length === 0 && <Empty>{canEdit ? 'No relationships yet. Use Link tables on the canvas.' : 'No relationships yet.'}</Empty>}
     </div>
   );
 }

@@ -1,9 +1,10 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
-import { CodeXml, Download, Ellipsis, FileInput, FolderGit2, LoaderCircle, Maximize, Plus, Redo2, RefreshCw, Table2, Undo2, WandSparkles, type LucideIcon } from 'lucide-react';
+import { CodeXml, Download, Ellipsis, FileInput, FolderGit2, LoaderCircle, Maximize, Plus, Redo2, RefreshCw, Spline, Table2, Undo2, WandSparkles, type LucideIcon } from 'lucide-react';
 import { BottomSheet, BottomSheetItem } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { Capsule, CapsuleButton, CapsuleLine } from '@/components/ui/capsule';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useIsTouch } from '@/hooks/useIsTouch';
 import { useRightPanelInset } from '@/hooks/useRightPanelInset';
 import { isInstalledApp } from '@/lib/api';
 import { ERDZoomBar, type ERDZoom } from './ERDZoomBar';
@@ -15,6 +16,9 @@ interface ERDToolbarProps {
   tableCount: number;
   onOpenTables: () => void;
   addEntity: () => void;
+  isLinking: boolean;
+  /** Starts Link tables, or stops it. */
+  onLinkTables: () => void;
   onImportSQL?: () => void;
   onAutoLayout?: () => void;
   isTextOpen: boolean;
@@ -45,9 +49,10 @@ const ToolButton = ({ label, icon: Icon, onClick, disabled, isOn }: Tool) => (
 );
 
 /** The tools of an ERD, at the bottom of its canvas. `data-bottom-bar` keeps messages above it. */
-export function ERDToolbar({ isReadOnly, isProductionDb, isPhone, tableCount, onOpenTables, addEntity, onImportSQL, onAutoLayout, isTextOpen,
+export function ERDToolbar({ isReadOnly, isProductionDb, isPhone, tableCount, onOpenTables, addEntity, isLinking, onLinkTables, onImportSQL, onAutoLayout, isTextOpen,
   onOpenDBML, onOpenRepository, handleSync, isSyncing, handleExportImage, undo, redo, canUndo, canRedo, zoom }: ERDToolbarProps) {
   const { ref, inset } = useRightPanelInset();
+  const isTouch = useIsTouch();
   const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent);
   const undoTool: Tool = { label: isPhone ? 'Undo' : `Undo (${isMac ? '⌘Z' : 'Ctrl+Z'})`, icon: Undo2, onClick: undo, disabled: !canUndo };
   const redoTool: Tool = { label: isPhone ? 'Redo' : `Redo (${isMac ? '⇧⌘Z' : 'Ctrl+Y'})`, icon: Redo2, onClick: redo, disabled: !canRedo };
@@ -73,6 +78,15 @@ export function ERDToolbar({ isReadOnly, isProductionDb, isPhone, tableCount, on
     </Button>
   );
 
+  const linkButton = (
+    <CapsuleButton aria-label="Link tables" aria-pressed={isLinking} disabled={tableCount === 0} onClick={onLinkTables} data-link-tables
+      className={isPhone ? 'px-2.5' : '@max-[40rem]/tools:size-8.5 @max-[40rem]/tools:px-0 pointer-coarse:@max-[40rem]/tools:size-11'}>
+      <Spline /><span className={isPhone ? '@max-[23.5rem]/tools:hidden' : '@max-[40rem]/tools:hidden'}>Link tables</span>
+    </CapsuleButton>
+  );
+  // After a tap the tooltip would stay over the tables that are tapped next.
+  const linkTables = isTouch ? linkButton : <Tip label="Link tables">{linkButton}</Tip>;
+
   if (isPhone) {
     const tablesTool: Tool = { label: 'Tables and relationships', icon: Table2, onClick: onOpenTables };
     const more = isReadOnly ? [...databaseTools, ...layoutTool] : [tablesTool, redoTool, ...tools, ...layoutTool];
@@ -80,7 +94,7 @@ export function ERDToolbar({ isReadOnly, isProductionDb, isPhone, tableCount, on
       <Capsule role="toolbar" aria-label="ERD tools" className="gap-0.5">
         {isReadOnly
           ? <CapsuleButton onClick={onOpenTables}><Table2 />Tables <span className="text-muted-foreground tabular-nums">{tableCount}</span></CapsuleButton>
-          : <>{addTable}<ToolButton {...undoTool} /></>}
+          : <>{addTable}{linkTables}<ToolButton {...undoTool} /></>}
         <ToolButton label="Fit View" icon={Maximize} onClick={zoom.fitView} />
         {more.length > 0 && <MoreTools tools={more} />}
       </Capsule>,
@@ -88,7 +102,7 @@ export function ERDToolbar({ isReadOnly, isProductionDb, isPhone, tableCount, on
   }
   return bar(<>
     {!isReadOnly && <Capsule role="toolbar" aria-label="ERD tools">
-      {addTable}
+      {addTable}{linkTables}
       <CapsuleLine />
       {[...tools, ...layoutTool].map(tool => <ToolButton key={tool.label} {...tool} />)}
       <CapsuleLine />
