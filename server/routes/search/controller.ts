@@ -5,7 +5,8 @@ import * as service from "./service.js";
 
 export async function list(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
-    const query = String(req.query.q || "").trim();
+    // PostgreSQL refuses a text with the character NUL, and no name has one.
+    const query = String(req.query.q || "").replaceAll("\0", "").trim();
     if (query.length > 100) {
       res.status(400).json({ error: "Search query is too long" });
       return;

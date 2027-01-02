@@ -58,6 +58,13 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - `useSidebarLists` keeps the pinned files and the file count of each Project up to date. After a change to a file that no page load follows, call `reportFileEdit()`.
 - A list of a user or a Team goes through `ScopedLoader`, so it never shows the files of the workspace that was open before.
 
+## Search (ERD-014.14)
+
+- Search (`src/components/search/`) opens with ⌘K or Ctrl+K, from the sidebar, and on a phone from the top bar. `useSearchSources` makes its rows and `searchGroups` picks and sorts them. To let Search find a new kind of thing, add it there; a new page of Settings goes in `settingsSections` (`src/lib/settings-pages.ts`), which Settings and Search both read.
+- Names of files and Projects come from `GET /api/search`. The server decides on every request what the user may open, also for the recent files and a single letter, and limits the rows in the database query. Never filter in the browser what a user may not see. A Guest gets the same answer from `searchGuestFiles`. `nameRank` (`shared/name-match.ts`) is the one rule for what fits best.
+- A row opens a file the way a link does, so the leave guard, `flushPendingSaves` and the split view stay in charge. A table of the open file goes through `goToTable`: only the view that shows that file (`useGoToTable`) moves its own canvas.
+- The field keeps the focus and names the selected row with `aria-activedescendant`. Enter that comes before the answer waits for it.
+
 ## Screens before the app opens (ERD-014.23)
 
 - Login, Cloud sign-in, linking, the required password change, the MCP consent and a failed start are one card: `EntryPage`, `EntryCard` and `EntryForm` in `src/components/entry/`, with `EntryField`, `PasswordField` and `EntrySubmit`. Use the same parts for Setup (ERD-014.4).

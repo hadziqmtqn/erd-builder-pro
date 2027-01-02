@@ -20,6 +20,7 @@ describe("GET /api/search (ERD-014.14)", () => {
   it.each([
     [{}, "", undefined],
     [{ q: " o " }, "o", undefined],
+    [{ q: "o\0rd" }, "ord", undefined],
     [{ q: "ord", type: "notes" }, "ord", "notes"],
   ])("searches for %j", async (query, text, type) => {
     expect(await ask(query)).toEqual({ status: 200, body: { data: [] } });
