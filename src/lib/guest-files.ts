@@ -107,3 +107,22 @@ export async function searchGuestFiles(query: string, type?: GuestFileType | 'wo
     })),
   ];
 }
+
+/** A file in a Project that is in the Trash cannot be opened. */
+const isReachable = (file: { project_id: unknown; project: unknown }) => file.project_id === null || file.project !== null;
+
+/** How many files each Project has and when the last one changed, with "null" for the files without a Project. */
+export async function countGuestFiles(): Promise<Record<string, { files: number; updatedAt: string | null }>> {
+  const { files } = await readGuestWorkspace();
+  const counts: Record<string, { files: number; updatedAt: string | null }> = {};
+  // The latest change comes first.
+  for (const file of files.filter(isReachable)) (counts[String(file.project?.id ?? null)] ??= { files: 0, updatedAt: file.updated_at ?? null }).files += 1;
+  return counts;
+}
+
+/** The files that can be opened, of those that `keys` (`type:uid`) names, in the same order. */
+export async function listGuestFiles(keys: readonly string[]) {
+  const { files } = await readGuestWorkspace();
+  const byKey = new Map(files.filter(isReachable).map((file) => [`${file.type}:${file.uid ?? file.id}`, file]));
+  return keys.flatMap((key) => byKey.get(key) ?? []);
+}

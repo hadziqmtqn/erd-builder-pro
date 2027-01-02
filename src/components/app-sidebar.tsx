@@ -8,6 +8,7 @@ import { SponsorCarousel } from "@/components/SponsorCarousel"
 import { TeamSwitcher, type SwitcherTeam } from "@/components/team-switcher"
 import type { LockedTeam } from "@/hooks/useTeams"
 import { SearchButton } from "@/components/sidebar/SearchButton"
+import { PinnedFiles } from "@/components/sidebar/PinnedFiles"
 import { WorkspaceSidebarPanel } from "@/components/sidebar/WorkspaceSidebarPanel"
 import { AddTeamDialog } from "@/components/team/AddTeamDialog"
 import { LockedTeamDialog } from "@/components/team/LockedTeamDialog"
@@ -30,6 +31,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { useSidebarLists } from "@/hooks/useSidebarLists"
 import { apiFetch, isInstalledApp } from "@/lib/api"
 import type { Project, AppView } from "../types"
 
@@ -99,6 +101,7 @@ export const AppSidebar = React.memo(({
   const isOverPage = isMobile || previewState === "held";
   // A sidebar over the page has done its work once it opened another page.
   React.useEffect(() => { if (isOverPage) { setOpenMobile(false); preview.close(); } }, [location.pathname]);
+  useSidebarLists(user?.id == null ? null : String(user.id), activeTeamId, projects);
   const [isTeamCreateOpen, setIsTeamCreateOpen] = useState(false);
   const [licenseIssue, setLicenseIssue] = useState<TeamLicenseIssue | null>(null);
   // Add Team checks the license first so an unlicensed SuperAdmin sees why, not an empty form (SH-007).
@@ -218,6 +221,7 @@ export const AppSidebar = React.memo(({
             </SidebarGroupContent>
           </SidebarGroup>
 
+          <PinnedFiles />
           <WorkspaceSidebarPanel
             activeTeamId={activeTeamId}
             isProjectsLoading={isProjectsLoading}

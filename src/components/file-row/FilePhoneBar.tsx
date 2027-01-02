@@ -15,6 +15,13 @@ import { FileExport } from './FileExport';
 import { TextStatsList } from './FileMenu';
 import { CommentsCount } from './FileComments';
 
+/** On a phone the name comes first: the sidebar with the pinned files is closed there. */
+const inSheetOrder = (actions: FileAction[]): FileAction[] => {
+  const pin = actions.filter(action => action.key === 'pin');
+  const rest = actions.filter(action => action.key !== 'pin');
+  return [...rest.filter(action => action.key === 'rename'), ...pin, ...rest.filter(action => action.key !== 'rename')];
+};
+
 /**
  * The only bar of an open file on a phone: the back arrow, the name with its status, and a menu that also has what the
  * top bar holds on a larger screen.
@@ -50,7 +57,7 @@ export function FilePhoneBar({ file, status, actions, onShare, noteContent }: { 
           <BottomSheetLine />
           <BottomSheetLabel>{file.name}</BottomSheetLabel>
           {onShare && <BottomSheetItem icon={Share2} onClick={run(onShare)}>Share</BottomSheetItem>}
-          {actions.map(action => action.key === 'stats'
+          {inSheetOrder(actions).map(action => action.key === 'stats'
             ? <TextStatsList key={action.key} content={noteContent} className="mx-3 my-2 grid gap-1.5 rounded-lg border p-3" />
             : <BottomSheetItem key={action.key} icon={action.icon} isDestructive={action.isDestructive} disabled={action.disabled} onClick={run(action.onSelect)}>{action.label}</BottomSheetItem>)}
         </>}

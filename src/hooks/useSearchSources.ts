@@ -8,6 +8,7 @@ import { FILE_TYPE_LOOK } from '@/lib/file-type-look';
 import type { FileTypeKey } from '@/lib/file-types';
 import { shortFileTime } from '@/lib/file-time';
 import { goToTable } from '@/lib/go-to-table';
+import { fileKey, filePath } from '@/lib/listed-file';
 import type { FoundFile, SearchAnswer } from '@/lib/search-answer';
 import type { SearchFile, SearchItem, SearchSources } from '@/lib/search-groups';
 import { INSTANCE_PAGES, settingsSections } from '@/lib/settings-pages';
@@ -28,9 +29,7 @@ const NEW: Record<NewFileType, { name: string; words: string }> = {
 const count = (number: number, one: string) => `${number} ${one}${number === 1 ? '' : 's'}`;
 /** Two files only fit beside each other from this width on, as in `FileWorkspace`. */
 const canSplit = () => window.matchMedia('(min-width: 1024px)').matches;
-const ROUTE: Record<FileTypeKey, string> = { erd: 'diagrams', notes: 'notes', flowchart: 'flowcharts', drawings: 'drawings', 'db-client': 'db-client' };
-const fileUrl = ({ type, uid, project }: FoundFile) =>
-  `/${ROUTE[type]}/${encodeURIComponent(uid)}${project ? `?pid=${encodeURIComponent(project.id)}` : ''}`;
+const fileUrl = (file: FoundFile) => `${filePath(file)}${file.project ? `?pid=${encodeURIComponent(file.project.id)}` : ''}`;
 
 /** Everything that Search can show, made from the answer of the server and from what this page already has. */
 export function useSearchSources({ answer, isOpen, inUse, newIn, newTypes, onCreate }: {
@@ -55,7 +54,7 @@ export function useSearchSources({ answer, isOpen, inUse, newIn, newTypes, onCre
     const pane: PaneFile | null = type !== 'db-client' && project ? { type, uid, title: name, projectId: project.id } : null;
     const fitsBeside = pane && !isShown && inUse && inUse.type !== 'db-client' && inUse.projectId === pane.projectId && canSplit();
     return {
-      key: `${type}:${uid}`, type, name, icon: FILE_TYPE_LOOK[type].icon, iconColor: FILE_TYPE_LOOK[type].color, isOpen: isShown,
+      key: fileKey(file), type, name, icon: FILE_TYPE_LOOK[type].icon, iconColor: FILE_TYPE_LOOK[type].color, isOpen: isShown,
       detail: isShown ? 'Open now' : project?.name ?? 'Unassigned',
       time: isShown ? undefined : shortFileTime(file.updatedAt),
       open: () => { if (!isShown) navigate(fileUrl(file)); else if (!isInUse && pane) requestFilePane(pane); },
@@ -70,7 +69,7 @@ export function useSearchSources({ answer, isOpen, inUse, newIn, newTypes, onCre
     if (inUse.databaseId) {
       found = (getSchemaCache(inUse.databaseId)?.schema ?? []).map((table: any) => ({ id: table.table_name, name: table.table_name, columns: table.columns?.length ?? 0 }));
     }
-    const file = `${inUse.type}:${inUse.uid}`;
+    const file = fileKey(inUse);
     return found.map(({ id, name, columns }) => ({
       key: `table:${id}`, name, icon: Table2, detail: count(columns, 'column'), open: () => goToTable({ file, table: id }),
     }));

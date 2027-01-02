@@ -3,6 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import { notifyFileMoved, notifyFileTrash } from "../../lib/file-notifications.js";
 import { createPersonalFile } from "../../lib/personal-file-quota.js";
 import { ownFileIdentifierWhere, editableFileIdentifierWhere, fileIdentifierWhere, fileScopeWhere } from "../../lib/team-scope.js";
+import { fileOrder, type FileSort } from "../../lib/file-order.js";
 import { isForeignProjectMove } from "../../lib/project-access.js";
 import { PUBLICLY_SHARED } from "../../lib/share-access.js";
 import { logger } from "../../lib/logger.js";
@@ -269,7 +270,7 @@ export { upsertTableConstraints, upsertTableIndexes };
 
 export async function listDiagrams(
   userId: string,
-  params: { limit: number; offset: number; projectId?: string; q?: string; isPublic?: boolean | null; sourceType?: string; summary?: boolean }
+  params: { limit: number; offset: number; projectId?: string; q?: string; sort?: FileSort; isPublic?: boolean | null; sourceType?: string; summary?: boolean }
 ) {
   const where = whereClause(userId, params);
   await addDeletedProjectFilter(where, userId);
@@ -277,7 +278,7 @@ export async function listDiagrams(
   const [data, total] = await Promise.all([
     prisma?.diagram.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: fileOrder(params.sort),
       skip: params.offset,
       take: params.limit,
       select: params.summary ? TAB_SELECT : LIST_SELECT,

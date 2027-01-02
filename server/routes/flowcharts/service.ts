@@ -6,6 +6,7 @@ import { createPersonalFile } from "../../lib/personal-file-quota.js";
 import { versionedWhere, writeOnVersion } from "../../lib/versioned-write.js";
 import { lastSave, versionAndLastSave, type SaveId } from "../../lib/last-save.js";
 import { ownFileIdentifierWhere, editableFileIdentifierWhere, fileIdentifierWhere, fileScopeWhere, projectScopeWhere } from "../../lib/team-scope.js";
+import { fileOrder, type FileSort } from "../../lib/file-order.js";
 import { isForeignProjectMove } from "../../lib/project-access.js";
 import { PUBLICLY_SHARED } from "../../lib/share-access.js";
 
@@ -79,7 +80,7 @@ const LIST_SELECT = {
 
 export async function listFlowcharts(
   userId: string,
-  params: { limit: number; offset: number; projectId?: string; q?: string; isPublic?: boolean | null }
+  params: { limit: number; offset: number; projectId?: string; q?: string; sort?: FileSort; isPublic?: boolean | null }
 ) {
   const conds = conditions(userId, params);
   await addDeletedProjectFilter(conds, userId);
@@ -89,7 +90,7 @@ export async function listFlowcharts(
     prisma?.flowchart.findMany({
       where,
       select: LIST_SELECT,
-      orderBy: { createdAt: "desc" },
+      orderBy: fileOrder(params.sort),
       skip: params.offset,
       take: params.limit,
     }),

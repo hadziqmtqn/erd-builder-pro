@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Columns2, Copy, Pencil } from 'lucide-react';
+import { FileActionItems } from '@/components/file-row/FileActionItems';
 import { Button } from '@/components/ui/button';
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { Input } from '@/components/ui/input';
 import { TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { FileAction } from '@/hooks/useFileActions';
 import { FILE_TYPE_LOOK } from '@/lib/file-type-look';
 import { cn } from '@/lib/utils';
 import { FILE_KIND, type ProjectTab } from './types';
@@ -19,14 +21,22 @@ export interface FileTabProps {
   /** Only for the file in use, and only when the user may rename it. */
   onRename?: (name: string) => void;
   onCopyPath: () => void;
+  /** Null where files cannot be pinned. */
+  pin: FileAction | null;
 }
 
-export function FileTab({ file, width, isOpen, splitBlocked, onSplit, onRename, onCopyPath }: FileTabProps) {
+export function FileTab({ file, width, isOpen, splitBlocked, onSplit, onRename, onCopyPath, pin }: FileTabProps) {
   const [isRenaming, setIsRenaming] = useState(false);
   const { icon: Icon, color } = FILE_TYPE_LOOK[file.type];
   // An open file has no split button (owner, 11 December 2026): its row closes split view.
   const canSplit = splitBlocked !== undefined && !isOpen;
   const splitLabel = splitBlocked ?? 'Open in split view';
+  const actions: (FileAction | null | false)[] = [
+    canSplit && { key: 'split', label: 'Open in split view', icon: Columns2, disabled: Boolean(splitBlocked), onSelect: onSplit },
+    pin,
+    onRename && { key: 'rename', label: 'Rename', icon: Pencil, startsGroup: true, onSelect: () => setIsRenaming(true) },
+    { key: 'path', label: 'Copy Path', icon: Copy, startsGroup: !onRename, onSelect: onCopyPath },
+  ];
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div role="presentation" data-file-tab={file.key} data-open={isOpen || undefined} style={{ width }} />}
@@ -51,9 +61,7 @@ export function FileTab({ file, width, isOpen, splitBlocked, onSplit, onRename, 
         </Tooltip>}
       </ContextMenuTrigger>
       <ContextMenuContent className="w-52">
-        {canSplit && <ContextMenuItem disabled={Boolean(splitBlocked)} onClick={onSplit}><Columns2 />Open in split view</ContextMenuItem>}
-        {onRename && <ContextMenuItem onClick={() => setIsRenaming(true)}><Pencil />Rename</ContextMenuItem>}
-        <ContextMenuItem onClick={onCopyPath}><Copy />Copy Path</ContextMenuItem>
+        <FileActionItems menu="context" name={file.title} actions={actions.filter((action): action is FileAction => Boolean(action))} />
       </ContextMenuContent>
     </ContextMenu>
   );
