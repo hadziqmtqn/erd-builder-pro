@@ -1,5 +1,5 @@
 import {
-  ArrowDownUp, Brain, Database, Folder, Gauge, HardDrive, History, Keyboard, KeyRound, ListChecks, Palette, ServerCog, Sparkles,
+  ArrowDownUp, Brain, Database, Folder, Gauge, HardDrive, History, Keyboard, KeyRound, ListChecks, ServerCog, Sparkles,
   User, UsersRound, type LucideIcon,
 } from 'lucide-react';
 
@@ -21,7 +21,6 @@ export interface SettingsSection { label: string; pages: SettingsPage[] }
 
 const PAGES = {
   account: { label: 'Account', icon: User, words: 'profile name email photo password' },
-  appearance: { label: 'Appearance', icon: Palette, words: 'theme dark light color' },
   storage: { label: 'Storage', icon: HardDrive, words: 'images uploads bucket' },
   usage: { label: 'Usage', icon: Gauge, words: 'quota limits' },
   'ai-config': { label: 'AI Configuration', icon: Sparkles, words: 'assistant api keys openai anthropic gemini model provider' },
@@ -41,9 +40,9 @@ const section = (label: string, pages: Partial<Record<keyof typeof PAGES, boolea
 
 /** The pages of Settings that this person has, for its menu and for Search. */
 export function settingsSections({ isGuest, isSso, isDesktopApp, isSuperAdmin }: SettingsAccess): SettingsSection[] {
-  if (isGuest) return [section('General', { appearance: true }), section('More', { keymap: true, changelog: true })];
+  if (isGuest) return [section('More', { keymap: true, changelog: true })];
   return [
-    section('General', { account: !isSso, appearance: true, storage: isDesktopApp && !isSso, usage: isSso }),
+    section('General', { account: !isSso, storage: isDesktopApp && !isSso, usage: isSso }),
     section('Feature', { 'ai-config': isSuperAdmin, license: isSuperAdmin && !isDesktopApp, 'mcp-server': true, 'ai-rules': true, 'ai-prompts': true }),
     section('More', { keymap: true, 'import-export': isSuperAdmin, backups: isSuperAdmin, changelog: true }),
   ];

@@ -9,7 +9,8 @@ import { knownFile } from '@/lib/known-files';
 const SPINNER_DELAY_MS = 300;
 const NOTE_LINES = ['92%', '97%', '88%', '54%', '95%', '90%', '71%'];
 
-function useIsSlow() {
+/** True once something takes longer than a quick answer. */
+export function useIsSlow() {
   const [isSlow, setIsSlow] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setIsSlow(true), SPINNER_DELAY_MS);

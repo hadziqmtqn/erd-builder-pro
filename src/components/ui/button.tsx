@@ -9,7 +9,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/86",
+        default: "bg-primary text-primary-foreground hover:bg-primary-hover",
         outline:
           "border-input bg-card hover:bg-[color-mix(in_oklab,var(--foreground)_5%,var(--card))] aria-expanded:bg-[color-mix(in_oklab,var(--foreground)_5%,var(--card))]",
         secondary:
@@ -17,7 +17,7 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
         destructive:
-          "bg-destructive/13 text-destructive hover:bg-destructive/20 focus-visible:ring-destructive/40",
+          "bg-destructive/13 text-destructive-strong hover:bg-destructive/20 focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

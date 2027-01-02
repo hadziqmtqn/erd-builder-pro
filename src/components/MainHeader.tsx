@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Eye, Link2, Loader2, Search, Sparkles } from 'lucide-react';
+import { AppearanceButton } from '@/components/AppearancePopover';
 import { Badge } from '@/components/ui/badge';
 import { Capsule, CapsuleButton, CapsuleLine } from '@/components/ui/capsule';
 import { Kbd } from '@/components/ui/kbd';
@@ -58,6 +59,7 @@ export const MainHeader = memo(({ documentPath, featureLabel, breadcrumbLabel, p
         {discussions}
         {assistant && <AIAssistantButton {...assistant} />}
       </Capsule>
+      <AppearanceButton />
     </header>
   );
 });
@@ -100,6 +102,7 @@ export function PublicHeader({ name, view }: { name?: string | null; view: AppVi
       </Capsule>
       <span className="flex-1" />
       <Capsule><CapsuleButton onClick={() => void copyLink()} aria-label="Copy link"><Link2 /><span className="max-md:sr-only">Copy link</span></CapsuleButton></Capsule>
+      <AppearanceButton />
     </header>
   );
 }

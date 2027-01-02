@@ -12,10 +12,15 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <script>
       (function() {
-        var t = localStorage.getItem('erd-builder-theme');
+        var root = document.documentElement;
+        var t = localStorage.getItem('erd-builder-theme') || 'system';
         if (t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-          document.documentElement.classList.add('dark');
+          root.classList.add('dark');
         }
+        // The same keys and attributes as src/lib/appearance.ts.
+        root.dataset.accent = localStorage.getItem('erd-builder-accent') || 'graphite';
+        root.dataset.font = localStorage.getItem('erd-builder-font') || 'geist';
+        root.dataset.effects = localStorage.getItem('erd-builder-effects') || 'full';
       })();
     </script>
   </head>

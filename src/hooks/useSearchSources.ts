@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
-import { Folder, Table2, type LucideIcon } from 'lucide-react';
+import { Folder, SunMoon, Table2, type LucideIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { NEW_FILE_NAME, NEW_FILE_TYPES, type NewFileType } from '@/components/file-tabs/types';
 import { useSettledERDCanvas } from '@/contexts/ERDCanvasContext';
+import { openAppearance } from '@/lib/appearance';
 import { findFilePane, requestFilePane, type PaneFile } from '@/lib/file-panes';
 import { FILE_TYPE_LOOK } from '@/lib/file-type-look';
 import type { FileTypeKey } from '@/lib/file-types';
@@ -85,6 +86,8 @@ export function useSearchSources({ answer, isOpen, inUse, newIn, newTypes, onCre
     // Cloud manages its members itself, and an installed app has one user.
     const hasInstancePages = access.isSuperAdmin && !access.isDesktopApp && !access.isGuest;
     return [
+      // Not a page of Settings: a panel of its own in the top bar.
+      page('Appearance', SunMoon, 'theme dark light color accent font effects', openAppearance),
       ...settingsSections(access).flatMap(({ pages }) => pages).map(({ id, label, icon, words }) =>
         page(label, icon, words, () => { setSettingsTab(id); setIsSettingsOpen(true); })),
       ...(hasInstancePages ? INSTANCE_PAGES.map(({ path, label, icon, words }) => page(label, icon, words, () => navigate(path))) : []),

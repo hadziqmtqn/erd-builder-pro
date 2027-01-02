@@ -34,7 +34,7 @@ const ROW_BUTTON = 'flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg px-
 /** In a narrow panel a longer name needs the place of the word "columns". */
 const LONG_NAME = 20;
 
-const Count = ({ children }: { children: number }) => <span className="text-xs text-muted-foreground tabular-nums">{children}</span>;
+const Count = ({ children }: { children: number }) => <span className="text-xs text-muted-foreground tabular-nums in-data-active:text-foreground">{children}</span>;
 const Empty = ({ children }: { children: string }) => <p className="px-4 py-10 text-center text-[13px] text-muted-foreground">{children}</p>;
 
 /** What the panel shows while nothing is being edited: every table and every relationship of the file. */

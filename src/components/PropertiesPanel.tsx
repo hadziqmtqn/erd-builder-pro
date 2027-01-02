@@ -1,4 +1,5 @@
 import { toast } from 'sonner';
+import { scrollBehavior } from '@/lib/appearance';
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Clock, Plus } from 'lucide-react';
 import { Entity, Column } from '../types';
@@ -80,7 +81,7 @@ export default function PropertiesPanel({
     if (!scrollToEndRef.current) return;
     scrollToEndRef.current = false;
     requestAnimationFrame(() => {
-      scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      scrollRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
     });
   }, [editingEntity?.columns]);
 
