@@ -3,7 +3,7 @@ import { z } from "zod";
 import { logger } from "../../lib/logger.js";
 import { authenticate } from "../../lib/middleware.js";
 import { validate } from "../../lib/validation.js";
-import { deleteItems, emptyTrash, restoreItems, undoRestore } from "./actions.js";
+import { deleteItems, restoreItems, undoRestore } from "./actions.js";
 import { TRASH_TYPES } from "./kinds.js";
 import { listTrash } from "./list.js";
 
@@ -39,13 +39,8 @@ router.post("/undo", authenticate, validate(undoSchema), answer("undo the restor
     : res.status(409).json({ error: "These items have changed since, so they stay where they are." });
 }));
 
+// Empty Trash uses this too, with the items that its question named, so nothing goes that the user has not seen.
 router.post("/delete", authenticate, validate(deleteSchema), answer("delete", async (req, res) =>
   res.json(await deleteItems(userIdOf(req), req.body.items))));
-
-router.delete("/", authenticate, answer("empty the Trash", async (req, res) => {
-  const before = typeof req.query.before === "string" ? new Date(req.query.before) : null;
-  if (before && Number.isNaN(before.getTime())) return res.status(400).json({ error: "Invalid date" });
-  return res.json(await emptyTrash(userIdOf(req), before));
-}));
 
 export default router;

@@ -313,7 +313,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 ## Trash (ERD-014.22)
 
 - A file belongs to the deletion of its Project when both have the same `deletedAt`. So `softDeleteProject` writes one moment, only to files that are not in the Trash yet, and `restoreProject` brings back only files with that moment. The same rule is in IndexedDB for Guests (`src/lib/guest-trash.ts`).
-- `/api/trash` (`server/routes/trash/`) lists, restores, undoes and deletes in every mode. The server decides for each item whether it belongs to the user in the active workspace; anything else is `not_found`. Empty Trash takes only the user's own items that were there when the list was loaded.
+- `/api/trash` (`server/routes/trash/`) lists, restores, undoes and deletes in every mode. The server decides for each item whether it belongs to the user in the active workspace; anything else is `not_found`. Empty Trash sends the items that its question named, never a moment: Undo gives an item its old moment back, so a moment cannot say what the user has seen.
 - Undo is all or nothing. It is refused when an item has changed since.
 - Only one file restored alone sends `file.restored`; several files or a Project send nothing.
 

@@ -18,7 +18,7 @@ vi.mock("../../lib/file-notifications.js", () => ({
 }));
 
 import { softDeleteProject } from "../projects/service.js";
-import { deleteItems, emptyTrash, restoreItems, undoRestore } from "./actions.js";
+import { deleteItems, restoreItems, undoRestore } from "./actions.js";
 import { listTrash } from "./list.js";
 
 const enabled = process.env.TEAM_ACCESS_INTEGRATION === "1";
@@ -37,6 +37,9 @@ const state = async () => Object.fromEntries((await fixture.db.note.findMany()).
 const earlier = new Date("2026-12-20T03:00:00.123Z");
 
 /** Needs a disposable localhost PostgreSQL; run with TEAM_ACCESS_INTEGRATION=1. Set PRISMA_PG_LOCAL_CLIENT to use a client generated elsewhere. */
+/** What Empty Trash sends: everything that the page shows as the user's own. */
+const ownOf = (items: Array<{ type: any; id: number; lock: string | null }>) => items.filter((item) => item.lock === null).map(({ type, id }) => ({ type, id }));
+
 describe.skipIf(!enabled)("ERD-014.22 Trash with a Manager, a member, a stranger and two Teams in an isolated PostgreSQL schema", () => {
   beforeAll(async () => {
     dotenv.config({ quiet: true });
@@ -202,12 +205,13 @@ describe.skipIf(!enabled)("ERD-014.22 Trash with a Manager, a member, a stranger
     const gone = await project("Gone", ann);
     await note("Inside", ann, gone.id);
     await inTeam(() => softDeleteProject(gone.id, ann));
-    const { listedAt } = await inTeam(() => listTrash(ann));
-    await note("Later", ann, shop.id, new Date(listedAt.getTime() + 1000));
-    await fixture.db.flowchart.create({ data: { uid: randomUUID(), title: "Not in the plan", userId: ann, projectId: shop.id, isDeleted: true, deletedAt: earlier } });
     fixture.withFlowcharts = false;
+    const shown = ownOf((await inTeam(() => listTrash(ann))).items);
+    // Undo in another tab gives an item its old moment back, so the moment cannot say what the user has seen.
+    await note("Later", ann, shop.id, new Date(earlier.getTime() - 1000));
+    await fixture.db.flowchart.create({ data: { uid: randomUUID(), title: "Not in the plan", userId: ann, projectId: shop.id, isDeleted: true, deletedAt: earlier } });
 
-    const outcome = await inTeam(() => emptyTrash(ann, listedAt));
+    const outcome = await inTeam(() => deleteItems(ann, shown));
     expect(outcome.failed).toEqual([]);
     expect(outcome.deleted).toHaveLength(2);
     expect(Object.keys(await state()).sort()).toEqual(["Active", "In the other Team", "Later", "Of Mia", "Personal"]);
@@ -232,7 +236,7 @@ describe.skipIf(!enabled)("ERD-014.22 Trash with a Manager, a member, a stranger
     await fixture.db.projectAccessGrant.create({ data: { projectId: shop.id, userId: ann, role: "viewer", grantedBy: mia } });
     expect((await inTeam(() => listTrash(ann))).items[0].lock).toBe("view_only");
     expect((await inTeam(() => deleteItems(ann, [{ type: "notes", id: plan.id }]))).failed).toHaveLength(1);
-    expect((await inTeam(() => emptyTrash(ann, null))).deleted).toEqual([]);
+    expect(ownOf((await inTeam(() => listTrash(ann))).items)).toEqual([]);
   });
 
   it("takes the day of deletion from the server, with the extra days of a Team that became active again", async () => {

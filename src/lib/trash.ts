@@ -28,7 +28,7 @@ export interface TrashItem extends TrashRef {
   all_file_count?: number;
 }
 /** `retention_days` 0 means that nothing is deleted without the user. */
-export interface TrashList { items: TrashItem[]; retention_days: number; listed_at: string }
+export interface TrashList { items: TrashItem[]; retention_days: number }
 
 export interface TrashFailure extends TrashRef { reason: 'not_found' | 'project_in_trash' | 'refused' | 'failed'; message?: string }
 export type UndoItem = TrashRef & { deleted_at: string | null };

@@ -10,7 +10,6 @@ import { extractR2KeysFromDrawingData } from "../drawings/service.js";
 import { extractR2KeysFromContent } from "../notes/service.js";
 import { projectRefusal, refusalMessage, type ProjectRefusal } from "../projects/refusal.js";
 import { permanentDeleteProject } from "../projects/service.js";
-import { listTrash } from "./list.js";
 import { ALL_KINDS, FILE_KINDS, isFileWhere, storedKinds, tableOf, visibleKinds, type FileKind, type ItemRef, type TrashType } from "./kinds.js";
 
 /** `not_found` also stands for what belongs to somebody else, so an answer never tells that it exists. */
@@ -202,11 +201,4 @@ export async function deleteItems(userId: string, requested: ItemRef[]) {
     });
   }
   return { deleted, failed };
-}
-
-/** Empty Trash: what the list shows as the user's own, without anything that was deleted after they loaded it. */
-export async function emptyTrash(userId: string, listedBefore: Date | null) {
-  const { items } = await listTrash(userId);
-  const own = items.filter((item) => item.lock === null && (!listedBefore || !item.deletedAt || item.deletedAt <= listedBefore));
-  return deleteItems(userId, own.map(({ type, id }) => ({ type, id })));
 }

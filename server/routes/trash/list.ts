@@ -69,7 +69,6 @@ export async function listTrash(userId: string) {
   const scope = currentTeamScope();
   const teamId = scope?.mode === "team" ? scope.teamId : null;
   const kinds = await visibleKinds();
-  const listedAt = new Date();
   const [projects, team, ...perKind] = await Promise.all([
     db.project.findMany({
       where: { isDeleted: true, ...projectScopeWhere(userId) },
@@ -121,5 +120,5 @@ export async function listTrash(userId: string) {
   ];
   items.sort((a, b) => time(b.deletedAt) - time(a.deletedAt) || a.name.localeCompare(b.name));
   // 0 means that nothing is purged: the Self-host default, and always so on SQLite, where no cleanup runs (Q19).
-  return { items, retentionDays: storageTrackingEnabled() ? trashRetentionDays() : 0, listedAt };
+  return { items, retentionDays: storageTrackingEnabled() ? trashRetentionDays() : 0 };
 }

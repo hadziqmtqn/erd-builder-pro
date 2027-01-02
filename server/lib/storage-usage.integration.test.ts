@@ -42,7 +42,7 @@ let project: any;
 const entitlement = (limits: Record<string, unknown>) => JSON.stringify({
   product_type: "cloud",
   revision: "a".repeat(64),
-  capabilities: {},
+  capabilities: { notes: true },
   limits: { max_members: 5, ai_credits: 0, ...limits },
   period_start: null,
   period_end: null,
@@ -227,7 +227,7 @@ describe.skipIf(!enabled)("CLD-010 storage accounting in an isolated PostgreSQL 
 
   it("lists the active Team Trash and empties only the caller's items in that scope", async () => {
     const { listTrash } = await import("../routes/trash/list.js");
-    const { emptyTrash } = await import("../routes/trash/actions.js");
+    const { deleteItems } = await import("../routes/trash/actions.js");
     const mine = await fixture.db.note.create({ data: { uid: id(), title: "mine", projectId: project.id, userId: users.owner, isDeleted: true, deletedAt: new Date() } });
     const colleague = await fixture.db.note.create({ data: { uid: id(), title: "colleague", projectId: project.id, userId: users.member, isDeleted: true, deletedAt: new Date() } });
     const personal = await fixture.db.note.create({ data: { uid: id(), title: "personal", userId: users.owner, isDeleted: true, deletedAt: new Date() } });
@@ -238,7 +238,7 @@ describe.skipIf(!enabled)("CLD-010 storage accounting in an isolated PostgreSQL 
     expect(teamTrash.items.map((note: any) => note.id).sort()).toEqual([mine.id, colleague.id].sort());
     const personalTrash = await runWithTeamScope({ mode: "personal", teamId: null }, () => listTrash(users.owner));
     expect(personalTrash.items.map((note: any) => note.id)).toEqual([personal.id]);
-    expect((await inTeam(() => emptyTrash(users.owner, null))).deleted).toEqual([{ type: "notes", id: mine.id }]);
+    expect((await inTeam(() => deleteItems(users.owner, teamTrash.items.filter((item) => item.lock === null).map(({ type, id }) => ({ type, id }))))).deleted).toEqual([{ type: "notes", id: mine.id }]);
     expect((await fixture.db.note.findMany()).map((note: any) => note.id).sort()).toEqual([colleague.id, personal.id, other.id].sort());
   });
 

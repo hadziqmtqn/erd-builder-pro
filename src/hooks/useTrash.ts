@@ -53,7 +53,8 @@ export function useTrash() {
     if (failed > 0) {
       const reason = answer.failed.find(({ message }) => message)?.message;
       notify.error(items.length === 1 ? named(items[0].name, 'was not restored') : `${failed} of ${countOf(items.length, 'item')} not restored`,
-        { id: MESSAGE, description: reason ?? (failed === 1 ? 'It is no longer in the Trash, or you can no longer restore it.' : 'They are no longer in the Trash, or you can no longer restore them.') });
+        { id: MESSAGE, description: reason ?? (failed === 1 ? 'It is no longer in the Trash, or you can no longer restore it.' : 'They are no longer in the Trash, or you can no longer restore them.'),
+          action: answer.undo.length > 0 ? offer('Undo', () => undo(answer.undo, name)) : undefined });
       return;
     }
     const files = one?.type === 'project' ? one.files?.length ?? 0 : 0;
@@ -79,7 +80,7 @@ export function useTrash() {
 
   /** True when the dialog can close, else the reason that nothing was deleted, or false when the server did not answer. */
   const remove = async (items: TrashItem[], isAll: boolean): Promise<boolean | string> => {
-    const answer = await (isAll && list ? api.empty(list) : api.remove(items)).catch(() => null);
+    const answer = await api.remove(items).catch(() => null);
     if (!answer) return false;
     const { deleted, failed } = answer;
     if (failed.length > 0 && deleted.length === 0 && failed.every(({ reason }) => reason !== 'not_found')) return failed.find(({ message }) => message)?.message ?? false;

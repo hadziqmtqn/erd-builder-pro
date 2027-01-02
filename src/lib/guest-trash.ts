@@ -44,7 +44,7 @@ export async function listGuestTrash(): Promise<TrashList> {
     }),
   ];
   items.sort((a, b) => (time(b) ?? 0) - (time(a) ?? 0) || a.name.localeCompare(b.name));
-  return { items, retention_days: 0, listed_at: new Date().toISOString() };
+  return { items, retention_days: 0 };
 }
 
 export async function restoreGuestItems(items: TrashRef[], withProjects: boolean): Promise<RestoreAnswer> {

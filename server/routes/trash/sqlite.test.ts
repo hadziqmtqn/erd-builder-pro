@@ -18,7 +18,7 @@ setup.close();
 
 const { prisma } = await import("../../lib/prisma.js");
 const { softDeleteProject } = await import("../projects/service.js");
-const { deleteItems, emptyTrash, restoreItems, undoRestore } = await import("./actions.js");
+const { deleteItems, restoreItems, undoRestore } = await import("./actions.js");
 const { listTrash } = await import("./list.js");
 const db = prisma as any;
 const earlier = new Date("2026-12-20T03:00:00.123Z");
@@ -73,7 +73,7 @@ describe("Trash on SQLite (ERD-014.22)", () => {
 
   it("empties the Trash in Self-host too, and only that of the user", async () => {
     await softDeleteProject(1, "ana");
-    const { deleted, failed } = await emptyTrash("ana", new Date());
+    const { deleted, failed } = await deleteItems("ana", (await listTrash("ana")).items.map(({ type, id }) => ({ type, id })));
     expect([deleted.length, failed]).toEqual([2, []]);
     expect((await db.note.findMany()).map((note: any) => note.title)).toEqual(["Of Budi"]);
     expect([await db.project.count(), await db.dbClient.count()]).toEqual([0, 0]);
