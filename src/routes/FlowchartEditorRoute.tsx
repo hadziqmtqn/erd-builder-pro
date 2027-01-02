@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useOutletContext, useParams } from 'react-router-dom';
+import { OpeningFile } from '@/components/OpeningFile';
+import { knownFile } from '@/lib/known-files';
 import { FileLoadFailed, FileNotFound } from '@/components/FileLoadFailed';
-import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { ERDCommentsProvider, type ERDCommentsConfig } from '@/components/diagram/ERDComments';
 import { useLoadLatestRequests } from '@/hooks/useReplaceActiveDocument';
 import type { TeamsState } from '@/hooks/useTeams';
@@ -57,18 +58,13 @@ export function FlowchartEditorRoute() {
 
   if (!isPublicView && !activeFlowchartId) {
     if (id && (!processedUrlRef.current || isFlowchartItemLoading)) {
-      return (
-        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-          <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading flowchart...</p>
-        </div>
-      );
+      return <OpeningFile name={knownFile('flowchart', id ?? '')?.title} />;
     }
     if (id && flowchartLoadFailure?.uid === id) {
       return <FileLoadFailed kind="flowchart" reason={flowchartLoadFailure.reason} onRetry={() => void handleFlowchartSelect(id)} />;
     }
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
+      <div className="flex-1 flex flex-col items-center justify-center">
         <p className="text-sm font-medium text-muted-foreground">Select a flowchart to view</p>
       </div>
     );
@@ -79,12 +75,7 @@ export function FlowchartEditorRoute() {
   }
 
   if (!activeFlowchart) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-        <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-        <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading flowchart...</p>
-      </div>
-    );
+    return <OpeningFile name={knownFile('flowchart', id ?? '')?.title} />;
   }
 
   const flowchartView = (
@@ -101,8 +92,7 @@ export function FlowchartEditorRoute() {
   );
 
   return (
-    <div className="flex flex-col flex-1 overflow-hidden">
-      <ProjectFileTabs currentView="flowchart" />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {commentMarkers
         ? <ERDCommentsProvider key={[commentMarkers.projectId, commentMarkers.teamId, commentMarkers.featureType, commentMarkers.fileId].join(':')} config={commentMarkers}>{flowchartView}</ERDCommentsProvider>
         : flowchartView}

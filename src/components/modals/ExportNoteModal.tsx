@@ -21,17 +21,18 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-type ExportFormat = 'pdf' | 'markdown' | 'word' | 'print';
+export type NoteExportFormat = 'pdf' | 'markdown' | 'word' | 'print';
 
 interface ExportNoteModalProps {
   isOpen: boolean;
+  initialFormat?: NoteExportFormat;
   onClose: () => void;
-  onExport: (format: ExportFormat, options: any, pageSize: any) => void;
+  onExport: (format: NoteExportFormat, options: any, pageSize: any) => void;
 }
 
-export const ExportNoteModal = ({ isOpen, onClose, onExport }: ExportNoteModalProps) => {
+export const ExportNoteModal = ({ isOpen, initialFormat = 'markdown', onClose, onExport }: ExportNoteModalProps) => {
   const isDesktopApp = typeof window !== 'undefined' && !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__);
-  const [selectedFormat, setSelectedFormat] = useState<ExportFormat>('markdown');
+  const [selectedFormat, setSelectedFormat] = useState<NoteExportFormat>(initialFormat);
   const [options, setOptions] = useState({
     includeTitle: true,
     includeMetadata: true,
@@ -74,7 +75,7 @@ export const ExportNoteModal = ({ isOpen, onClose, onExport }: ExportNoteModalPr
             {formats.map((format) => (
               <button
                 key={format.id}
-                onClick={() => setSelectedFormat(format.id as ExportFormat)}
+                onClick={() => setSelectedFormat(format.id as NoteExportFormat)}
                 className={cn(
                   "group relative flex min-h-24 flex-col items-center justify-center gap-2 rounded-lg border p-3 transition-colors",
                   selectedFormat === format.id 

@@ -131,6 +131,10 @@ import { ERDTablePopover } from '@/components/diagram/ERDTablePopover';
 import { ERDDBMLDrawer } from '@/components/diagram/ERDDBMLDrawer';
 import { ERDEmptyHint } from '@/components/diagram/ERDEmptyHint';
 import { useERDPanels } from '@/hooks/useERDPanels';
+import { OpeningFile } from '@/components/OpeningFile';
+import { ALWAYS_RENDERED_NODES } from '@/lib/canvas-limits';
+import { FileCanvas } from '@/components/FileCanvas';
+import { cn } from '@/lib/utils';
 
 /** Focuses and selects a table's name field once its editor has rendered (a few frames at most). */
 function focusTableName(id: string, frames = 30) {
@@ -853,11 +857,11 @@ const ERDViewComponent = ({
   }, [nodes, startDiff, pendingErdDiffTrigger, isReadOnly, isProductionDb, waitForDbmlParser, dbmlParserLoads]);
 
   const content = (
-    <div className="flex-1 min-w-0 relative flex flex-col overflow-hidden border rounded-xl bg-background" style={{ contain: 'paint layout' }}>
+    <FileCanvas>
       <PrepareCommentAnchor prepare={prepareAnchor} />
 
       {isReadOnly && isProductionDb && (
-        <div className="absolute bottom-4 inset-x-0 z-20 flex justify-center pointer-events-none">
+        <div data-bottom-bar className="absolute bottom-4 inset-x-0 z-20 flex justify-center pointer-events-none">
           <div className="flex items-center gap-2 px-4 py-2 bg-warning/10 border border-warning/30 rounded-lg pointer-events-auto text-sm text-warning shadow-card">
             <EyeOff className="h-4 w-4 shrink-0" />
             <span>Schema is read-only. Layout changes do not modify the database.</span>
@@ -876,12 +880,10 @@ const ERDViewComponent = ({
         handleExportImage={handleExportImage} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo}
       />}
       {isLoading && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-popover transition-opacity duration-150">
-          <div className="w-5 h-5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-        </div>
+        <div className="absolute inset-0 z-20 flex"><OpeningFile name={activeDiagram?.name} /></div>
       )}
       {canEdit && !isLoading && !pendingDiff && nodes.length === 0 && <ERDEmptyHint onAddTable={addTable} onImportSQL={onImportSQL} onOpenDBML={panels.toggleDBML} />}
-      <div ref={canvasRef} className="flex-1">
+      <div ref={canvasRef} className={cn('flex-1', isLoading && 'invisible')}>
         <ReactFlow
           id={isProductionDb ? `db-client-${sourceConnectionId}` : activeDiagram?.uid ? `erd-${activeDiagram.uid}` : undefined}
           nodes={pendingDiff ? diffNodesWithMode : styledNodes}
@@ -903,7 +905,7 @@ const ERDViewComponent = ({
           onPaneClick={handlePaneClickLocal}
           onMove={handleMoveLocal}
           colorMode={resolvedTheme}
-          onlyRenderVisibleElements={true}
+          onlyRenderVisibleElements={nodes.length > ALWAYS_RENDERED_NODES}
           // Production DB ERD stays read-only for schema edits, but table positions are editable.
           // The floating table editor locks the canvas (no pan, zoom or drag) until it closes (ERD-004).
           nodesDraggable={!pendingDiff && !panels.popoverFloating && (!isReadOnly || isProductionDb)}
@@ -975,7 +977,7 @@ const ERDViewComponent = ({
         onReject={handleRejectAll}
         onMerge={handleApplyMerge}
       />}
-    </div>
+    </FileCanvas>
   );
   const routingNodes = pendingDiff ? diffNodesWithMode : nodes;
   const settledCanvas = useSettledERDCanvasSnapshot(React.useMemo(() => ({ nodes: routingNodes, edges }), [routingNodes, edges]));

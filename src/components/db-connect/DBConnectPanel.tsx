@@ -10,17 +10,16 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import ConfirmModal from '@/components/ConfirmModal';
 import {
   AlertDialog,
   AlertDialogContent,
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogBody,
-  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogCancel,
   AlertDialogAction,
-  AlertDialogMedia,
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -382,29 +381,9 @@ export function DBConnectPanel({
       />
 
       {/* Delete account confirmation */}
-      <AlertDialog open={deletingAcc !== null} onOpenChange={open => !open && setDeletingAcc(null)}>
-        <AlertDialogContent size="sm" className="max-w-100">
-          <AlertDialogHeader>
-            <AlertDialogMedia className="bg-destructive/10">
-              <Trash2 className="w-5 h-5 text-destructive" />
-            </AlertDialogMedia>
-            <AlertDialogTitle>Delete Account</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogBody>
-            <AlertDialogDescription>
-              Delete server account <strong>{deletingAcc?.name}</strong>?
-              {deletingAcc && dbClientDeletionWarning(countDbClients(deletingAcc, catalogs))}{' '}
-              Nothing in the databases themselves is changed.
-            </AlertDialogDescription>
-          </AlertDialogBody>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmModal isOpen={deletingAcc !== null} icon={Trash2} title={`Delete the account ${deletingAcc?.name}?`}
+        message={`${deletingAcc ? dbClientDeletionWarning(countDbClients(deletingAcc, catalogs)) : ''} Nothing in the databases themselves is changed.`}
+        confirmText="Delete account" runningText="Deleting…" onCancel={() => setDeletingAcc(null)} onConfirm={handleDelete} />
 
       {/* Pick database dialog */}
       <AlertDialog open={addDbAccount !== null} onOpenChange={open => !open && setAddDbAccount(null)}>

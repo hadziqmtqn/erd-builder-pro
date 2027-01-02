@@ -194,6 +194,99 @@
   }
 }
 
+/* A name that is cut off fades out at its end instead of an ellipsis. */
+@utility fade-end {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+/* The area of a file: the canvas of an ERD or a Flowchart (`file-canvas`), or the sheet of a note or a drawing
+   (`file-page`). On its own, such as on a public page, it is a box with a border. */
+@layer components {
+  .file-canvas,
+  .file-page {
+    @apply overflow-hidden rounded-2xl border bg-card;
+  }
+
+  .file-canvas {
+    contain: layout paint;
+  }
+
+  /* The dots of an empty canvas while its file loads, in the place and the size that React Flow draws them. */
+  .file-canvas-dots::before {
+    content: '';
+    position: absolute;
+    inset: -20rem -12px -12px;
+    background: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.4px) 0 0 / 22px 22px;
+  }
+
+  /* `FileBox`: inside the editor the box belongs to the area, not to what is in it. */
+  [data-file-box] {
+    @apply relative flex min-h-0 min-w-0 flex-1 flex-col;
+
+    :is(.file-canvas, .file-page) {
+      @apply rounded-none border-0 bg-transparent;
+    }
+  }
+
+  [data-file-box='page'] {
+    @apply overflow-hidden bg-card md:rounded-2xl md:shadow-card md:ring-1 md:ring-border;
+
+    .file-canvas-dots::before {
+      content: none;
+    }
+  }
+
+  [data-file-box][data-split] {
+    @apply overflow-hidden rounded-2xl;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 1px var(--border);
+      pointer-events: none;
+    }
+
+    &[data-focus]::after {
+      box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--foreground) 42%, transparent);
+    }
+  }
+
+  [data-file-box='canvas'][data-split] {
+    @apply bg-inset-surface;
+  }
+
+  /* One file on a screen with a floating top bar: its canvas has no edge. It reaches the sides of the window and goes on
+     behind the file row and the top bar, while everything that measures the canvas still sees the area below the row. */
+  @media (width >= 48rem) {
+    [data-file-box='canvas']:not([data-split]) .file-canvas {
+      contain: layout;
+      overflow: visible;
+      clip-path: inset(-20rem -12px -12px);
+
+      .react-flow {
+        overflow: visible !important;
+      }
+
+      .react-flow__background {
+        top: -20rem !important;
+        left: -12px !important;
+        width: calc(100% + 24px) !important;
+        height: calc(100% + 20rem + 12px) !important;
+      }
+
+      /* A drag or a click there belongs to the canvas too. The pane itself keeps its place: the tables are inside it. */
+      .react-flow__pane::before {
+        content: '';
+        position: absolute;
+        inset: -20rem -12px -12px;
+      }
+    }
+  }
+}
+
 /* React Flow Overrides */
 .react-flow__handle {
   @apply w-3! h-3! bg-primary! border-2! border-background!;
@@ -383,6 +476,7 @@ code:not(pre code) {
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -431,6 +525,7 @@ code:not(pre code) {
   --accent: rgba(0, 0, 0, 0.055);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.55 0.22 27);
+  --destructive-foreground: oklch(1 0 0);
   --success: #15803d;
   --warning: #b45309;
   --info: #2563eb;
@@ -509,6 +604,7 @@ code:not(pre code) {
   --accent: rgba(255, 255, 255, 0.08);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.72 0.18 22);
+  --destructive-foreground: oklch(0.17 0 0);
   --success: #4ade80;
   --warning: #fbbf24;
   --info: #60a5fa;
@@ -1184,4 +1280,18 @@ code:not(pre code) {
 .note-comment-block.is-hot {
   background: color-mix(in oklab, var(--warning) 32%, transparent);
   text-decoration-color: var(--warning);
+}
+
+/* The dots of the "Saving" icon in the file row. */
+.saving-dot {
+  transform-box: fill-box;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .saving-dot {
+    animation: saving-wave 1s ease-in-out infinite;
+  }
+}
+@keyframes saving-wave {
+  0%, 55%, 100% { transform: translateY(1.5px); opacity: .45; }
+  27% { transform: translateY(-3.5px); opacity: 1; }
 }

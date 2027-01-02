@@ -14,16 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogBody,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+import ConfirmModal from '@/components/ConfirmModal';
 import { toast } from 'sonner';
 import { DataViewerTableActions } from './DataViewerTableActions';
 import { DestructiveConfirmationField } from './DestructiveConfirmationField';
@@ -78,7 +69,6 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
   const [isImporting, setIsImporting] = useState(false);
   const [ignoreForeignKeys, setIgnoreForeignKeys] = useState(false);
   const [cascade, setCascade] = useState(false);
-  const [confirmation, setConfirmation] = useState('');
   const [importConfirmation, setImportConfirmation] = useState('');
   const selectedSet = new Set(selectedTables);
   const isSelectionMode = selectedTables.length > 0;
@@ -100,12 +90,13 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
   };
   const handleDelete = async () => {
     try {
-      await onDeleteTables(selectedTables, { ignoreForeignKeys: dbType === 'mysql' ? ignoreForeignKeys : false, cascade, confirmation });
+      await onDeleteTables(selectedTables, { ignoreForeignKeys: dbType === 'mysql' ? ignoreForeignKeys : false, cascade, confirmation: selectedTables.join(', ') });
       toast.success(`${selectedTables.length} table${selectedTables.length === 1 ? '' : 's'} deleted`);
       setSelectedTables([]);
       setConfirmOpen(false);
     } catch (err: any) {
-      toast.error(err.message || 'Failed to delete tables');
+      // The reason comes from the database, such as a table that still points to this one.
+      return String(err.message || 'The database did not answer. Try again.');
     }
   };
   const handleImportSql = async () => {
@@ -320,12 +311,11 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <AlertDialog open={confirmOpen} onOpenChange={(open) => !open && setConfirmOpen(false)}>
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete tables</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogBody className="space-y-3">
+      <ConfirmModal isOpen={confirmOpen} title={selectedTables.length === 1 ? `Delete table ${selectedTables[0]}?` : `Delete ${selectedTables.length} tables?`}
+        message="The tables and their rows are deleted from the database. ERD Builder Pro does not keep a copy."
+        confirmWord={selectedTables.join(', ')} confirmText={selectedTables.length === 1 ? 'Delete table' : 'Delete tables'} runningText="Deleting…"
+        failure={{ title: 'Nothing was deleted' }} onCancel={() => setConfirmOpen(false)} onConfirm={handleDelete}>
+        <div className="space-y-3">
             {dbType === 'mysql' && (
               <label className="flex items-start gap-3 text-sm">
                 <Checkbox
@@ -351,14 +341,8 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
                 <span className="text-xs text-muted-foreground">Drop dependent foreign keys where the database supports it.</span>
               </span>
             </label>
-            <DestructiveConfirmationField expected={selectedTables.join(', ')} value={confirmation} onChange={setConfirmation} />
-          </AlertDialogBody>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className="bg-destructive hover:bg-destructive/90" disabled={confirmation !== selectedTables.join(', ')} onClick={handleDelete}>Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        </div>
+      </ConfirmModal>
     </div>
   );
 });

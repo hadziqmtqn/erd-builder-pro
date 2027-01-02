@@ -1,303 +1,97 @@
-import { useWorkspace } from '@/providers/WorkspaceProvider';
-import React from 'react';
+import { useMemo, useState } from 'react';
 import JSZip from 'jszip';
-import CodeMirror from '@uiw/react-codemirror';
-import { sql as sqlLang } from '@codemirror/lang-sql';
-import { php } from '@codemirror/lang-php';
-import { javascript } from '@codemirror/lang-javascript';
-import { go } from '@codemirror/lang-go';
-import { codeEditorTheme } from '@/lib/codemirror-theme';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogBody,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Copy, Check, Download, Loader2, Database, FileCode, FileText } from 'lucide-react';
-import { toast } from 'sonner';
-import { Node, Edge } from '@xyflow/react';
-import { Entity } from '@/types';
-import { generateAllTablesCode, generateAllTablesFiles, AllExportFormat, getExtension } from '@/lib/sql-generator-all';
+import type { Edge, Node } from '@xyflow/react';
+import { Copy, Download, Image, Loader2 } from 'lucide-react';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { useWorkspace } from '@/providers/WorkspaceContext';
+import type { Entity } from '@/types';
+import { copyText } from '@/lib/clipboard';
+import { syncDBMLWithCanvas } from '@/lib/dbml-canvas-sync';
+import { useDbmlCoreReady } from '@/lib/dbml-core';
+import { downloadBlob } from '@/lib/download';
+import { exportFileName, exportFormat, rememberedFormat, rememberFormat, type ExportFormat } from '@/lib/export-formats';
+import { notify } from '@/lib/notify';
+import { generateAllTablesCode, generateAllTablesFiles } from '@/lib/sql-generator-all';
+import { CodeView } from './CodeView';
+import { ExportFormatSelect } from './ExportFormatSelect';
 
 interface ExportAllDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   nodes: Node<Entity>[];
   edges: Edge[];
+  fileUid: string;
   fileName: string;
+  /** The DBML text of the file, so its comments and groups are in the export too. */
+  dbmlSource?: string | null;
+  onDownloadImage: () => void;
 }
 
-const CATEGORIES = [
-  {
-    id: 'sql',
-    label: 'SQL',
-    formats: [
-      { id: 'mysql', label: 'MySQL' },
-      { id: 'postgresql', label: 'PostgreSQL' },
-    ],
-  },
-  {
-    id: 'laravel',
-    label: 'Laravel',
-    formats: [
-      { id: 'laravel_migration', label: 'Migration' },
-      { id: 'laravel_model', label: 'Model' },
-    ],
-  },
-  {
-    id: 'goravel',
-    label: 'Goravel',
-    formats: [
-      { id: 'goravel', label: 'Model' },
-      { id: 'goravel_migration', label: 'Migration' },
-    ],
-  },
-  {
-    id: 'typescript',
-    label: 'TypeScript',
-    formats: [
-      { id: 'typescript', label: 'Interface' },
-      { id: 'zod', label: 'Zod' },
-    ],
-  },
-  {
-    id: 'prisma',
-    label: 'Prisma',
-    formats: [
-      { id: 'prisma', label: 'Schema' },
-    ],
-  },
-];
+const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
-const SINGLE_FILE_TABS = new Set(['mysql', 'postgresql', 'prisma']);
-
-export const ExportAllDialog = ({
-  open,
-  onOpenChange,
-  nodes,
-  edges,
-  fileName,
-}: ExportAllDialogProps) => {
-  const [activeCategory, setActiveCategory] = React.useState(CATEGORIES[0].id);
-  const [activeTab, setActiveTab] = React.useState(CATEGORIES[0].formats[0].id);
-  const [copied, setCopied] = React.useState(false);
-  const [isDownloading, setIsDownloading] = React.useState(false);
-  const [downloaded, setDownloaded] = React.useState(false);
+/** The schema of an ERD as code. Mount it when it opens: it makes the code of the canvas it is given. */
+export function ExportAllDialog({ open, onOpenChange, nodes, edges, fileUid, fileName, dbmlSource, onDownloadImage }: ExportAllDialogProps) {
   const { resolvedTheme } = useWorkspace();
+  const [formatId, setFormatId] = useState<ExportFormat>(() => rememberedFormat(fileUid));
+  const [isDownloading, setIsDownloading] = useState(false);
+  const isDbmlReady = useDbmlCoreReady();
+  const format = exportFormat(formatId);
+  const isPreparing = formatId === 'dbml' && !isDbmlReady;
+  const code = useMemo(() => {
+    if (isPreparing) return '';
+    return formatId === 'dbml' ? syncDBMLWithCanvas(dbmlSource ?? '', nodes, edges) : generateAllTablesCode(formatId, nodes, edges, fileName);
+  }, [formatId, isPreparing, nodes, edges, fileName, dbmlSource]);
+  const downloadAs = exportFileName(fileName, format);
 
-  const currentCategory = CATEGORIES.find(c => c.id === activeCategory);
-  const visibleFormats = currentCategory?.formats ?? [];
-  const format = activeTab as AllExportFormat;
-  const isSingleFile = SINGLE_FILE_TABS.has(activeTab);
-
-  // Mounted while closed and fed live nodes, so skip generation until open — otherwise it reran on every drag frame.
-  const generatedCode = React.useMemo(() => {
-    if (!open) return '';
-    return generateAllTablesCode(format, nodes, edges, fileName) + '\n\n';
-  }, [open, format, nodes, edges, fileName]);
-
-  const codeMirrorExtensions = React.useMemo(() => {
-    const getLang = (tab: string) => {
-      if (tab === 'mysql' || tab === 'postgresql') return 'sql';
-      if (tab === 'laravel_migration' || tab === 'laravel_model') return 'php';
-      if (tab === 'goravel' || tab === 'goravel_migration') return 'go';
-      if (tab === 'typescript' || tab === 'zod') return 'typescript';
-      if (tab === 'prisma') return 'prisma';
-      return '';
-    };
-    const lang = getLang(activeTab);
-    switch (lang) {
-      case 'sql': return [sqlLang()];
-      case 'php': return [php()];
-      case 'go': return [go()];
-      case 'prisma':
-      case 'typescript': return [javascript({ typescript: true })];
-      default: return [];
-    }
-  }, [activeTab]);
-
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(generatedCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const choose = (next: ExportFormat) => { setFormatId(next); rememberFormat(fileUid, next); };
+  const copy = async () => {
+    if (await copyText(code)) notify.success('Code copied');
+    else notify.error('The code was not copied', { description: 'Your browser did not allow it. Download the file instead.' });
   };
-
-  const downloadFile = async () => {
+  const download = async () => {
     setIsDownloading(true);
-    const toastId = toast.loading(isSingleFile ? 'Downloading...' : 'Creating archive...');
     try {
-      if (isSingleFile) {
-        const ext = getExtension(format);
-        const blob = new Blob([generatedCode], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${fileName.toLowerCase().replace(/\s+/g, '_')}_schema.${ext}`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      } else {
-        const files = generateAllTablesFiles(format, nodes, edges, fileName);
+      if (format.isSingleFile || formatId === 'dbml') downloadBlob(new Blob([code], { type: 'text/plain' }), downloadAs);
+      else {
         const zip = new JSZip();
-        files.forEach(f => zip.file(f.filename, f.content));
-        const blob = await zip.generateAsync({ type: 'blob' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${fileName.toLowerCase().replace(/\s+/g, '_')}_schema.zip`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        generateAllTablesFiles(formatId, nodes, edges, fileName).forEach(file => zip.file(file.filename, file.content));
+        downloadBlob(await zip.generateAsync({ type: 'blob' }), downloadAs);
       }
-      setDownloaded(true);
-      toast.success(isSingleFile ? 'File downloaded successfully' : 'Archive downloaded successfully', { id: toastId });
-      setTimeout(() => setDownloaded(false), 2000);
-    } catch (err) {
-      toast.error('Failed to download file', { id: toastId });
+      notify.success(`${downloadAs} downloaded`);
+    } catch (error) {
+      console.warn('[Export]', error);
+      notify.error(`${downloadAs} was not downloaded`, { description: 'Your file is safe.', action: { label: 'Try again', onClick: () => void download() } });
     } finally {
       setIsDownloading(false);
     }
   };
 
-  const handleCategoryChange = (catId: string) => {
-    setActiveCategory(catId);
-    const cat = CATEGORIES.find(c => c.id === catId);
-    if (cat && cat.formats.length > 0) {
-      setActiveTab(cat.formats[0].id);
-    }
-  };
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        size="2xl"
-        className="bg-popover border-border text-popover-foreground"
-        onDoubleClick={(e) => e.stopPropagation()}
-      >
-        <DialogHeader className="px-6 pt-6 pb-0 border-b border-border space-y-3">
-          <div>
-            <DialogTitle className="text-xl font-bold tracking-tight">Export All</DialogTitle>
-            <div className="text-xs text-muted-foreground font-bold uppercase mt-1">
-              {nodes.length} tables · {edges.length} relationships
-            </div>
-          </div>
-
-          {/* Category pills */}
-          <div className="overflow-x-auto overflow-y-hidden scrollbar-hide w-full">
-            <div className="flex gap-1 bg-muted/50 border border-border rounded-lg p-0.5 w-fit">
-              {CATEGORIES.map(cat => (
-                <button
-                  key={cat.id}
-                  onClick={() => handleCategoryChange(cat.id)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors text-nowrap ${
-                    activeCategory === cat.id
-                      ? 'bg-card text-foreground shadow-segment'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Format pills for active category */}
-          <div className="overflow-x-auto overflow-y-hidden scrollbar-hide w-full -mt-1 mb-2">
-            <div className="flex gap-1 bg-muted border border-border rounded-lg p-1 w-fit">
-              {visibleFormats.map(fmt => (
-                <button
-                  key={fmt.id}
-                  onClick={() => setActiveTab(fmt.id)}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors text-nowrap ${
-                    activeTab === fmt.id
-                      ? 'bg-card text-foreground shadow-segment'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {fmt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+      <DialogContent size="3xl" className="md:h-160 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none" onDoubleClick={event => event.stopPropagation()}>
+        <DialogHeader className="gap-1 bg-transparent px-6 pt-5">
+          <DialogTitle className="truncate text-xl font-semibold">Export {fileName}</DialogTitle>
+          <DialogDescription>{counted(nodes.length, 'table')}, {counted(edges.length, 'relationship')}</DialogDescription>
         </DialogHeader>
-
-          <DialogBody className="p-0 bg-muted relative flex-1 min-h-0 overflow-hidden">
-            <div className="h-[min(52vh,520px)] min-h-0">
-              <CodeMirror
-                value={generatedCode}
-                extensions={codeMirrorExtensions}
-                theme={codeEditorTheme(resolvedTheme)}
-                readOnly
-                height="100%"
-                basicSetup={{
-                  lineNumbers: true,
-                  foldGutter: false,
-                  highlightActiveLine: false,
-                  highlightActiveLineGutter: false,
-                  bracketMatching: false,
-                  closeBrackets: false,
-                  indentOnInput: false,
-                }}
-                className="text-[13px] text-foreground/90 h-full"
-                style={{ minHeight: '300px' }}
-              />
-            </div>
-          </DialogBody>
-
-          <DialogFooter className="border-t border-border p-4 bg-muted/50 gap-3">
-            <div className="flex items-center gap-2 mr-auto">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={downloadFile}
-                disabled={isDownloading || downloaded}
-                className="h-8.5 px-4 border-border hover:bg-muted bg-muted/50 text-xs font-semibold"
-              >
-                {downloaded ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 mr-2 text-success" />
-                    Downloaded
-                  </>
-                ) : isDownloading ? (
-                  <Loader2 className="w-3.5 h-3.5 mr-2 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5 mr-2" />
-                )}
-                {!downloaded && (isSingleFile ? 'Download' : 'Download .zip')}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={copyToClipboard}
-                disabled={!isSingleFile}
-                className="h-8.5 px-4 border-border hover:bg-muted bg-muted/50 text-xs font-semibold min-w-22.5 disabled:opacity-30 disabled:cursor-not-allowed"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 mr-2 text-success" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 mr-2" />
-                    Copy
-                  </>
-                )}
-              </Button>
-            </div>
-            <Button
-              onClick={() => onOpenChange(false)}
-              variant="secondary" className="px-6"
-            >
-              Close
-            </Button>
-          </DialogFooter>
+        <div className="flex shrink-0 items-center gap-3 border-b px-6 py-3">
+          <label htmlFor="export-format" className="text-sm font-medium">Format</label>
+          <div className="w-60 min-w-0"><ExportFormatSelect id="export-format" value={formatId} onChange={choose} /></div>
+        </div>
+        <DialogBody className="overflow-hidden bg-muted/40 p-0" aria-busy={isPreparing}>
+          {isPreparing
+            ? <p role="status" className="flex h-full items-center justify-center gap-2.5 text-muted-foreground"><Loader2 aria-hidden="true" className="size-4 animate-spin" />Preparing DBML</p>
+            : <CodeView code={code} language={format.language} theme={resolvedTheme} label={`${format.label} code`} />}
+        </DialogBody>
+        <DialogFooter className="items-center border-t-0 bg-transparent px-5 py-3.5 max-md:flex-row">
+          <p className="mr-auto px-1 text-xs text-muted-foreground max-md:hidden">The format is remembered for this file.</p>
+          <Button variant="secondary" className="h-9.5 rounded-full px-4 max-md:hidden" onClick={onDownloadImage}><Image />Download SVG</Button>
+          <Button variant="secondary" className="h-9.5 min-w-0 rounded-full px-4 max-md:h-11" disabled={isPreparing || isDownloading} onClick={() => void download()}>
+            {isDownloading ? <Loader2 className="animate-spin" /> : <Download />}<span className="truncate">{downloadAs}</span>
+          </Button>
+          <Button className="h-9.5 rounded-full px-4 max-md:h-11 max-md:flex-1" disabled={isPreparing} onClick={() => void copy()}><Copy />Copy code</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
-};
+}

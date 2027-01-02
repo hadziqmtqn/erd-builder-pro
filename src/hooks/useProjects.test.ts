@@ -39,20 +39,21 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const actions = [
-  ['deleteProject', '/api/projects/1', 'DELETE', 'Could not move the Project to the Trash. Please try again.'],
-  ['restoreProject', '/api/projects/1/restore', 'POST', 'Could not restore the Project. Please try again.'],
-  ['deleteProjectPermanent', '/api/projects/1/permanent', 'DELETE', 'Could not permanently delete the Project. Please try again.'],
+  ['deleteProject', '/api/projects/1', 'DELETE'],
+  ['restoreProject', '/api/projects/1/restore', 'POST'],
+  ['deleteProjectPermanent', '/api/projects/1/permanent', 'DELETE'],
 ] as const;
+/** The dialogs of the two deletes show the reason themselves; a restore has no dialog, so its reason is a message. */
+const reasonOf = (action: string, answer: unknown) => action === 'restoreProject' ? toast.error.mock.calls.map(([text]) => text).join() : answer;
 
-describe.each(actions)('BUG-139 %s', (action, url, method, fallback) => {
+describe.each(actions)('BUG-139 %s', (action, url, method) => {
   it('shows why the server refused and keeps the Project in the list', async () => {
     vi.mocked(apiFetch).mockResolvedValue(answer(403, { error: reason }));
 
-    expect(await render()[action](1)).toBeFalsy();
+    expect(reasonOf(action, await render()[action](1))).toBe(reason);
 
     expect(apiFetch).toHaveBeenCalledTimes(1);
     expect(apiFetch).toHaveBeenCalledWith(url, { method });
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith(reason, { duration: 10000 });
     expect(toast.success).not.toHaveBeenCalled();
     expect(ids()).toEqual([1, 2]);
   });
@@ -63,10 +64,8 @@ describe.each(actions)('BUG-139 %s', (action, url, method, fallback) => {
   ])('still says it failed when %s', async (_case, response) => {
     vi.mocked(apiFetch).mockImplementation(response);
 
-    expect(await render()[action](1)).toBeFalsy();
+    expect(reasonOf(action, await render()[action](1))).toMatch(/again\.$/);
 
-    expect(toast.error).toHaveBeenCalledOnce();
-    expect(toast.error.mock.calls[0][0]).toBe(fallback);
     expect(ids()).toEqual([1, 2]);
   });
 });
@@ -80,7 +79,6 @@ describe('Project actions that go through', () => {
 
     expect(ids()).toEqual([2]);
     expect(render().activeProjectId).toBeNull();
-    expect(toast.success).toHaveBeenCalledWith('Project moved to trash');
     expect(toast.error).not.toHaveBeenCalled();
   });
 

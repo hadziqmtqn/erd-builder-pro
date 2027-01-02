@@ -2,60 +2,19 @@ import React from 'react';
 import type { Node } from '@xyflow/react';
 import CodeMirror from '@uiw/react-codemirror';
 import { sql as sqlLang } from '@codemirror/lang-sql';
-import { php } from '@codemirror/lang-php';
-import { javascript } from '@codemirror/lang-javascript';
-import { go } from '@codemirror/lang-go';
 import { codeEditorTheme } from '@/lib/codemirror-theme';
-import { Check, Copy, Download, FileCode } from 'lucide-react';
+import { Check, Copy, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Entity } from '@/types';
 import { dbmlToERD, erdToDBML } from '@/lib/dbml-converter';
 import { useDbmlCoreReady } from '@/lib/dbml-core';
-import {
-  generateGoravelMigration,
-  generateGoravelModel,
-  generateLaravelMigration,
-  generateLaravelModel,
-  generateMySQL,
-  generatePostgreSQL,
-  generatePrisma,
-  generateTypeScript,
-  generateZod,
-} from '@/lib/sql-generator';
+import type { AllExportFormat } from '@/lib/sql-generator-all';
+import { exportFormat, tableCode } from '@/lib/export-formats';
+import { ExportFormatSelect } from '@/components/modals/ExportFormatSelect';
+import { CodeView } from '@/components/modals/CodeView';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
-import { cn } from '@/lib/utils';
 
 type TableCodeMode = 'schema' | 'dbml';
-
-const CATEGORIES = [
-  { id: 'sql', label: 'SQL', formats: [{ id: 'mysql', label: 'MySQL' }, { id: 'postgresql', label: 'PostgreSQL' }] },
-  { id: 'laravel', label: 'Laravel', formats: [{ id: 'laravel_migration', label: 'Migration' }, { id: 'laravel_model', label: 'Model' }] },
-  { id: 'goravel', label: 'Goravel', formats: [{ id: 'goravel', label: 'Model' }, { id: 'goravel_migration', label: 'Migration' }] },
-  { id: 'typescript', label: 'TypeScript', formats: [{ id: 'typescript', label: 'Interface' }, { id: 'zod', label: 'Zod' }] },
-  { id: 'prisma', label: 'Prisma', formats: [{ id: 'prisma', label: 'Schema' }] },
-];
-
-const FORMAT_GENERATORS: Record<string, (entity: Entity) => string> = {
-  mysql: generateMySQL,
-  postgresql: generatePostgreSQL,
-  laravel_migration: generateLaravelMigration,
-  laravel_model: generateLaravelModel,
-  goravel: generateGoravelModel,
-  goravel_migration: generateGoravelMigration,
-  typescript: generateTypeScript,
-  zod: generateZod,
-  prisma: generatePrisma,
-};
-
-const FORMAT_LANGUAGES: Record<string, string> = {
-  mysql: 'sql', postgresql: 'sql', laravel_migration: 'php', laravel_model: 'php',
-  goravel: 'go', goravel_migration: 'go', typescript: 'typescript', zod: 'typescript', prisma: 'prisma',
-};
-
-const FORMAT_EXTENSIONS: Record<string, string> = {
-  mysql: 'sql', postgresql: 'sql', laravel_migration: 'php', laravel_model: 'php',
-  goravel: 'go', goravel_migration: 'go', typescript: 'ts', zod: 'ts', prisma: 'prisma',
-};
 
 interface TableCodePanelProps {
   entity: Entity;
@@ -67,8 +26,7 @@ interface TableCodePanelProps {
 
 export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadOnly = false }: TableCodePanelProps) {
   const { resolvedTheme } = useWorkspace();
-  const [activeCategory, setActiveCategory] = React.useState(CATEGORIES[0].id);
-  const [activeFormat, setActiveFormat] = React.useState(CATEGORIES[0].formats[0].id);
+  const [activeFormat, setActiveFormat] = React.useState<AllExportFormat>('mysql');
   const [copied, setCopied] = React.useState(false);
   const entityNode = React.useMemo<Node<Entity>>(() => ({
     id: entity.id,
@@ -81,9 +39,8 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
 
   React.useEffect(() => setDbmlValue(generatedDbml), [entity.id, generatedDbml]);
 
-  const currentCategory = CATEGORIES.find(category => category.id === activeCategory) ?? CATEGORIES[0];
-  const currentCode = FORMAT_GENERATORS[activeFormat](entity);
-  const currentLanguage = FORMAT_LANGUAGES[activeFormat] || 'sql';
+  const currentCode = tableCode(activeFormat, entity);
+  const { extension, language } = exportFormat(activeFormat);
   const isDbmlReady = useDbmlCoreReady();
   const dbmlValidation = React.useMemo(() => {
     if (!isDbmlReady) return { entity: null, error: 'Loading the DBML parser…' };
@@ -99,17 +56,7 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
     }
   }, [dbmlValue, entity, isDbmlReady]);
 
-  const extensions = React.useMemo(() => {
-    if (mode === 'dbml') return [sqlLang()];
-    switch (currentLanguage) {
-      case 'sql': return [sqlLang()];
-      case 'php': return [php()];
-      case 'go': return [go()];
-      case 'typescript':
-      case 'prisma': return [javascript({ typescript: true })];
-      default: return [];
-    }
-  }, [currentLanguage, mode]);
+  const extensions = React.useMemo(() => [sqlLang()], []);
 
   const copyCode = async () => {
     await navigator.clipboard.writeText(mode === 'dbml' ? generatedDbml : currentCode);
@@ -122,7 +69,7 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${entity.name.toLowerCase()}_${activeFormat}.${FORMAT_EXTENSIONS[activeFormat] || 'txt'}`;
+    anchor.download = `${entity.name.toLowerCase()}_${activeFormat}.${extension}`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
@@ -205,52 +152,11 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
-        <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden">
-          {CATEGORIES.map(category => (
-            <button
-              key={category.id}
-              type="button"
-              onClick={() => {
-                setActiveCategory(category.id);
-                setActiveFormat(category.formats[0].id);
-              }}
-              className={cn(
-                'rounded-md px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap',
-                activeCategory === category.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {category.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden rounded-lg bg-muted p-1">
-          {currentCategory.formats.map(format => (
-            <button
-              key={format.id}
-              type="button"
-              onClick={() => setActiveFormat(format.id)}
-              className={cn(
-                'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap',
-                activeFormat === format.id ? 'bg-card text-foreground shadow-segment' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <FileCode className="size-3.5" />
-              {format.label}
-            </button>
-          ))}
-        </div>
+      <div className="shrink-0 border-b border-border px-4 py-3">
+        <ExportFormatSelect<AllExportFormat> value={activeFormat} onChange={setActiveFormat} omit="dbml" />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden bg-muted">
-        <CodeMirror
-          value={currentCode}
-          extensions={extensions}
-          theme={codeEditorTheme(resolvedTheme)}
-          readOnly
-          height="100%"
-          basicSetup={{ lineNumbers: true, foldGutter: false, highlightActiveLine: false }}
-          className="h-full text-[13px] text-foreground/90"
-        />
+        <CodeView code={currentCode} language={language} theme={resolvedTheme} label="Code for this table" />
       </div>
       <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-muted/50 p-3">
         <Button variant="outline" onClick={downloadCode}><Download className="mr-2 size-3.5" />Download</Button>

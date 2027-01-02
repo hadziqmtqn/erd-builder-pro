@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createFollowedRef, type FollowedRef } from '@/lib/change-signal';
 import type { Entity } from '@/types';
 import type { FlushOptions } from './useSaveBeforeLeaving';
 
@@ -7,7 +8,10 @@ type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => Promi
  * Sends the edit that waits in the table editor, and gives false when it could not be saved. Null while nothing waits.
  * With `keepsTyping` the user is still in the field, as in a hidden tab: its text stays as it is (BUG-188).
  */
-export type WaitingEditRef = MutableRefObject<((options?: { keepsTyping?: boolean }) => void | Promise<void | boolean>) | null>;
+export type WaitingEdit = ((options?: { keepsTyping?: boolean }) => void | Promise<void | boolean>) | null;
+export type WaitingEditRef = { current: WaitingEdit };
+/** The save status follows it, so "Saved" is not shown while an edit still waits. */
+export type FollowedWaitingEditRef = FollowedRef<WaitingEdit>;
 
 interface WaitingTableEditParams {
   activeDiagramId: number | string | null;
@@ -24,7 +28,7 @@ interface WaitingTableEditParams {
  * sends it too, see `useEditingEntity`.
  */
 export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts }: WaitingTableEditParams) {
-  const waitingTableEditRef: WaitingEditRef = useRef(null);
+  const [waitingTableEditRef] = useState(() => createFollowedRef<WaitingEdit>(null));
 
   // An editor that closes because another file opens sends its edit after that file was rendered. The handler of the last
   // commit still belongs to the file of the editor.

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { toast } from 'sonner';
+import { forgetTrashed } from '@/lib/trashed-files';
 
 export interface UseTrashHandlersParams {
   restoreProject: (id: any) => Promise<void>;
@@ -52,6 +53,7 @@ export function useTrashHandlers(params: UseTrashHandlersParams) {
 
   const handleTrashRestoreProject = useCallback(async (id: any) => {
     await restoreProject(id);
+    forgetTrashed();
     await fetchTrash();
     await fetchProjects();
   }, [restoreProject, fetchTrash, fetchProjects]);
@@ -61,6 +63,7 @@ export function useTrashHandlers(params: UseTrashHandlersParams) {
     const id = typeof file === 'object' ? (file.uid ?? file.id) : file;
     if (warnIfProjectDeleted(file, deletedProjects)) return;
     await restoreDiagram(id);
+    forgetTrashed();
     await fetchTrash();
     await fetchProjects();
     await fetchDiagrams(false, 'all', debouncedSearchQuery, null, 50, undefined, { silent: true });
@@ -71,6 +74,7 @@ export function useTrashHandlers(params: UseTrashHandlersParams) {
     const id = typeof file === 'object' ? (file.uid ?? file.id) : file;
     if (warnIfProjectDeleted(file, deletedProjects)) return;
     await restoreNote(id);
+    forgetTrashed();
     await fetchTrash();
     await fetchProjects();
     await fetchNotes(false, 'all', debouncedSearchQuery, null, 50, undefined, { silent: true });
@@ -81,6 +85,7 @@ export function useTrashHandlers(params: UseTrashHandlersParams) {
     const id = typeof file === 'object' ? (file.uid ?? file.id) : file;
     if (warnIfProjectDeleted(file, deletedProjects)) return;
     await restoreDrawing(id);
+    forgetTrashed();
     await fetchTrash();
     await fetchProjects();
     await fetchDrawings(false, 'all', debouncedSearchQuery, null, 50, undefined, { silent: true });
@@ -91,6 +96,7 @@ export function useTrashHandlers(params: UseTrashHandlersParams) {
     const id = typeof file === 'object' ? (file.uid ?? file.id) : file;
     if (warnIfProjectDeleted(file, deletedProjects)) return;
     await restoreFlowchart(id);
+    forgetTrashed();
     await fetchTrash();
     await fetchProjects();
     await fetchFlowcharts(false, 'all', debouncedSearchQuery, null, 50, undefined, { silent: true });
@@ -100,6 +106,7 @@ export function useTrashHandlers(params: UseTrashHandlersParams) {
     const id = typeof file === 'object' ? (file.uid ?? file.id) : file;
     if (warnIfProjectDeleted(file, deletedProjects)) return;
     await restoreDbClient(id);
+    forgetTrashed();
     await fetchTrash();
     await fetchProjects();
   }, [restoreDbClient, fetchTrash, fetchProjects, deletedProjects]);
@@ -114,35 +121,35 @@ export function useTrashHandlers(params: UseTrashHandlersParams) {
   const handleTrashDiagramPermanentDelete = useCallback((file: any) => {
     const id = typeof file === 'object' ? file.id : file;
     const uid = typeof file === 'object' ? file.uid : undefined;
-    setItemToDelete({ id, uid, type: 'erd' });
+    setItemToDelete({ id, uid, name: file?.name || file?.title, type: 'erd' });
     setIsPermanentDeleteConfirmOpen(true);
   }, [setItemToDelete, setIsPermanentDeleteConfirmOpen]);
 
   const handleTrashNotePermanentDelete = useCallback((file: any) => {
     const id = typeof file === 'object' ? file.id : file;
     const uid = typeof file === 'object' ? file.uid : undefined;
-    setItemToDelete({ id, uid, type: 'notes' });
+    setItemToDelete({ id, uid, name: file?.name || file?.title, type: 'notes' });
     setIsPermanentDeleteConfirmOpen(true);
   }, [setItemToDelete, setIsPermanentDeleteConfirmOpen]);
 
   const handleTrashDrawingPermanentDelete = useCallback((file: any) => {
     const id = typeof file === 'object' ? file.id : file;
     const uid = typeof file === 'object' ? file.uid : undefined;
-    setItemToDelete({ id, uid, type: 'drawings' });
+    setItemToDelete({ id, uid, name: file?.name || file?.title, type: 'drawings' });
     setIsPermanentDeleteConfirmOpen(true);
   }, [setItemToDelete, setIsPermanentDeleteConfirmOpen]);
 
   const handleTrashFlowchartPermanentDelete = useCallback((file: any) => {
     const id = typeof file === 'object' ? file.id : file;
     const uid = typeof file === 'object' ? file.uid : undefined;
-    setItemToDelete({ id, uid, type: 'flowchart' as any });
+    setItemToDelete({ id, uid, name: file?.name || file?.title, type: 'flowchart' });
     setIsPermanentDeleteConfirmOpen(true);
   }, [setItemToDelete, setIsPermanentDeleteConfirmOpen]);
 
   const handleTrashDbClientPermanentDelete = useCallback((file: any) => {
     const id = typeof file === 'object' ? file.id : file;
     const uid = typeof file === 'object' ? file.uid : undefined;
-    setItemToDelete({ id, uid, type: 'db-client' });
+    setItemToDelete({ id, uid, name: file?.name || file?.title, type: 'db-client' });
     setIsPermanentDeleteConfirmOpen(true);
   }, [setItemToDelete, setIsPermanentDeleteConfirmOpen]);
 

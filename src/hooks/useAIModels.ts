@@ -98,8 +98,9 @@ export const useAIModels = (enabled = true) => {
       }
       toast.success('Model deleted');
       await fetchModelsData();
+      return true;
     } catch (error: any) {
-      toast.error('Failed to delete model: ' + error.message);
+      return String(error.message);
     } finally {
       setIsSaving(false);
     }

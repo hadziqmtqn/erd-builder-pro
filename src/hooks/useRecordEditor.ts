@@ -76,7 +76,8 @@ export function useRecordEditor({
     setDetailsOpen(false);
   }, []);
 
-  const submitRecord = useCallback(async () => {
+  /** Writes the changed row to the database. It throws when the database refuses it, like `storeCreatedRecord`. */
+  const storeRecord = useCallback(async () => {
     if (!activeTable || !selectedRow || !records) return;
     const key = Object.fromEntries(primaryKeyColumns.map((col: string) => [col, selectedRow[col]]));
     if (primaryKeyColumns.length === 0 || Object.keys(changedValues).length === 0) return;
@@ -87,14 +88,14 @@ export function useRecordEditor({
       setSelectedRow(null);
       setDraftRow({});
       setDetailsOpen(false);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update record');
     } finally {
       setIsSavingRecord(false);
     }
   }, [activeTable, changedValues, primaryKeyColumns, records, selectedRow, updateRecord]);
 
-  const submitCreateRecord = useCallback(async () => {
+  const submitRecord = useCallback(() => storeRecord().catch((err: any) => { toast.error(err.message || 'Failed to update record'); }), [storeRecord]);
+
+  const storeCreatedRecord = useCallback(async () => {
     if (!activeTable || !records) return;
     const values = Object.fromEntries(insertableColumns
       .filter((column: string) => draftRow[column] !== '')
@@ -104,12 +105,12 @@ export function useRecordEditor({
       await createRecord(activeTable, values);
       toast.success('Record created');
       cancelCreateRecord();
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to create record');
     } finally {
       setIsSavingRecord(false);
     }
   }, [activeTable, cancelCreateRecord, columnHelpers, createRecord, draftRow, insertableColumns, records]);
+
+  const submitCreateRecord = useCallback(() => storeCreatedRecord().catch((err: any) => { toast.error(err.message || 'Failed to create record'); }), [storeCreatedRecord]);
 
   const removeRecord = useCallback(async (confirmation?: string) => {
     if (!activeTable || !selectedRow) return;
@@ -192,6 +193,7 @@ export function useRecordEditor({
     setDatePickerOpenColumn,
     setDetailsOpen,
     setDraftRow,
+    storeOpenRecord: isCreatingRecord ? storeCreatedRecord : storeRecord,
     submitCreateRecord,
     submitRecord,
     syncSelectedRowDraft,

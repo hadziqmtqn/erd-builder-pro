@@ -42,7 +42,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 // The editors are lazy, so the server render stops at their fallback.
 it.each(['/view/diagram/u1', '/view/note/u1', '/view/drawing/u1', '/view/flowchart/u1', '/share/diagram/u1'])('opens %s in its editor, read-only, without signing in (BUG-142)', (path) => {
-  expect(render(path)).toContain('Opening file…');
+  expect(render(path)).toContain('role="status"');
   expect(mocks.workspace).toHaveBeenCalledWith(true);
 });
 

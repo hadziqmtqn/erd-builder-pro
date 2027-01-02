@@ -59,16 +59,18 @@ async function loadGuestPage({ projectId, type, page, perPage, q }: ProjectFileQ
 export function useProjectFilePage(query: ProjectFileQuery, refreshKey?: unknown) {
   const { isGuest } = useAuth();
   const [result, setResult] = useState<ProjectFilePage>(EMPTY_PAGE);
-  const [isLoading, setIsLoading] = useState(false);
+  // The Project that `result` belongs to: the files of the one before it must not show under the next name.
+  const [loadedProject, setLoadedProject] = useState<string | null>(null);
+  const [hasFailed, setHasFailed] = useState(false);
   const { projectId, type, page, perPage, q = '' } = query;
 
   useEffect(() => {
     if (!projectId) {
       setResult(EMPTY_PAGE);
+      setLoadedProject(null);
       return;
     }
     let cancelled = false;
-    setIsLoading(true);
     const load = async (): Promise<ProjectFilePage> => {
       if (isGuest) return loadGuestPage({ projectId, type, page, perPage, q });
       const params = new URLSearchParams({
@@ -85,11 +87,12 @@ export function useProjectFilePage(query: ProjectFileQuery, refreshKey?: unknown
       return { ...EMPTY_PAGE, ...body, counts: { ...EMPTY_PAGE.counts, ...body.counts }, locked: body.locked ?? [] };
     };
     load()
-      .then((next) => { if (!cancelled) setResult(next); })
-      .catch(() => { if (!cancelled) setResult(EMPTY_PAGE); })
-      .finally(() => { if (!cancelled) setIsLoading(false); });
+      .then((next) => { if (!cancelled) { setResult(next); setHasFailed(false); } })
+      .catch(() => { if (!cancelled) { setResult(EMPTY_PAGE); setHasFailed(true); } })
+      .finally(() => { if (!cancelled) setLoadedProject(projectId); });
     return () => { cancelled = true; };
   }, [projectId, type, page, perPage, q, isGuest, refreshKey]);
 
-  return { ...result, isLoading };
+  const isFirstLoad = loadedProject !== projectId || projectId === null;
+  return { ...(isFirstLoad ? EMPTY_PAGE : result), isFirstLoad, hasFailed: hasFailed && !isFirstLoad };
 }

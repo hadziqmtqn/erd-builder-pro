@@ -17,6 +17,8 @@ const badgeVariants = cva(
           "bg-destructive/10 text-destructive focus-visible:ring-destructive/40 [a]:hover:bg-destructive/20",
         success: "bg-success/10 text-success",
         warning: "bg-warning/10 text-warning",
+        /** A number that asks for attention: unread comments and discussions. */
+        info: "min-w-5 bg-info px-1.5 text-background",
         outline:
           "border-input text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
         ghost:

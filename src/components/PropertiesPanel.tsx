@@ -4,9 +4,9 @@ import { useState, useEffect, useRef, type PointerEvent, type ReactNode } from '
 import { ArrowLeft, Plus, Trash2, Key, Check, X, Type, GripVertical, Wand2, MoreHorizontal, Clock3 } from 'lucide-react';
 import { Entity, Column } from '../types';
 import { cn } from '../lib/utils';
-import ConfirmModal from './ConfirmModal';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Textarea } from '@/components/ui/textarea';
@@ -83,17 +83,6 @@ export default function PropertiesPanel({
     });
   }, [editingEntity?.columns]);
   
-  const [confirmModal, setConfirmModal] = useState<{
-    isOpen: boolean;
-    title: string;
-    message: string;
-    onConfirm: () => void;
-  }>({
-    isOpen: false,
-    title: '',
-    message: '',
-    onConfirm: () => {}
-  });
 
   if (!selectedEntity || !editingEntity) return null;
 
@@ -248,7 +237,9 @@ export default function PropertiesPanel({
   const deleteColumn = (colId: string) => {
     const columns = editingEntity.columns.filter(c => c.id !== colId);
     const updated = { ...editingEntity, ...fitTableDetails(editingEntity, columns), columns };
-    syncWithParent(updated, true); // Immediate save for deletion
+    syncWithParent(updated, true);
+    // At once: the message with Undo follows the click, and an edit that comes next would take that Undo.
+    sendWaitingEdit();
   };
 
   return (
@@ -269,44 +260,22 @@ export default function PropertiesPanel({
             className="ml-auto shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
             title="Delete table"
             aria-label={`Delete table ${editingEntity.name}`}
-            onClick={() => setConfirmModal({
-              isOpen: true,
-              title: 'Delete Table',
-              message: `Are you sure you want to delete the table "${editingEntity.name}"? This action cannot be undone.`,
-              onConfirm: () => {
-                cancelPendingSync();
-                onDeleteEntity(editingEntity.id);
-                setConfirmModal(prev => ({ ...prev, isOpen: false }));
-              },
-            })}
+            onClick={() => {
+              cancelPendingSync();
+              onDeleteEntity(editingEntity.id);
+            }}
           >
             <Trash2 className="size-4" />
           </Button>
           {headerActions}
         </div>
-        {!propertiesOnly && <div className="flex w-full gap-1 rounded-lg border border-border bg-muted p-1" aria-label="Table editor sections">
-          {[
-            ['properties', 'Properties'],
-            ['schema', 'Schema'],
-            ['dbml', 'As text'],
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={activeEditorTab === value}
-              title={value === 'dbml' ? 'This table written as DBML text' : undefined}
-              onClick={() => setActiveEditorTab(value as 'properties' | 'schema' | 'dbml')}
-              className={cn(
-                'flex flex-1 items-center justify-center rounded-md px-3 py-2 text-xs font-semibold transition-colors',
-                activeEditorTab === value
-                  ? 'bg-card text-foreground shadow-segment'
-                  : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>}
+        {!propertiesOnly && <Tabs value={activeEditorTab} onValueChange={value => setActiveEditorTab(value as typeof activeEditorTab)}>
+          <TabsList aria-label="Table editor sections" className="w-full">
+            <TabsTrigger value="properties">Properties</TabsTrigger>
+            <TabsTrigger value="schema">Schema</TabsTrigger>
+            <TabsTrigger value="dbml" title="This table written as DBML text">As text</TabsTrigger>
+          </TabsList>
+        </Tabs>}
       </div>
 
       {!propertiesOnly && activeEditorTab !== 'properties' ? (
@@ -483,15 +452,7 @@ export default function PropertiesPanel({
                   aria-label="Delete column"
                   variant="ghost"
                   size="icon"
-                  onClick={() => setConfirmModal({
-                    isOpen: true,
-                    title: 'Delete Column',
-                    message: `Are you sure you want to delete the column "${col.name}"?`,
-                    onConfirm: () => {
-                      deleteColumn(col.id);
-                      setConfirmModal(prev => ({ ...prev, isOpen: false }));
-                    }
-                  })}
+                  onClick={() => deleteColumn(col.id)}
                   className="size-8 text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
                   title="Delete column"
                 >
@@ -679,13 +640,6 @@ export default function PropertiesPanel({
       </>
       )}
 
-      <ConfirmModal
-        isOpen={confirmModal.isOpen}
-        title={confirmModal.title}
-        message={confirmModal.message}
-        onConfirm={confirmModal.onConfirm}
-        onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
-      />
     </div>
   );
 }

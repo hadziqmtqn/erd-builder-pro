@@ -7,10 +7,13 @@ import { AIActionProvider, useAIAction, type AIActionContextValue } from '@/cont
 import { useSettledERDCanvas, type ERDCanvasContextValue } from '@/contexts/ERDCanvasContext';
 import { FileSessionContext, type FileSessionScope } from '@/contexts/FileSessionContext';
 import { CloudFeatureRoute } from '@/components/CloudFeatureRoute';
+import { OpeningFile } from '@/components/OpeningFile';
 import { paneKey, paneUrl, type PaneFile } from '@/lib/file-panes';
 import { flushPaneFile } from '@/lib/pane-save';
 import { FileSessionDiscussions } from './FileSessionDiscussions';
-import { ReadOnlyFileNotice } from './ReadOnlyFileNotice';
+import { useFilePanes } from '@/contexts/FilePanesContext';
+import { FileBox } from './file-row/FileBox';
+import { FileRow } from './file-row/FileRow';
 
 const NoteEditorRoute = lazy(() => import('@/routes/NoteEditorRoute').then(m => ({ default: m.NoteEditorRoute })));
 const DiagramEditorRoute = lazy(() => import('@/routes/DiagramEditorRoute').then(m => ({ default: m.DiagramEditorRoute })));
@@ -18,6 +21,13 @@ const FlowchartEditorRoute = lazy(() => import('@/routes/FlowchartEditorRoute').
 const DrawingEditorRoute = lazy(() => import('@/routes/DrawingEditorRoute').then(m => ({ default: m.DrawingEditorRoute })));
 
 export type FileSession = { file: PaneFile; scope: FileSessionScope; workspace: WorkspaceContextValue; ai: AIActionContextValue; canvas: ERDCanvasContextValue; flush: () => Promise<void> };
+
+/** The row of a file that is open beside another one; it also closes the pane. */
+function PaneFileRow({ file, teamName }: { file: PaneFile; teamName?: string }) {
+  const panes = useFilePanes();
+  const isSplit = Boolean(panes?.desktop && panes.files.length === 2);
+  return <FileRow target={file} teamName={teamName} isClosing={panes?.isBusy} onClose={isSplit ? () => panes?.close(file) : undefined} />;
+}
 
 function SessionPublisher({ file, scope, root, discussionTarget, onUpdate, teamState }: {
   file: PaneFile; scope: FileSessionScope; root: WorkspaceContextValue; discussionTarget: HTMLElement | null; onUpdate: (key: string, session: FileSession) => void; teamState: unknown;
@@ -39,8 +49,8 @@ function SessionPublisher({ file, scope, root, discussionTarget, onUpdate, teamS
   }, [file.previewSchema, workspace.isERDItemLoading, Boolean(workspace.activeDiagram), ai.applyContent]);
   return <WorkspaceContext.Provider value={workspace}>
     <FileSessionDiscussions file={file} active={scope.active.current} target={discussionTarget} teamId={(teamState as { activeTeamId?: string | null })?.activeTeamId} />
-    <ReadOnlyFileNotice />
-    <Suspense fallback={<div role="status" className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading editor…</div>}><Outlet context={teamState} /></Suspense>
+    <PaneFileRow file={file} teamName={(teamState as { activeTeam?: { name?: string } | null })?.activeTeam?.name} />
+    <FileBox type={file.type} file={file}><Suspense fallback={<OpeningFile name={file.title} />}><Outlet context={teamState} /></Suspense></FileBox>
   </WorkspaceContext.Provider>;
 }
 

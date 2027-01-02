@@ -102,7 +102,8 @@ export function useSidebarHandlers(params: UseSidebarHandlersParams) {
   }, [updateProject, fetchProjects]);
 
   const handleSidebarProjectDelete = useCallback(async (id: number | string) => {
-    await deleteProject(id);
+    const answer: true | string = await deleteProject(id);
+    if (answer !== true) return answer;
     await fetchTrash();
     await fetchProjects();
     // Refresh document lists so dashboard's recent docs / stat cards update
@@ -112,6 +113,7 @@ export function useSidebarHandlers(params: UseSidebarHandlersParams) {
       fetchDrawings(),
       fetchFlowcharts(),
     ]);
+    return answer;
   }, [deleteProject, fetchTrash, fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts]);
 
   const handleSidebarDiagramUpdate = useCallback(async (id: number | string, n: string, opts?: any) => {

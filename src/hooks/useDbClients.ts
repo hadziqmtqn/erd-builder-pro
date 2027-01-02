@@ -31,13 +31,9 @@ export function useDbClients() {
 
   const deleteDbClient = useCallback(async (uid: string) => {
     const response = await apiFetch(`/api/db-clients/${encodeURIComponent(uid)}`, { method: 'DELETE' });
-    if (!response.ok) {
-      toast.error('Failed to move DB Client to trash');
-      return false;
-    }
+    if (!response.ok) return false;
     setDbClients(items => items.filter(item => String(item.uid ?? item.id) !== String(uid)));
     setDbClientsTotal(total => Math.max(0, total - 1));
-    toast.success('DB Client moved to trash');
     return true;
   }, []);
 

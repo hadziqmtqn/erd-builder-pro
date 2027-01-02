@@ -74,7 +74,7 @@ export function SchemaDiffOverlay({
   const allSelected = approvedIds.length === allIds.length;
 
   return (
-    <div ref={ref} data-pending-review style={{ right: inset }} className="pointer-events-none absolute left-0 bottom-4 z-50 max-h-[calc(100%-2rem)] flex flex-col items-center justify-center gap-2.5 px-3">
+    <div ref={ref} data-pending-review data-bottom-bar style={{ right: inset }} className="pointer-events-none absolute left-0 bottom-4 z-50 max-h-[calc(100%-2rem)] flex flex-col items-center justify-center gap-2.5 px-3">
       {showChecklist && (
         <div className="pointer-events-auto flex min-h-0 w-[min(560px,100%)] flex-col rounded-2xl border bg-popover p-4 shadow-float">
           <div className="mb-3 flex shrink-0 items-center justify-between gap-3">

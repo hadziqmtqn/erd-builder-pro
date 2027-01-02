@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/api';
 import { buildMcpClientConfigs, type McpRuntime } from '@/lib/mcp-client-config';
 import { McpClientConnect } from './McpClientConnect';
 import { McpAgentApprovals, McpRecentAgentChanges } from './McpAgentApprovals';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InfoTip } from './InfoTip';
 
@@ -152,27 +153,12 @@ export function McpServerTab() {
             <code className="mt-1 block break-all text-xs">{runtime.command}</code>
           </div>
 
-          <div role="tablist" aria-label="MCP client" className="flex w-full flex-wrap gap-1 rounded-lg border bg-muted p-1">
-            {configs.map((config) => {
-              const isActive = config.id === activeConfig.id;
-              return (
-                <Button
-                  key={config.id}
-                  type="button"
-                  size="sm"
-                  variant={isActive ? 'default' : 'ghost'}
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setActiveClient(config.id)}
-                  className="flex-1 text-xs"
-                >
-                  {config.label}
-                </Button>
-              );
-            })}
-          </div>
+          <Select value={activeConfig.id} onValueChange={value => value && setActiveClient(value)}>
+            <SelectTrigger aria-label="MCP client" className="w-full sm:w-64"><SelectValue>{activeConfig.label}</SelectValue></SelectTrigger>
+            <SelectContent>{configs.map(config => <SelectItem key={config.id} value={config.id}>{config.label}</SelectItem>)}</SelectContent>
+          </Select>
 
-          <div role="tabpanel" aria-label={activeConfig.label} className="pt-2">
+          <div role="group" aria-label={activeConfig.label} className="pt-2">
             <div className="overflow-hidden rounded-lg border bg-muted/50">
               <div className="flex items-center justify-between border-b px-3 py-2">
                 <span className="flex items-center gap-1 text-xs font-medium uppercase text-muted-foreground">

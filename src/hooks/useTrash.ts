@@ -140,11 +140,8 @@ export function useTrash(isGuest: boolean = false) {
     toast.success('DB Client restored successfully');
   };
 
-  const deleteDbClientPermanent = async (id: number | string) => {
-    const res = await apiFetch(`/api/db-clients/${id}/permanent`, { method: 'DELETE' });
-    if (!res.ok) { toast.error('Failed to permanently delete DB Client'); return; }
-    toast.success('DB Client permanently deleted');
-  };
+  const deleteDbClientPermanent = async (id: number | string) =>
+    (await apiFetch(`/api/db-clients/${id}/permanent`, { method: 'DELETE' })).ok;
 
   return {
     trashData,

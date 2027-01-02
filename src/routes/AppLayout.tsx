@@ -1,4 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { WifiOff } from 'lucide-react';
+import { Alert, AlertText } from '@/components/ui/alert';
+import { PageLoading } from '@/components/OpeningFile';
+import { PageToolsContext } from '@/contexts/PageToolsContext';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ProjectTabsContext } from '@/contexts/ProjectTabsContext';
 import { FileWorkspace } from '@/components/FileWorkspace';
@@ -15,15 +19,14 @@ import { toast } from 'sonner';
 
 // Components
 import { AppSidebar } from '@/components/app-sidebar';
-import { MainHeader } from '@/components/MainHeader';
+import { MainHeader, PublicHeader } from '@/components/MainHeader';
 import { useAutoCollapseSidebar } from '@/hooks/useAutoCollapseSidebar';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
 import { PlaygroundBanner } from '@/components/PlaygroundBanner';
 import { McpApprovalPrompt } from '@/components/mcp/McpApprovalPrompt';
 import { TrialSurveyPanel } from '@/components/TrialSurveyPanel';
 import { NotificationBell } from '@/components/NotificationBell';
-import { MoveToTrashAlert } from '@/components/modals/MoveToTrashAlert';
-import { DeleteEntityAlert } from '@/components/modals/DeleteEntityAlert';
+import { DeleteForeverDialog } from '@/components/modals/TrashDialogs';
 import { RenameDocumentDialog } from '@/components/modals/RenameDocumentDialog';
 import { DuplicateDocumentDialog } from '@/components/modals/DuplicateDocumentDialog';
 import { ExportAllDialog } from '@/components/modals/ExportAllDialog';
@@ -35,7 +38,6 @@ import { ExportNoteModal } from '@/components/modals/ExportNoteModal';
 import { NoteExporter } from '@/lib/exporters/note-exporter';
 import { getMarkdownFromHtml } from '@/lib/markdownUtils';
 import { buildEntityContextText } from '@/hooks/aiEntityContext';
-import { OfflineOverlay } from '@/components/layout/OfflineOverlay';
 
 // UI
 import {
@@ -77,7 +79,7 @@ import { isRightPanelAvailable } from '@/lib/right-panel-availability';
 import { isFileCreator } from '@/lib/fileOwnership';
 import { useSettledERDCanvas } from '@/contexts/ERDCanvasContext';
 import { getAppPageTitle } from '@/lib/app-page-title';
-import { FILE_TYPES, cloudFeatureLock, openCloudPricing, setCloudPricingPortal } from '@/lib/file-types';
+import { FILE_TYPES, UNASSIGNED_PROJECT, cloudFeatureLock, openCloudPricing, setCloudPricingPortal } from '@/lib/file-types';
 import { DBConnectPanel } from '@/components/db-connect/DBConnectPanel';
 
 // ── Inner component that uses AIAction context ──
@@ -90,7 +92,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
   const getPaneAI = useCallback((key: string) => paneAIRef.current?.(key), []);
   const [searchParams] = useSearchParams();
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
-  const [isExportAllOpen, setIsExportAllOpen] = useState(false);
   const [discussionTarget, setDiscussionTarget] = useState<HTMLSpanElement | null>(null);
   const [activeDbClient, setActiveDbClient] = useState<any>(null);
   // "Try again" on the DB Client page loads this copy again too: the AI Assistant takes the Project from it (BUG-227).
@@ -148,7 +149,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     handleNoteSelect, handleDrawingSelect, refreshActiveDocument, replaceActiveDocument,
     handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
     handleWorkspaceFilter, selectedWorkspaceUid,
-    handleHeaderDelete, handleHeaderRename, handleHeaderSettingsSaved,
+    handleHeaderRename, handleHeaderSettingsSaved,
     handleHeaderExportSQL, handleHeaderExportImage,
     handleOpenImportModal, isImportModalOpen, setIsImportModalOpen,
     handleExportMarkdown, handleCopyMarkdown, handleImportMarkdown, executeImportMarkdown, executeExportMarkdown,
@@ -173,8 +174,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     moveDiagramToProject, moveNoteToProject, moveDrawingToProject, moveFlowchartToProject,
     deleteDiagram, deleteNote, deleteDrawing, deleteFlowchart,
     handleSidebarDiagramCreate, handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate,
-    isMoveToTrashAlertOpen, setIsMoveToTrashAlertOpen,
-    isDeleteAlertOpen, setIsDeleteAlertOpen,
     isRenameDialogOpen, setIsRenameDialogOpen,
     isDuplicateDialogOpen, setIsDuplicateDialogOpen,
     isPermanentDeleteConfirmOpen, setIsPermanentDeleteConfirmOpen,
@@ -186,7 +185,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     createDialogOpen, setCreateDialogOpen,
     createDialogView, setCreateDialogView,
     editDialogNote, setEditDialogNote,
-    tableDeleteDoc, setTableDeleteDoc,
     executeDuplicate, confirmPermanentDelete,
     handleEdgeUpdate: handleEdgeUpdate2,
     handleEdgeFlip: handleEdgeFlip2,
@@ -314,6 +312,11 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     if (route) navigate(route);
   }, [handleViewChange, navigate]);
 
+  // These pages have the row of a file, which says itself that the connection is gone.
+  const isFilePage = /^\/(notes|diagrams|drawings|flowcharts)\/[^/]+$/.test(location.pathname) || isPublicView;
+  const openProjectKey = location.pathname.match(/^\/projects\/([^/]+)$/)?.[1];
+  const openProjectName = openProjectKey && (openProjectKey === UNASSIGNED_PROJECT ? 'Unassigned'
+    : projects.find((project: any) => [project.uid, project.id].some(id => id != null && String(id) === decodeURIComponent(openProjectKey)))?.name);
   const activeDiagramIsProductionDb = isActiveDiagramContext
     && (activeDiagram?.source_type ?? activeDiagram?.sourceType) === 'production_db';
   // The creator, a Team Manager and a Project Editor change the content, rename and import; sharing and history restore stay with the creator, like delete (DATA-004, COL-004).
@@ -322,8 +325,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
   const canDeleteActiveDocument = isFileCreator(activeDocument, user?.id, isGuest) && canEditActiveDocument;
   const canManageActiveDocument = canDeleteActiveDocument;
   const activeFileRole = getFileAccessRole(activeDocument);
-  const documentToDelete = tableDeleteDoc ?? activeDocument;
-  const deletingDbClient = (documentToDelete?.source_type ?? documentToDelete?.sourceType) === 'production_db';
   // ─── Build entity context text from workspace data ───
   const entityContextText = useMemo(() => {
     const ctx = entityContext;
@@ -518,6 +519,9 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
   const toggleAIChat = useCallback(() => setRightPanelMode(rightPanelMode === 'chat' ? 'closed' : 'chat'), [rightPanelMode, setRightPanelMode]);
   // A file that is still loading counts as editable, so the toggle waits for it; otherwise a read-only file flashes it on load.
   const showAIToggle = showAIChat && (Boolean(activeDocument) || isActiveDbClient || rightPanelMode === 'chat');
+  const pageTools = useMemo(() => ({
+    assistant: showAIToggle ? { open: rightPanelMode === 'chat', answering: aiAnswering, onToggle: toggleAIChat, shortcut: aiShortcut } : undefined,
+  }), [showAIToggle, rightPanelMode, aiAnswering, toggleAIChat, aiShortcut]);
   useEffect(() => {
     if (!showAIToggle) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -556,8 +560,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
 
   return (
     <>
-      {!isOnline && !isPublicView && <OfflineOverlay />}
-
       {!isPublicView && (
         <AppSidebar
           globalSearchResults={globalSearchResults}
@@ -599,59 +601,32 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
       <ProjectTabsContext.Provider value={tabsTarget}><SidebarInset className={cn(
         isPublicView ? "w-full" : "",
       )}>
-        <FileSessionContext.Provider value={session?.scope ?? null}><MainHeader
+        {isPublicView ? <PublicHeader name={activeFileName} view={view} /> : <FileSessionContext.Provider value={session?.scope ?? null}><MainHeader
           tabsRef={setTabsTarget}
           documentPath={session ? paneUrl(session.file).split('?')[0] : undefined}
           featureLabel={featureLabel}
-          activeProjectName={entityContext?.entityType === 'dbClient' ? activeDbClient?.project?.name : activeProjectName}
-          activeFileName={entityContext?.entityType === 'dbClient' ? breadcrumbLabel || '' : activeFileName}
-          view={view}
-          hasActiveItem={isPublicView ? true : hasActiveItem}
-          syncError={syncError}
-          isSyncing={isSyncing}
-          isLocalSaving={isLocalSaving}
-          isRefreshing={isRefreshing}
-          hasPendingSyncs={hasPendingSyncs}
-          onSave={syncDrafts}
-          activeFileUid={activeFileUid}
-          activeFileId={currentActiveId}
-          initialShareSettings={initialShareSettings}
-          isPublicView={isPublicView}
-          onSettingsSaved={handleHeaderSettingsSaved}
-          isOnline={isOnline}
-          updatedAt={activeDocument?.updated_at}
-          onDelete={canDeleteActiveDocument ? handleHeaderDelete : undefined}
-          onRename={canEditActiveDocument ? handleHeaderRename : undefined}
-          canManage={canManageActiveDocument}
-          onRefresh={refreshActiveDocument}
-          onExportAll={activeDiagramIsProductionDb ? undefined : () => setIsExportAllOpen(true)}
-          onExportSQL={handleHeaderExportSQL}
-          onExportImage={handleHeaderExportImage}
-          onExportMarkdown={handleExportMarkdown}
-          onCopyMarkdown={handleCopyMarkdown}
-          onImportMarkdown={canEditActiveDocument ? handleImportMarkdown : undefined}
-          onDuplicate={handleDuplicate}
-          isGuest={isGuest}
           breadcrumbLabel={breadcrumbLabel}
-          noteContent={activeNote?.content}
-          historyAvailable={Boolean(historyEntityType)}
-          discussionPanel={session ? <span ref={setDiscussionTarget} className="contents" /> : discussionPanel}
+          projectName={openProjectName}
+          discussions={session ? <span ref={setDiscussionTarget} className="contents" /> : discussionPanel}
           notificationBell={showNotificationBell
             ? <NotificationBell placement="header" activeTeamId={teamState.activeTeamId} onSelectWorkspace={handleTeamSelect} />
             : undefined}
-          aiAssistant={showAIToggle ? { open: rightPanelMode === 'chat', answering: aiAnswering, onToggle: toggleAIChat, shortcut: aiShortcut } : undefined}
-        /></FileSessionContext.Provider>
+          assistant={pageTools.assistant}
+        /></FileSessionContext.Provider>}
 
         {isPlayground && !isPublicView && <PlaygroundBanner />}
 
-        <div className="relative flex flex-1 flex-col gap-4 p-4 pt-4 min-h-0 overflow-hidden" style={{ isolation: 'isolate' } as React.CSSProperties}>
+        {/* No `overflow-hidden` on a file page: the canvas also shows behind the row of the file and the top bar. */}
+        <div className={cn('relative isolate flex min-h-0 flex-1 flex-col gap-2.5', isFilePage ? 'md:px-3 md:pb-3' : 'overflow-hidden px-3 pt-1 pb-3')}>
+          {!isOnline && !isPublicView && !isFilePage && (
+            <Alert variant="warning" icon={WifiOff} className="shrink-0"><AlertText title="You are offline">Lists and changes need the connection. They work again when it is back.</AlertText></Alert>
+          )}
           {isTeamScopeRefreshing ? (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-xl border bg-muted/50" role="status" aria-live="polite">
-              <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
-              <p className="mt-4 text-sm font-medium text-muted-foreground">Loading workspace…</p>
-            </div>
+            <PageLoading>Opening the workspace</PageLoading>
           ) : (
-            <FileWorkspace root={root} mainAI={mainAI} teamState={teamState} discussionTarget={discussionTarget} onFocusedSession={onFocusedSession} paneAIRef={paneAIRef}><Outlet key={teamScopeVersion} context={{ ...teamState, loadDbClientAgain: () => setDbClientLoads(count => count + 1) }} /></FileWorkspace>
+            <PageToolsContext.Provider value={pageTools}>
+              <FileWorkspace root={root} mainAI={mainAI} teamState={teamState} discussionTarget={discussionTarget} onFocusedSession={onFocusedSession} paneAIRef={paneAIRef}><Outlet key={teamScopeVersion} context={{ ...teamState, loadDbClientAgain: () => setDbClientLoads(count => count + 1) }} /></FileWorkspace>
+            </PageToolsContext.Provider>
           )}
         </div>
 
@@ -689,16 +664,8 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
 
         {!isPublicView && !isGuest && <McpApprovalPrompt />}
 
-        <MoveToTrashAlert
-          isOpen={isPermanentDeleteConfirmOpen}
-          onOpenChange={setIsPermanentDeleteConfirmOpen}
-          mode="permanent-delete"
-          itemType={itemToDelete?.type || ''}
-          activeDocument={itemToDelete}
-          onConfirm={confirmPermanentDelete}
-          storedIn={isGuest ? 'this browser' : undefined}
-          onAfterDelete={undefined}
-        />
+        <DeleteForeverDialog item={itemToDelete} isOpen={isPermanentDeleteConfirmOpen} isGuest={isGuest}
+          onDelete={confirmPermanentDelete} onClose={() => setIsPermanentDeleteConfirmOpen(false)} />
 
         {!isPublicView && (
           <RenameDocumentDialog
@@ -782,25 +749,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
           />
         )}
 
-        <MoveToTrashAlert
-          isOpen={isMoveToTrashAlertOpen}
-          onOpenChange={(open) => { setIsMoveToTrashAlertOpen(open); if (!open) setTableDeleteDoc(null); }}
-          activeDocument={documentToDelete}
-          view={view}
-          deleteDiagram={deleteDiagram}
-          deleteNote={deleteNote}
-          deleteDrawing={deleteDrawing}
-          deleteFlowchart={deleteFlowchart}
-          fetchTrash={fetchTrash}
-          onAfterDelete={() => {
-            setTableDeleteDoc(null);
-            if (deletingDbClient) navigate('/table/db-client', { replace: true });
-            else void handleViewChange(view, true);
-            setTableLoadingState('loading');
-            triggerTableRefresh();
-          }}
-        />
-
         {!isPublicView && (
           <RelationshipPropertiesModal
             isOpen={shouldOpenRelationshipModal({
@@ -820,14 +768,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
           />
         )}
 
-        <DeleteEntityAlert
-          isOpen={isDeleteAlertOpen}
-          onOpenChange={setIsDeleteAlertOpen}
-          selectedEntity={selectedEntity}
-          deleteEntity={deleteEntity}
-          setSelectedNodeId={setSelectedNodeId}
-        />
-
         <DuplicateDocumentDialog
           isOpen={isDuplicateDialogOpen}
           onOpenChange={setIsDuplicateDialogOpen}
@@ -840,13 +780,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
 
         {view === 'erd' && (
           <>
-            <ExportAllDialog
-              open={isExportAllOpen}
-              onOpenChange={setIsExportAllOpen}
-              nodes={nodes}
-              edges={edges}
-              fileName={activeFileName || 'Untitled'}
-            />
             <ImportSQLModal
               isOpen={isImportModalOpen}
               onOpenChange={setIsImportModalOpen}
@@ -952,13 +885,12 @@ function FileSessionShell() {
 export function AppLayout() {
   const sidebar = useAutoCollapseSidebar();
   return (
-    // The sidebar keeps its state when a second file opens beside the first: people fold it themselves
-    // (ERD-007.4, owner's call D, 11 December 2026). It used to collapse to the icon rail and lock.
+    // The sidebar floats and is closed completely or open (ERD-014.2). Two open files close it, but never lock it.
     <SidebarProvider
       open={sidebar.open}
       onOpenChange={sidebar.onOpenChange}
       className="h-svh overflow-hidden"
-      style={{ "--sidebar-width": "17rem" } as React.CSSProperties}
+      style={{ "--sidebar-width": "16rem" } as React.CSSProperties}
     >
       <AIActionProvider>
         <FileSessionShell />

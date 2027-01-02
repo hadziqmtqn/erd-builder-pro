@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { useAuth } from '@/hooks/useAuth';
@@ -531,10 +532,12 @@ export const BackupsView = () => {
       </div>
 
       <div className="px-6 pt-3 pb-3 border-b shrink-0">
-        <div className="flex gap-1 bg-muted border border-border rounded-lg p-1 w-fit">
-          <button onClick={() => setTab("histories")} className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${_tab === "histories" ? "bg-card text-foreground shadow-segment" : "text-muted-foreground hover:text-foreground"}`}>Histories</button>
-          <button onClick={() => setTab("settings")} className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${_tab === "settings" ? "bg-card text-foreground shadow-segment" : "text-muted-foreground hover:text-foreground"}`}>Settings</button>
-        </div>
+        <Tabs value={_tab} onValueChange={value => setTab(value as typeof _tab)}>
+          <TabsList aria-label="Backup sections">
+            <TabsTrigger value="histories">Histories</TabsTrigger>
+            <TabsTrigger value="settings">Settings</TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
 
       {_tab === "settings" && (

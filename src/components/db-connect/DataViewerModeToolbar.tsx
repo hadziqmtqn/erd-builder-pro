@@ -1,7 +1,7 @@
 import { Columns, PanelRightOpen, RefreshCw, Search, TableIcon, TerminalSquare } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 export type DataViewerMode = 'data' | 'erd' | 'query';
 
@@ -26,23 +26,11 @@ function DriverBadge({ dbType }: { dbType?: string | null }) {
 export function DataViewerModeToolbar({ activeMode, dbType, onModeChange }: DataViewerModeToolbarProps) {
   return (
     <div className="flex items-center justify-between gap-3 px-3 py-1.5 border-b bg-pane shrink-0">
-      <div className="flex items-center gap-1">
-        {modes.map(({ value, label, icon: Icon }) => (
-          <button
-            key={value}
-            onClick={() => onModeChange(value)}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors',
-              activeMode === value
-                ? 'bg-accent text-accent-foreground shadow-segment'
-                : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-            )}
-          >
-            <Icon className="w-3.5 h-3.5" />
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs value={activeMode} onValueChange={value => onModeChange(value as DataViewerMode)}>
+        <TabsList aria-label="DB Client views">
+          {modes.map(({ value, label, icon: Icon }) => <TabsTrigger key={value} value={value}><Icon />{label}</TabsTrigger>)}
+        </TabsList>
+      </Tabs>
       {activeMode === 'data' && (
         <div className="flex items-center gap-1">
           <DriverBadge dbType={dbType} />

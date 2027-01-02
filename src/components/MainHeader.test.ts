@@ -35,7 +35,7 @@ describe('COL-009 AI Assistant header button', () => {
     const { button } = render({ open: true });
     expect(button).toContain('aria-keyshortcuts="Meta+J"');
     expect(button).toContain('aria-pressed="true"');
-    expect(button).toContain('class="sr-only sm:not-sr-only">AI Assistant</span>');
+    expect(button).toContain('class="max-lg:sr-only"><span class="sr-only">AI </span>Assistant</span>');
   });
 
   it('shows the answering spinner only while the panel is closed', () => {

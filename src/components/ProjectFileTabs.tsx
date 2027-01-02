@@ -1,49 +1,46 @@
-import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './ui/tooltip'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ProjectTabsContext } from '@/contexts/ProjectTabsContext'
-import { Popover, PopoverTrigger, PopoverContent } from './ui/popover'
-import { Button } from './ui/button'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { ProjectTabsContext } from '@/contexts/ProjectTabsContext'
 import { useFilePanes } from '@/contexts/FilePanesContext'
-import { createdPaneFile, createInFilePane, type PaneFile } from '@/lib/file-panes'
-import { ProjectFileTabButton } from './ProjectFileTabButton'
+import { projectPath } from '@/hooks/useFileActions'
+import { createdPaneFile, createInFilePane, paneKey } from '@/lib/file-panes'
+import { isTrashed, trashVersion, useTrashVersion } from '@/lib/trashed-files'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
-import { Input } from '@/components/ui/input'
 import { apiFetch } from '@/lib/api'
+import { copyText } from '@/lib/clipboard'
+import { splitBlockedReason } from '@/lib/file-tabs'
+import { rememberFiles } from '@/lib/known-files'
 import { localPersistence } from '@/lib/localPersistence'
-import { cn } from '@/lib/utils'
-import { FILE_TYPE_LOOK } from '@/lib/file-type-look'
+import { notify } from '@/lib/notify'
+import { markFileUsed } from '@/lib/recent-files'
+import { FileTabBar } from './file-tabs/FileTabBar'
+import { ProjectFileSheets } from './file-tabs/ProjectFileSheets'
+import { NEW_FILE_NAME, type NewFileType, type ProjectTab } from './file-tabs/types'
 
 type FeatureTab = 'notes' | 'erd' | 'flowchart' | 'drawings' | 'db-client'
-type CreateFileType = Exclude<FeatureTab, 'db-client'>
 
-const FEATURES: { id: FeatureTab; label: string; icon: React.ElementType; route: string }[] = [
-  { id: 'notes', label: 'Notes', icon: FILE_TYPE_LOOK.notes.icon, route: '/notes' },
-  { id: 'erd', label: 'ERD Builder', icon: FILE_TYPE_LOOK.erd.icon, route: '/diagrams' },
-  { id: 'db-client', label: 'DB Client', icon: FILE_TYPE_LOOK['db-client'].icon, route: '/db-client' },
-  { id: 'flowchart', label: 'Flowchart', icon: FILE_TYPE_LOOK.flowchart.icon, route: '/flowcharts' },
-  { id: 'drawings', label: 'Drawings', icon: FILE_TYPE_LOOK.drawings.icon, route: '/drawings' },
-]
+const ROUTES: Record<FeatureTab, string> = { notes: '/notes', erd: '/diagrams', 'db-client': '/db-client', flowchart: '/flowcharts', drawings: '/drawings' }
+const PATH_LABELS: Record<FeatureTab, string> = { notes: 'Notes', erd: 'ERD Builder', 'db-client': 'DB Client', flowchart: 'Flowcharts', drawings: 'Drawings' }
 
 const getFileName = (file: any) => file.title || file.name || 'Untitled'
 const getFileUid = (file: any) => file.uid || file.id
 const getCreatedTime = (file: any) => new Date(file.created_at || file.createdAt || 0).getTime()
 const WORKSPACE_TABS_CACHE_MS = 30_000
-export type WorkspaceFile = { type: FeatureTab; uid: string; title: string; createdAt?: string }
-type ProjectFileTab = { file: any; type: FeatureTab }
+export type WorkspaceFile = { type: FeatureTab; uid: string; title: string; createdAt?: string; updatedAt?: string }
 const workspaceTabsCache = new Map<string, { expiresAt: number; files: WorkspaceFile[] }>()
 const workspaceTabsRequests = new Map<string, Promise<{ files: WorkspaceFile[] }>>()
 
 const toWorkspaceFile = (file: any, type: FeatureTab): WorkspaceFile | null => {
   const uid = file?.uid ?? file?.id
   if (uid == null) return null
+  const changed = file.updated_at ?? file.updatedAt
   return {
     type,
     uid: String(uid),
     title: getFileName(file),
     createdAt: file.created_at ?? file.createdAt,
+    ...(changed ? { updatedAt: changed } : {}),
   }
 }
 
@@ -74,7 +71,8 @@ export function mergeProjectFiles(...groups: WorkspaceFile[][]): WorkspaceFile[]
 
 async function loadWorkspaceTabs(projectId: string | number, userId: string | number) {
   const projectKey = String(projectId)
-  const cacheKey = `${userId}:${projectKey}`
+  // A list from before the last change of the Trash is too old.
+  const cacheKey = `${userId}:${projectKey}:${trashVersion()}`
   const cached = workspaceTabsCache.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) return cached
   const pending = workspaceTabsRequests.get(cacheKey)
@@ -101,44 +99,39 @@ interface Props {
 export function ProjectFileTabs({ currentView, currentFile, host = false }: Props) {
   const tabsTarget = useContext(ProjectTabsContext)
   const panes = useFilePanes()
-  const [createOpen, setCreateOpen] = useState(false)
-  const [createType, setCreateType] = useState<CreateFileType>('notes')
-  const [newName, setNewName] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [isCreating, setIsCreating] = useState(false)
   const [workspaceResult, setWorkspaceResult] = useState<{ projectKey: string; files: WorkspaceFile[] }>({
     projectKey: '', files: [],
   })
-  const inputRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
+  const trashCount = useTrashVersion()
+  const workspace = useWorkspace()
   const {
-    user, isGuest, isPublicView,
+    user, isGuest, isPublicView, isOnline, projects,
     activeProjectId, notes, diagrams, drawings, flowcharts,
     activeDiagram, activeNote, activeDrawing, activeFlowchart,
     activeDiagramId, activeNoteUid, activeDrawingId, activeFlowchartId,
-    handleDiagramSelect,
+    handleDiagramSelect, updateDiagram, updateNote, updateDrawing, updateFlowchart,
     handleSidebarDiagramCreate, handleSidebarNoteCreate,
     handleSidebarDrawingCreate, handleSidebarFlowchartCreate,
-  } = useWorkspace()
+  } = workspace
 
-  useEffect(() => {
-    if (createOpen) setTimeout(() => inputRef.current?.focus(), 0)
-  }, [createOpen, createType])
+  const activeFile = currentFile ?? (currentView === 'notes'
+    ? activeNote
+    : currentView === 'erd'
+      ? activeDiagram
+      : currentView === 'flowchart'
+        ? activeFlowchart
+        : activeDrawing)
 
   const projectId = useMemo((): string | number | null => {
     // A public link shows one file, not the Project it belongs to (BUG-142).
     if (isPublicView) return null
-    const activeFile = currentFile ?? (currentView === 'notes'
-      ? activeNote
-      : currentView === 'erd'
-        ? activeDiagram
-        : currentView === 'flowchart'
-          ? activeFlowchart
-          : activeDrawing)
     return activeFile?.project_id ?? activeFile?.projectId
       ?? (activeProjectId && activeProjectId !== 'all' ? activeProjectId : searchParams.get('pid'))
-  }, [isPublicView, activeProjectId, activeNote, activeDiagram, activeFlowchart, activeDrawing, currentFile, currentView, searchParams])
+  }, [isPublicView, activeProjectId, activeFile, searchParams])
 
   const projectKey = projectId == null ? '' : String(projectId)
   const workspaceFiles = workspaceResult.projectKey === projectKey ? workspaceResult.files : []
@@ -183,21 +176,20 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
 
     loadFiles()
     return () => { cancelled = true }
-  }, [projectId, isGuest, user?.id])
+  }, [projectId, isGuest, user?.id, trashCount])
 
-  const projectFiles = useMemo(() => {
+  const projectFiles = useMemo((): ProjectTab[] => {
     if (!projectId) return []
-    const activeFile = currentFile ?? (currentView === 'notes'
-      ? activeNote
-      : currentView === 'erd'
-        ? activeDiagram
-        : currentView === 'flowchart'
-          ? activeFlowchart
-          : activeDrawing)
     const activeEntry = activeFile ? toWorkspaceFile(activeFile, currentView) : null
-    return mergeProjectFiles(workspaceFiles, localProjectFiles, activeEntry ? [activeEntry] : [])
-      .map(file => ({ file, type: file.type } satisfies ProjectFileTab))
-  }, [projectId, workspaceFiles, localProjectFiles, currentView, currentFile, activeNote, activeDiagram, activeFlowchart, activeDrawing])
+    const entries = activeEntry ? [activeEntry] : []
+    // The name of a file that is still loading may not be known yet; the one of a list is better then.
+    const isNamed = Boolean(activeFile?.title || activeFile?.name)
+    const isLeft = (file: WorkspaceFile) => !isTrashed(`${file.type}:${file.uid}`)
+    return mergeProjectFiles(isNamed ? [] : entries, workspaceFiles.filter(isLeft), localProjectFiles.filter(isLeft), isNamed ? entries : []).map(({ type, uid, title, updatedAt, ...row }) => ({
+      key: `${type}:${uid}`, type, uid, title, updatedAt: updatedAt ?? (row as { updated_at?: string }).updated_at,
+      pane: type === 'db-client' ? null : { type, uid, title, projectId: String(projectId) },
+    }))
+  }, [projectId, workspaceFiles, localProjectFiles, currentView, activeFile, trashCount])
 
   const activeUid = currentFile ? getFileUid(currentFile) : currentView === 'notes'
     ? activeNoteUid
@@ -206,190 +198,77 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
       : currentView === 'flowchart'
         ? activeFlowchart?.uid || activeFlowchartId
         : activeDrawing?.uid || activeDrawingId
+  const activeKey = panes?.files.length ? panes.focused : `${currentView}:${activeUid}`
+  const open = panes?.files.length ? panes.files.map(paneKey) : [activeKey]
+  const isShown = Boolean(projectId) && (host || !panes)
 
-  const navigateTo = (type: FeatureTab, file: any) => {
-    if (panes && type !== 'db-client') {
-      panes.select({ type, uid: String(getFileUid(file)), title: getFileName(file), projectId: String(projectId) })
+  useEffect(() => { if (isShown && activeUid) markFileUsed(activeKey) }, [isShown, activeKey, activeUid])
+  // The row of a file can then show its name before its content is there.
+  useEffect(() => {
+    if (!isShown) return
+    for (const { type, uid, title } of projectFiles) if (type !== 'db-client') rememberFiles(type, [{ uid, title, project_id: projectId }])
+  }, [isShown, projectFiles, projectId])
+
+  const select = (file: ProjectTab) => {
+    if (panes && file.pane) {
+      panes.select(file.pane)
       return
     }
-    if (type === 'erd') {
-      void handleDiagramSelect(String(getFileUid(file)))
+    if (file.type === 'erd') {
+      void handleDiagramSelect(file.uid)
       return
     }
-    const feature = FEATURES.find(item => item.id === type)
-    if (!feature) return
-    const params = new URLSearchParams({ pid: String(projectId) })
-    navigate(`${feature.route}/${getFileUid(file)}?${params}`)
+    navigate(`${ROUTES[file.type]}/${file.uid}?${new URLSearchParams({ pid: String(projectId) })}`)
   }
 
-  const handleCreate = async () => {
-    const name = newName.trim()
-    if (!name || creating || !projectId) return
-    setCreating(true)
+  const create = useCallback(async (type: NewFileType) => {
+    if (isCreating || !projectId) return
+    setIsCreating(true)
     try {
       const pid = String(projectId)
-      const type = createType
-      const created = await createInFilePane(pid, options => {
+      const name = NEW_FILE_NAME[type]
+      await createInFilePane(pid, options => {
         if (type === 'notes') return handleSidebarNoteCreate(name, pid, options)
         if (type === 'erd') return handleSidebarDiagramCreate(name, pid, options)
         if (type === 'flowchart') return handleSidebarFlowchartCreate(name, pid, options)
         return handleSidebarDrawingCreate(name, pid, options)
-      }, record => createdPaneFile(type === 'notes' || type === 'erd' || type === 'flowchart' ? type : 'drawings', record, pid))
-      // Cancelled choice of the open file to replace: keep the form so the name is not lost.
-      if (!created) return
-      setCreateOpen(false)
-      setNewName('')
+      }, record => createdPaneFile(type, record, pid))
     } finally {
-      setCreating(false)
+      setIsCreating(false)
     }
-  }
+  }, [isCreating, projectId, handleSidebarNoteCreate, handleSidebarDiagramCreate, handleSidebarFlowchartCreate, handleSidebarDrawingCreate])
 
-  // The strip scrolls sideways when a Project has more files than fit; the arrows only show when there is more to reach.
+  if (!isShown) return null
+
+  const project = projects.find((item: any) => String(item.id) === String(projectId))
+  const projectName = project?.name ?? 'this project'
   // Files that can open in split view; DB Client does not (ERD-007.4).
-  const splitFileCount = projectFiles.filter(item => item.type !== 'db-client').length
-  const stripRef = useRef<HTMLDivElement>(null)
-  const [reach, setReach] = useState({ before: false, after: false })
-  const measureReach = useCallback(() => {
-    const strip = stripRef.current
-    if (!strip) return
-    const before = strip.scrollLeft > 1
-    const after = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1
-    setReach(prev => (prev.before === before && prev.after === after ? prev : { before, after }))
-  }, [])
-
-  useEffect(() => {
-    const strip = stripRef.current
-    if (!strip) return
-    const revealActive = () => {
-      const active = strip.querySelector<HTMLElement>('[aria-current="page"]')
-      if (active) {
-        const tab = active.getBoundingClientRect()
-        const box = strip.getBoundingClientRect()
-        if (tab.left < box.left) strip.scrollLeft -= box.left - tab.left + 8
-        else if (tab.right > box.right) strip.scrollLeft += Math.min(tab.right - box.right + 8, tab.left - box.left)
-      }
-      measureReach()
-    }
-    revealActive()
-    // Older WebViews have no ResizeObserver; the window size is then the only change that needs a new measurement.
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', revealActive)
-      return () => window.removeEventListener('resize', revealActive)
-    }
-    const observer = new ResizeObserver(revealActive)
-    observer.observe(strip)
-    return () => observer.disconnect()
-  }, [activeUid, projectFiles.length, measureReach, tabsTarget])
-
-  const scrollStrip = (direction: -1 | 1) => {
-    const strip = stripRef.current
-    if (strip) strip.scrollBy({ left: direction * Math.max(strip.clientWidth * 0.6, 160), behavior: 'smooth' })
+  const splitBlocked = panes?.canSplit ? splitBlockedReason(!panes.desktop, projectFiles.filter(file => file.pane).length < 2) : null
+  const split = (file: ProjectTab) => {
+    // A tooltip does not show on touch, so a tap on a blocked button says why.
+    if (splitBlocked) notify.info(splitBlocked)
+    else if (file.pane) panes?.open(file.pane)
   }
+  const rename = (name: string) => {
+    if (currentView === 'erd') void updateDiagram(activeFile.id, name)
+    else if (currentView === 'notes') void updateNote(activeFile.uid ?? activeFile.id, name)
+    else if (currentView === 'flowchart') void updateFlowchart(activeFile.uid ?? activeFile.id, name)
+    else if (currentView === 'drawings') void updateDrawing(activeFile.uid ?? activeFile.id, name)
+  }
+  const canRename = currentView !== 'db-client' && isOnline && activeFile?.id != null && !workspace.isReadOnlyFile(activeFile)
+  const copyPath = async (file: ProjectTab) => {
+    if (await copyText(`${PATH_LABELS[file.type]} > ${projectName} > ${file.title}`)) notify.success('File path copied')
+    else notify.error('The path was not copied', { description: 'Your browser did not allow it.' })
+  }
+  const seeAll = () => navigate(projectPath(project))
+  const isOpen = (file: ProjectTab) => open.includes(file.key)
 
-  if (!projectId || (panes && !host) || !tabsTarget) return null
-
-  return createPortal(
-    <nav aria-label="Project files" className="flex w-full min-w-0 items-center gap-1 py-1">
-      <div className="relative min-w-0 flex-1">
-        {reach.before && (
-          <button
-            type="button"
-            onClick={() => scrollStrip(-1)}
-            className="absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r from-pane from-60% to-transparent pl-0.5 pr-3 text-muted-foreground hover:text-foreground"
-            aria-label="Scroll files left"
-          >
-            <ChevronLeft className="size-4" />
-          </button>
-        )}
-        {reach.after && (
-          <button
-            type="button"
-            onClick={() => scrollStrip(1)}
-            className="absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l from-pane from-60% to-transparent pl-3 pr-0.5 text-muted-foreground hover:text-foreground"
-            aria-label="Scroll files right"
-          >
-            <ChevronRight className="size-4" />
-          </button>
-        )}
-        <div
-          ref={stripRef}
-          onScroll={measureReach}
-          onWheel={(event) => {
-            // A mouse wheel only moves vertically; let it move the strip sideways.
-            if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY
-          }}
-          className="overflow-x-auto overflow-y-hidden scrollbar-hide"
-        >
-          <div className="flex w-max items-center justify-start gap-0.5 py-1">
-          {projectFiles.map(({ file, type }) => {
-            const feature = FEATURES.find(item => item.id === type)!
-            const Icon = feature.icon
-            const uid = getFileUid(file)
-            const pane: PaneFile | null = type === 'db-client' ? null : { type, uid: String(uid), title: getFileName(file), projectId: String(projectId) }
-            return (
-              <ProjectFileTabButton key={`${type}-${uid}`} file={pane} title={getFileName(file)} feature={feature.label} icon={Icon} iconClassName={FILE_TYPE_LOOK[type].color}
-                active={currentView === type && String(activeUid) === String(uid)} alone={splitFileCount < 2} onSelect={() => navigateTo(type, file)} />
-            )
-          })}
-          </div>
-        </div>
-      </div>
-
-      <Popover open={createOpen} onOpenChange={open => { setCreateOpen(open); if (!open) setNewName('') }}>
-        <TooltipProvider><Tooltip>
-          <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
-            <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Create file"><Plus /></Button>} />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Create file</TooltipContent>
-        </Tooltip></TooltipProvider>
-        <PopoverContent align="end" className="w-72 max-w-[calc(100vw-1rem)] overflow-hidden p-0">
-            <div className="max-h-56 overflow-y-auto p-1">
-              {FEATURES.filter(feature => feature.id !== 'db-client').map(feature => {
-                const Icon = feature.icon
-                return (
-                  <button
-                    key={feature.id}
-                    onClick={() => setCreateType(feature.id as CreateFileType)}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent",
-                      createType === feature.id && "bg-accent text-accent-foreground"
-                    )}
-                  >
-                    <Icon className={cn("size-4", FILE_TYPE_LOOK[feature.id].color)} />
-                    <span className="flex-1">{feature.label}</span>
-                    {createType === feature.id && <Check className="size-4" />}
-                  </button>
-                )
-              })}
-            </div>
-
-            <div className="sticky bottom-0 flex gap-2 border-t bg-popover p-2">
-              <Input
-                aria-label="New file name"
-                ref={inputRef}
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleCreate()
-                  if (e.key === 'Escape') {
-                    setCreateOpen(false)
-                    setNewName('')
-                  }
-                }}
-                placeholder="New file name"
-                className="h-8 text-xs"
-                disabled={creating}
-              />
-              <button
-                onClick={handleCreate}
-                disabled={!newName.trim() || creating}
-                className="h-8 shrink-0 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
-              >
-                Create
-              </button>
-            </div>
-        </PopoverContent>
-      </Popover>
-    </nav>, tabsTarget
-  )
+  return <>
+    {tabsTarget && createPortal(
+      <FileTabBar files={projectFiles} open={open} active={activeKey} projectName={projectName} splitBlocked={splitBlocked} isCreating={isCreating}
+        onSelect={select} onSplit={split} onRename={canRename ? rename : undefined} onCopyPath={file => void copyPath(file)} onCreate={isOnline ? type => void create(type) : undefined} onSeeAll={seeAll} />,
+      tabsTarget,
+    )}
+    <ProjectFileSheets projectName={projectName} files={projectFiles} isOpen={isOpen} onPick={select} onSeeAll={seeAll} onCreate={type => void create(type)} />
+  </>
 }

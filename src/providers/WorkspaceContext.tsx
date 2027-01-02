@@ -4,7 +4,8 @@ import { BroadcastMessageType } from '../hooks/useBroadcastChannel';
 import { Entity, AppView, Project } from '../types';
 import type { FileAccessRole } from '@/lib/fileOwnership';
 import type { FileLoadFailure } from '@/lib/file-load';
-import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
+import type { FailedSaves } from '@/lib/failed-saves';
+import type { FollowedWaitingEditRef } from '@/hooks/useWaitingTableEdit';
 import type { OpenFileEdits } from '@/lib/open-file-edits';
 
 export interface FlowchartExportHandler {
@@ -126,7 +127,7 @@ export interface WorkspaceContextValue {
   noteEdits: OpenFileEdits;
   flowchartEdits: OpenFileEdits;
   handleEntityUpdate: (entity: Entity, options?: { immediate?: boolean }) => Promise<void | boolean>;
-  waitingTableEditRef: WaitingEditRef;
+  waitingTableEditRef: FollowedWaitingEditRef;
 
   // Sidebar
   handleSidebarDiagramCreate: (title: string, projectId?: string | null, options?: { silent?: boolean }) => Promise<any>;
@@ -135,13 +136,9 @@ export interface WorkspaceContextValue {
   handleSidebarFlowchartCreate: (title: string, projectId?: string | null, options?: { silent?: boolean }) => Promise<any>;
   handleSidebarProjectCreate: (name: string) => Promise<Project | null>;
   handleSidebarProjectUpdate: (id: any, data: any) => Promise<void>;
-  handleSidebarProjectDelete: (id: any) => Promise<void>;
+  handleSidebarProjectDelete: (id: any) => Promise<true | string>;
 
   // Modals
-  isMoveToTrashAlertOpen: boolean;
-  setIsMoveToTrashAlertOpen: (open: boolean) => void;
-  isDeleteAlertOpen: boolean;
-  setIsDeleteAlertOpen: (open: boolean) => void;
   isRenameDialogOpen: boolean;
   setIsRenameDialogOpen: (open: boolean) => void;
   isDuplicateDialogOpen: boolean;
@@ -168,8 +165,6 @@ export interface WorkspaceContextValue {
   setCreateDialogView: (v: string) => void;
   editDialogNote: any;
   setEditDialogNote: (n: any) => void;
-  tableDeleteDoc: any;
-  setTableDeleteDoc: (d: any) => void;
 
   // Settings Modal
   isSettingsOpen: boolean;
@@ -183,7 +178,6 @@ export interface WorkspaceContextValue {
   resolvedTheme: 'light' | 'dark';
 
   // Header
-  handleHeaderDelete: () => void;
   handleHeaderRename: () => void;
   handleHeaderSettingsSaved: () => void;
   handleHeaderExportSQL: (dialect: 'postgresql' | 'mysql') => void;
@@ -245,6 +239,8 @@ export interface WorkspaceContextValue {
   triggerDebouncedSync: () => void;
   broadcastMessage: (type: BroadcastMessageType, entityType: string, id: string | number) => void;
   setIsLocalSaving: (v: boolean) => void;
+  /** The edits of this workspace that the browser refused to store. */
+  failedSaves: FailedSaves;
   hasPendingSyncs: boolean;
   syncError: boolean;
   isInstallable: boolean;
@@ -266,7 +262,7 @@ export interface WorkspaceContextValue {
   fetchTrash: () => Promise<void>;
 
   // Perm delete
-  confirmPermanentDelete: () => Promise<void>;
+  confirmPermanentDelete: () => Promise<boolean | string>;
 
   // CRUD
   saveDiagram: (

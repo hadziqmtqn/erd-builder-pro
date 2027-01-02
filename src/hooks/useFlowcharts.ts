@@ -214,7 +214,6 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
         setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
         setFlowchartsTotal(prev => Math.max(0, prev - 1));
         if (matchesFlowchartId(flowchart, String(activeFlowchartId))) setActiveFlowchartId(null);
-        toast.success('Flowchart moved to local trash');
       }
       return !!flowchart;
     }
@@ -227,7 +226,6 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
         setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
         setFlowchartsTotal(prev => Math.max(0, prev - 1));
         if (flowchart && matchesFlowchartId(flowchart, String(activeFlowchartId))) setActiveFlowchartId(null);
-        toast.success('Flowchart moved to trash');
         return true;
       }
     } catch (err) {}
@@ -332,8 +330,7 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
       await localPersistence.deleteResource(resourceId);
       await localPersistence.clearDraft(DraftType.FLOWCHART, draftId);
       setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
-      toast.success('Flowchart permanently deleted from local');
-      return;
+      return true;
     }
 
     try {
@@ -342,9 +339,10 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
       const res = await apiFetch(`/api/flowcharts/${identifier}/permanent`, { method: 'DELETE' });
       if (res.ok) {
         setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
-        toast.success('Flowchart permanently deleted');
+        return true;
       }
-    } catch (err) {}
+    } catch { /* The dialog says that nothing was deleted. */ }
+    return false;
   };
 
   /** False when it did not open the file: another one was opened meanwhile, or `flowchartLoadFailure` says why. */

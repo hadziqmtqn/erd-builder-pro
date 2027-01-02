@@ -17,11 +17,9 @@ import {
   type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Plus, Loader2, Undo2, Redo2, Move, LayoutGrid, Eraser, Trash2 } from 'lucide-react';
+import { Plus, Undo2, Redo2, Move, LayoutGrid, Eraser, Trash2 } from 'lucide-react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem } from '@/components/ui/context-menu';
-import ConfirmModal from '@/components/ConfirmModal';
 import { applySelectChanges, newSymbolPosition, normalizeFlowchartCanvas } from '@/lib/flowchart-canvas';
 import {
   Select,
@@ -36,6 +34,9 @@ import { useFlowchartHistoryShortcuts } from '@/hooks/useFlowchartHistoryShortcu
 
 import FlowchartNode, { FlowchartNodeActions, FlowchartNodeData } from '../FlowchartNode';
 import { FlowchartEmptyHint } from '../flowchart/FlowchartEmptyHint';
+import { FileCanvas } from '@/components/FileCanvas';
+import { OpeningFile } from '@/components/OpeningFile';
+import { ALWAYS_RENDERED_NODES } from '@/lib/canvas-limits';
 import { DEFAULT_FLOWCHART_COLOR } from '../flowchart/flowchartColors';
 import { Flowchart } from '@/types';
 import { AddSymbolModal } from '../flowchart/AddSymbolModal';
@@ -48,6 +49,7 @@ import { previewFlowchartContent, applyInsertBetween, clearParseCache, Flowchart
 import { FlowchartPreviewModal } from '@/components/flowchart/FlowchartPreviewModal';
 import { FlowchartExportModal } from '@/components/flowchart/FlowchartExportModal';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
+import { deletedToo, useUndoToast } from '@/hooks/useUndoToast';
 import { autoLayoutFlowchart } from '@/lib/autoLayoutFlowchart';
 import { isPendingFlowchartTarget, PENDING_FLOWCHART_EVENT, PENDING_FLOWCHART_TARGET } from '@/lib/pending-flowchart';
 import { onReplacedContent } from '@/lib/open-file-edits';
@@ -102,11 +104,9 @@ const FlowchartCanvas = React.memo(({
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, zoom: 1 });
   const [isAddingNode, setIsAddingNode] = useState(false);
-  const [isClearingCanvas, setIsClearingCanvas] = useState(false);
   // Symbols marked with Shift+drag, kept apart from selectedNodeId because that one opens Symbol Properties.
   const [boxSelectedIds, setBoxSelectedIds] = useState<string[]>([]);
   const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
-  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [pendingPreview, setPendingPreview] = useState<FlowchartApplyResult | null>(null);
   const [exportPreview, setExportPreview] = useState<{ nodes: Node<FlowchartNodeData>[]; edges: Edge[]; filename: string } | null>(null);
   const [newNodeData, setNewNodeData] = useState<FlowchartNodeData>({
@@ -126,7 +126,8 @@ const FlowchartCanvas = React.memo(({
   const nodesRef = React.useRef(nodes);
   const edgesRef = React.useRef(edges);
   const emptySetRef = React.useRef(new Set<string>());
-  const { takeSnapshot, undo, redo, canUndo, canRedo, clearHistory } = useUndoRedo();
+  const undoToast = useUndoToast();
+  const { takeSnapshot, undo, redo, canUndo, canRedo, clearHistory } = useUndoRedo(undoToast.forget);
   const { flowchartEdits } = useWorkspace();
   const pendingApplyModeRef = React.useRef<'append' | 'insert' | 'replace'>('append');
 
@@ -144,6 +145,7 @@ const FlowchartCanvas = React.memo(({
     setNodes(previous.nodes);
     setEdges(previous.edges);
   }, [undo, setNodes, setEdges]);
+  undoToast.undoRef.current = handleUndo;
   const handleRedo = useCallback(() => {
     const next = redo(nodesRef.current, edgesRef.current);
     if (!next) return;
@@ -166,7 +168,7 @@ const FlowchartCanvas = React.memo(({
 
   // ── Derived (guaranteed stable number of hooks) ──
   const showLoader = isLoading && (!activeFlowchart || !activeFlowchart.data);
-  useFlowchartHistoryShortcuts(!isReadOnly && !showLoader && !isAddingNode && !isClearingCanvas && !pendingDeleteIds && !selectedNodeId && !selectedEdgeId && !pendingPreview && !exportPreview, handleUndo, handleRedo);
+  useFlowchartHistoryShortcuts(!isReadOnly && !showLoader && !isAddingNode && !selectedNodeId && !selectedEdgeId && !pendingPreview && !exportPreview, handleUndo, handleRedo);
 
   // Applied AI content keeps the canvas from later loads, but not from a version that takes its place (BUG-191).
   const flowchartUid = String(activeFlowchart?.uid ?? activeFlowchartId);
@@ -354,11 +356,18 @@ const FlowchartCanvas = React.memo(({
     );
   };
 
-  const deleteNodes = (targetIds: string[]) => {
-    if (targetIds.length === 0) return;
+  /** `title` says what was deleted when it was not just these symbols. */
+  const deleteNodes = (targetIds: string[], title?: string) => {
+    const symbols = nodesRef.current.filter(node => targetIds.includes(node.id));
+    if (symbols.length === 0) return;
     takeSnapshot(nodesRef.current, edgesRef.current);
+    const nextEdges = edgesRef.current.filter(e => !targetIds.includes(e.source) && !targetIds.includes(e.target));
+    const connectors = deletedToo(edgesRef.current.length - nextEdges.length, 'connector');
     setNodes((nds) => nds.filter(n => !targetIds.includes(n.id)));
     setEdges((eds) => eds.filter(e => !targetIds.includes(e.source) && !targetIds.includes(e.target)));
+    if (title) undoToast.tell(title, 'deleted', [`${symbols.length} symbol${symbols.length === 1 ? '' : 's'}`, connectors].filter(Boolean).join(', '));
+    else if (symbols.length === 1) undoToast.tell(symbols[0].data.label?.trim() || 'Symbol', 'deleted', connectors);
+    else undoToast.tell('', `${symbols.length} symbols deleted`, connectors);
     setBoxSelectedIds((ids) => ids.filter(id => !targetIds.includes(id)));
     if (selectedNodeId && targetIds.includes(selectedNodeId)) setSelectedNodeId(null);
   };
@@ -367,20 +376,23 @@ const FlowchartCanvas = React.memo(({
     if (selectedNodeId) deleteNodes([selectedNodeId]);
   };
 
+  const deleteNodesRef = React.useRef(deleteNodes);
+  deleteNodesRef.current = deleteNodes;
+
   // A symbol inside a Shift+drag selection deletes the whole selection; any other symbol deletes only itself.
   const boxSelectedIdsRef = React.useRef(boxSelectedIds);
   boxSelectedIdsRef.current = boxSelectedIds;
   const nodeActions = useMemo(() => isReadOnly || companionMode ? {} : {
-    requestDelete: (id: string) => {
+    requestDelete: (target: string | string[]) => {
+      if (Array.isArray(target)) return deleteNodesRef.current(target);
       const box = boxSelectedIdsRef.current;
-      setPendingDeleteIds(box.length > 1 && box.includes(id) ? box : [id]);
+      deleteNodesRef.current(box.length > 1 && box.includes(target) ? box : [target]);
     },
   }, [isReadOnly, companionMode]);
 
   const deleteGroup = () => {
     const node = nodes.find(n => n.id === selectedNodeId);
     if (!node || !node.data.section) return;
-    takeSnapshot(nodesRef.current, edgesRef.current);
     const section = node.data.section;
 
     // Find all Start nodes with this section title
@@ -400,19 +412,20 @@ const FlowchartCanvas = React.memo(({
       }
     }
 
-    const idsToDelete = [...connectedIds];
-    setNodes((nds) => nds.filter(n => !idsToDelete.includes(n.id)));
-    setEdges((eds) => eds.filter(e => !idsToDelete.includes(e.source) && !idsToDelete.includes(e.target)));
+    deleteNodes([...connectedIds], section);
     setSelectedNodeId(null);
   };
 
   const deleteEdge = () => {
     if (!selectedEdgeId) return;
     takeSnapshot(nodesRef.current, edgesRef.current);
+    const gone = edgesRef.current.find(e => e.id === selectedEdgeId);
     const nextEdges = edgesRef.current.filter(e => e.id !== selectedEdgeId);
     setEdges(nextEdges);
     handleFlowchartChangeRef.current(nodesRef.current, nextEdges);
     setSelectedEdgeId(null);
+    const label = (id: string) => nodesRef.current.find(node => node.id === id)?.data.label?.trim() || 'the symbol';
+    undoToast.tell('', 'Connector deleted', gone ? `${label(gone.source)} and ${label(gone.target)} stay` : undefined);
   };
 
   const clearCanvas = () => {
@@ -423,7 +436,7 @@ const FlowchartCanvas = React.memo(({
     setNodes([]);
     setEdges([]);
     handleFlowchartChangeRef.current([], []);
-    setIsClearingCanvas(false);
+    undoToast.tell('', 'Canvas cleared');
   };
 
   // Track modal editing state to prevent auto-save while a property dialog is open
@@ -858,15 +871,12 @@ const FlowchartCanvas = React.memo(({
   // ── EARLY RETURN (setelah semua hooks) ──
   if (showLoader) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-        <Loader2 className="w-6 h-6 text-primary animate-spin" />
-        <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading flowchart...</p>
-      </div>
+      <OpeningFile name={activeFlowchart?.title} />
     );
   }
 
   return (
-    <Card className="w-full h-full border rounded-xl bg-background flex flex-col overflow-hidden relative py-0 shadow-none">
+    <FileCanvas>
       <PrepareCommentAnchor prepare={prepareAnchor} />
 
       {!isReadOnly && (
@@ -914,7 +924,7 @@ const FlowchartCanvas = React.memo(({
             <Button onClick={handleRedo} disabled={!canRedo} size={isMobile ? 'sm' : 'icon'} variant="ghost" aria-label="Redo" aria-keyshortcuts="Control+Shift+z Meta+Shift+z" className={isMobile ? 'rounded-full h-8.5 w-8.5 p-0 cursor-pointer' : 'rounded-full'} title="Redo (Ctrl/Cmd+Shift+Z)">
               <Redo2 className="w-4 h-4" />
             </Button>
-            <Button onClick={() => setIsClearingCanvas(true)} disabled={nodes.length === 0 && edges.length === 0} size="icon" variant="ghost" className="rounded-full" aria-label="Clear Canvas" title="Clear Canvas">
+            <Button onClick={clearCanvas} disabled={nodes.length === 0 && edges.length === 0} size="icon" variant="ghost" className="rounded-full" aria-label="Clear Canvas" title="Clear Canvas">
               <Eraser className="size-4" />
             </Button>
           </div>
@@ -945,16 +955,16 @@ const FlowchartCanvas = React.memo(({
             if (!nodeActions.requestDelete || selection.length === 0) return;
             setSelectionMenu({ x: event.clientX, y: event.clientY, ids: selection.map(node => node.id) });
           }}
-          // Delete/Backspace on a selection goes through the same confirmation instead of removing symbols at once.
+          // Delete/Backspace on a selection goes through the same function, so that Undo brings the connectors back too.
           onBeforeDelete={async ({ nodes: doomed }) => {
             if (doomed.length === 0) return true;
-            if (nodeActions.requestDelete) setPendingDeleteIds(doomed.map(node => node.id));
+            nodeActions.requestDelete?.(doomed.map(node => node.id));
             return false;
           }}
           fitView
           fitViewOptions={{ maxZoom: FIT_VIEW_MAX_ZOOM }}
           colorMode={resolvedTheme}
-          onlyRenderVisibleElements={true}
+          onlyRenderVisibleElements={nodes.length > ALWAYS_RENDERED_NODES}
           nodesDraggable={!isReadOnly}
           nodesConnectable={!isReadOnly}
           elementsSelectable={!isReadOnly || commentsEnabled}
@@ -974,7 +984,7 @@ const FlowchartCanvas = React.memo(({
               positionerClassName="z-[210]"
               anchor={{ getBoundingClientRect: () => DOMRect.fromRect({ x: selectionMenu.x, y: selectionMenu.y, width: 0, height: 0 }) }}
             >
-              <ContextMenuItem variant="destructive" onClick={() => { setPendingDeleteIds(selectionMenu.ids); setSelectionMenu(null); }}>
+              <ContextMenuItem variant="destructive" onClick={() => { deleteNodes(selectionMenu.ids); setSelectionMenu(null); }}>
                 <Trash2 aria-hidden="true" />
                 Delete {selectionMenu.ids.length} {selectionMenu.ids.length === 1 ? 'symbol' : 'symbols'}
               </ContextMenuItem>
@@ -1004,24 +1014,6 @@ const FlowchartCanvas = React.memo(({
 
       {!isReadOnly && (
         <>
-          <ConfirmModal
-            isOpen={!!pendingDeleteIds}
-            title={pendingDeleteIds && pendingDeleteIds.length > 1 ? `Delete ${pendingDeleteIds.length} Symbols?` : 'Delete Symbol?'}
-            message={pendingDeleteIds && pendingDeleteIds.length > 1
-              ? 'Connectors attached to these symbols are removed too. You can restore them with Undo.'
-              : 'Connectors attached to this symbol are removed too. You can restore it with Undo.'}
-            confirmText="Delete"
-            onConfirm={() => { if (pendingDeleteIds) deleteNodes(pendingDeleteIds); setPendingDeleteIds(null); }}
-            onCancel={() => setPendingDeleteIds(null)}
-          />
-          <ConfirmModal
-            isOpen={isClearingCanvas}
-            title="Clear Flowchart Canvas?"
-            message="Remove all symbols and connectors from this flowchart. You can restore them with Undo."
-            confirmText="Clear Canvas"
-            onConfirm={clearCanvas}
-            onCancel={() => setIsClearingCanvas(false)}
-          />
           <AddSymbolModal 
             isOpen={isAddingNode}
             onOpenChange={setIsAddingNode}
@@ -1076,7 +1068,7 @@ const FlowchartCanvas = React.memo(({
           onCancel={() => setExportPreview(null)}
         />
       )}
-    </Card>
+    </FileCanvas>
   );
 });
 

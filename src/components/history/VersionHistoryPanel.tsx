@@ -1,22 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format, formatDistanceToNow } from 'date-fns';
-import { Loader2, RotateCcw, X } from 'lucide-react';
+import { History, Loader2, RotateCcw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { diagramSnapshotToCanvas, ERD_HISTORY_PREVIEW_EVENT } from '@/lib/history-diagram';
 import { NOTE_HISTORY_PREVIEW_EVENT } from '@/lib/note-history-diff';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogBody,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+import ConfirmModal from '@/components/ConfirmModal';
+import { notify } from '@/lib/notify';
 
 export type HistoryEntityType = 'notes' | 'flowcharts' | 'drawings' | 'diagrams';
 
@@ -88,7 +80,6 @@ export function VersionHistoryPanel({ entityType, entityUid, documentTitle, onCl
   const [detail, setDetail] = useState<RevisionDetail | null>(null);
   const [currentUpdatedAt, setCurrentUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [restoring, setRestoring] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
@@ -154,25 +145,21 @@ export function VersionHistoryPanel({ entityType, entityUid, documentTitle, onCl
   const selected = useMemo(() => revisions.find(item => item.id === selectedId), [revisions, selectedId]);
 
   const restore = async () => {
-    if (!selectedId) return;
-    setRestoring(true);
+    if (!selectedId) return false;
     try {
       const response = await apiFetch(`/api/entity-changes/${entityType}/${encodeURIComponent(entityUid)}/${selectedId}/restore`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ expected_updated_at: currentUpdatedAt }),
       });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Failed to restore version');
-      toast.success('Version restored. The previous state was saved as a safety revision.');
-      setConfirmOpen(false);
-      closePanel();
-      await onRestored();
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to restore version');
-    } finally {
-      setRestoring(false);
+      if (!response.ok) return (await response.json().catch(() => null))?.error ?? false;
+    } catch {
+      return false;
     }
+    notify.success(`Version from ${format(new Date(selected!.created_at), 'd MMM, HH:mm')} restored`);
+    setConfirmOpen(false);
+    closePanel();
+    void onRestored();
   };
 
   return (
@@ -207,7 +194,6 @@ export function VersionHistoryPanel({ entityType, entityUid, documentTitle, onCl
                       variant="outline"
                       size="sm"
                       className="mr-3 shrink-0"
-                      disabled={restoring}
                       onClick={() => { setSelectedId(revision.id); setConfirmOpen(true); }}
                     >
                       <RotateCcw className="size-3.5" />Restore
@@ -228,18 +214,9 @@ export function VersionHistoryPanel({ entityType, entityUid, documentTitle, onCl
         </div>
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Restore this version?</AlertDialogTitle>
-            <AlertDialogBody>The current document will be saved as a safety version before restoring {selected ? format(new Date(selected.created_at), 'MMM d, yyyy HH:mm:ss') : 'this version'}.</AlertDialogBody>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={restoring}>Cancel</AlertDialogCancel>
-            <AlertDialogAction disabled={restoring} onClick={event => { event.preventDefault(); void restore(); }}>{restoring ? 'Restoring…' : 'Restore version'}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmModal isOpen={confirmOpen} variant="info" icon={History} title={`Restore the version from ${selected ? format(new Date(selected.created_at), 'd MMM, HH:mm') : 'this list'}?`}
+        message="This file goes back to that version. The current one stays in Version history, so you can return to it." confirmText="Restore version" runningText="Restoring…"
+        failure={{ title: 'Nothing was restored', description: 'The server did not answer. Try again.' }} onCancel={() => setConfirmOpen(false)} onConfirm={restore} />
     </>
   );
 }

@@ -76,23 +76,21 @@ export function AccountMatchDialog({ user }: { user: { name?: string | null; ema
 
   return (
     <AlertDialog open={enabled && status === 'mismatch'} onOpenChange={() => { /* only the two choices close it */ }}>
-      <AlertDialogContent size="sm" className="max-w-md">
+      <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Different account in this browser</AlertDialogTitle>
-        </AlertDialogHeader>
-        <AlertDialogBody>
-          <AlertDialogDescription className="text-sm leading-relaxed text-muted-foreground">
+          <AlertDialogDescription>
             You're working as <span className="font-medium text-foreground">{accountName}</span>, but this browser is signed in
             to a different ERDBPro account. Choose which account to use before anything is saved.
           </AlertDialogDescription>
-          {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
-        </AlertDialogBody>
-        <AlertDialogFooter className="flex-col gap-2 sm:flex-col">
-          <Button onClick={continueAsCloudAccount} disabled={busy !== null} className="w-full">
-            {busy === 'continue' ? 'Continuing…' : `Continue as ${accountName}`}
-          </Button>
-          <Button variant="outline" onClick={signInWithOtherAccount} disabled={busy !== null} className="w-full">
+        </AlertDialogHeader>
+        {error && <AlertDialogBody><p role="alert" className="text-center text-sm text-destructive">{error}</p></AlertDialogBody>}
+        <AlertDialogFooter>
+          <Button variant="secondary" onClick={signInWithOtherAccount} disabled={busy !== null}>
             {busy === 'switch' ? 'Signing in…' : 'Sign in with the other account'}
+          </Button>
+          <Button onClick={continueAsCloudAccount} disabled={busy !== null}>
+            {busy === 'continue' ? 'Continuing…' : `Continue as ${accountName}`}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

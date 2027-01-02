@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Info, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 type DataViewerView = 'data' | 'structure';
 
@@ -35,19 +36,14 @@ export function DataViewerFooter({
   onViewChange,
 }: DataViewerFooterProps) {
   return (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-2 border-t bg-muted/50 shrink-0">
+    <div data-bottom-bar className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-2 border-t bg-muted/50 shrink-0">
       <div className="flex items-center gap-1 justify-self-start">
-        {(['data', 'structure'] as const).map(view => (
-          <Button
-            key={view}
-            variant={activeView === view ? 'secondary' : 'ghost'}
-            size="sm"
-            className="h-7 px-3 capitalize"
-            onClick={() => onViewChange(view)}
-          >
-            {view}
-          </Button>
-        ))}
+        <Tabs value={activeView} onValueChange={view => onViewChange(view as 'data' | 'structure')}>
+          <TabsList aria-label="Table views">
+            <TabsTrigger value="data">Data</TabsTrigger>
+            <TabsTrigger value="structure">Structure</TabsTrigger>
+          </TabsList>
+        </Tabs>
         {activeView === 'structure' && (
           <>
             <Button variant="outline" size="sm" className="h-7 px-2" onClick={onAddColumn}>

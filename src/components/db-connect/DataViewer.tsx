@@ -4,12 +4,13 @@ import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 import { useDataViewer } from '@/hooks/useDataViewer';
 import { useInlineRecordDrafts } from '@/hooks/useInlineRecordDrafts';
-import { useLeaveGuard } from '@/hooks/useLeaveGuard';
+import { useLeaveChanges } from '@/hooks/useLeaveChanges';
 import { useRecordEditor } from '@/hooks/useRecordEditor';
 import { useStructureEditor } from '@/hooks/useStructureEditor';
 import { DataViewerConfirmModal } from './DataViewerConfirmModal';
 import { DataViewerDetailsPanel } from './DataViewerDetailsPanel';
 import { DataViewerFilters } from './DataViewerFilters';
+import { LeaveChangesDialog, describeChanges } from './LeaveChangesDialog';
 import { DataViewerFooter } from './DataViewerFooter';
 import { DataViewerRecordsTable } from './DataViewerRecordsTable';
 import { DataViewerSidebar } from './DataViewerSidebar';
@@ -95,7 +96,14 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
   selectedRowRef.current = recordEditor.selectedRow;
   structureDirtyRef.current = structureEditor.isDirty;
   const readOnlyReason = connectionSecurity.safeMode === 'read-only' ? 'Read-only connection: Safe Mode blocks changes. Edit the connection to allow writes.' : null;
-  useLeaveGuard(recordDraftCount > 0 || recordEditor.isRecordDirty || structureEditor.isDirty, 'You have unsaved DB Client changes. Leave this page and discard them?');
+  const leave = useLeaveChanges({
+    isDirty: recordDraftCount > 0 || recordEditor.isRecordDirty || structureEditor.isDirty,
+    store: async () => {
+      if (recordDraftCount > 0) await inlineDrafts.store();
+      if (recordEditor.isRecordDirty) await recordEditor.storeOpenRecord();
+      if (structureEditor.isDirty) await structureEditor.save();
+    },
+  });
   const warnUnsaved = useCallback(() => {
     if (recordDraftCountRef.current > 0) {
       toast.warning('Save or discard inline record changes first.');
@@ -553,6 +561,10 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
         tableName={activeTable}
         droppedIndexes={structureEditor.target?.kind === 'column' ? uniqueIndexesDroppedWithColumn(dbType, activeTableSchema, structureEditor.target.columnName) : []}
       />
+      <LeaveChangesDialog leave={leave} summary={describeChanges({
+        table: activeTable, rowCount: new Set(Object.values(inlineDrafts.drafts).map(draft => draft.rowKey)).size,
+        isNewRow: recordEditor.isCreatingRecord, isRowChanged: recordEditor.isRecordDirty,
+      })} />
       <ConfirmModal
         isOpen={discardRefreshOpen}
         title="Discard all changes?"

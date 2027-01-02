@@ -1,5 +1,5 @@
 import React from 'react';
-import { Loader2 } from 'lucide-react';
+import { OpeningFile } from '@/components/OpeningFile';
 import ExcalidrawEditor from '../ExcalidrawEditor';
 
 interface DrawingsViewProps {
@@ -26,10 +26,7 @@ export const DrawingsView = React.memo(({
 
   if (showLoader) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
-        <Loader2 className="w-6 h-6 text-primary animate-spin" />
-        <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Opening drawing...</p>
-      </div>
+      <OpeningFile />
     );
   }
 
@@ -37,7 +34,7 @@ export const DrawingsView = React.memo(({
   if (!activeDrawing) return null;
 
   return (
-    <div className="flex-1 border rounded-xl overflow-hidden bg-card">
+    <div className="file-page min-h-0 flex-1">
       <ExcalidrawEditor 
         key={activeDrawingId} 
         drawing={activeDrawing} 

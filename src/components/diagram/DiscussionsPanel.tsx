@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Check, CheckCircle2, MessageCircle, MessageSquareText, MoreHorizontal, Pencil, Plus, RotateCcw, Send, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, MessagesSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import ConfirmModal from "@/components/ConfirmModal";
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverContent } from "@/components/ui/popover";
+import { CapsuleButton } from "@/components/ui/capsule";
+import { onCollaborationRequest, publishCollaboration, type CollaborationTab } from "@/lib/file-collaboration";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -518,9 +520,11 @@ export function DiscussionsPanel({
   const [screen, setScreen] = useState<"list" | "compose" | "thread">("list");
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
-  // BUG-072: the header badge counts both tabs, so a new comment shows while Discussions is the open tab and vice versa.
+  // BUG-072: both tabs are counted, whichever is open. The top bar shows the discussions and the file row the comments.
   const [unreadByTab, setUnreadByTab] = useState({ discussions: 0, comments: 0 });
-  const unreadCount = unreadByTab.discussions + unreadByTab.comments;
+  const [openComments, setOpenComments] = useState(0);
+  // The button that opened the panel; without one it stands at the end of the row of its file.
+  const [anchorElement, setAnchorElement] = useState<Element | null>(null);
   const [messageHistory, setMessageHistory] = useState<MessageHistoryState>({ messages: [], hasMore: false, nextCursor: null });
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
@@ -604,6 +608,9 @@ export function DiscussionsPanel({
       const nextThreads: Thread[] = Array.isArray(data.threads) ? data.threads.map((thread: RawRecord) => normalizeThread(thread)) : [];
       const otherThreads: Thread[] = Array.isArray(other?.threads) ? other.threads.map((thread: RawRecord) => normalizeThread(thread)) : [];
       const watched = [...nextThreads, ...otherThreads];
+      if (activeTab === "comments" || other) {
+        setOpenComments((activeTab === "comments" ? nextThreads : otherThreads).filter((thread) => thread.status === "open").length);
+      }
       if (notify && hasInitialSnapshot.current) {
         const commentThreads = activeTab === "comments" ? nextThreads : otherThreads;
         for (const thread of threadsWithNewActivity(watched, seenMessages.current, userId)) {
@@ -819,6 +826,7 @@ export function DiscussionsPanel({
         || (detail.fileId && String(detail.fileId) !== fileContext.fileId)
         || !isCommentAnchorForFeature(fileContext.featureType, detail.type)) return;
       setPendingCommentOpen({ type: detail.type, id: detail.id });
+      setAnchorElement(null);
       setDraft("");
       setThreadError("");
       setActiveTab("comments");
@@ -858,6 +866,7 @@ export function DiscussionsPanel({
     clearThreadView();
     setPendingCommentOpen(null);
     setActiveTab(link.kind === "comment" ? "comments" : "discussions");
+    setAnchorElement(null);
     setOpen(true);
     setPendingThreadOpen(link);
   }, [clearThreadView, fileContext.fileId, location.pathname, location.search, setSearchParams]);
@@ -891,7 +900,7 @@ export function DiscussionsPanel({
     const target = details?.event?.target;
     if (!next && fileSession && details?.reason === 'outside-press' && target instanceof Element && !fileSession.host.current?.contains(target)) return;
     if (!next && details?.reason === "outside-press" && target instanceof Element
-      && target.closest('[data-slot="dropdown-menu-content"]')) return;
+      && target.closest('[data-slot="dropdown-menu-content"], [data-collaboration-trigger]')) return;
     if (!next && hasUnsavedText) { setConfirmDiscard(true); return; }
     setOpen(next);
     if (next) {
@@ -903,6 +912,21 @@ export function DiscussionsPanel({
       setPendingDelete(null);
     }
   };
+
+  useEffect(() => { publishCollaboration(fileContext.fileId, { openComments, unread: unreadByTab, openTab: open ? activeTab : null }); }, [activeTab, fileContext.fileId, open, openComments, unreadByTab]);
+  useEffect(() => () => publishCollaboration(fileContext.fileId, null), [fileContext.fileId]);
+
+  /** The same button again closes the panel; the button of the other tab only changes the tab. */
+  const toggleTab = (tab: CollaborationTab, anchor: Element | null) => {
+    if (open && activeTab === tab) { handleOpenChange(false); return; }
+    if (open && hasUnsavedText) { setConfirmDiscard(true); return; }
+    setAnchorElement(anchor);
+    handleTabChange(tab);
+    if (!open) handleOpenChange(true);
+  };
+  const toggleTabRef = useRef(toggleTab);
+  toggleTabRef.current = toggleTab;
+  useEffect(() => onCollaborationRequest(({ fileId, tab, anchor }) => { if (fileId === fileContext.fileId) toggleTabRef.current(tab, anchor); }), [fileContext.fileId]);
 
   const openThread = async (thread: Thread) => {
     setDraft("");
@@ -1150,29 +1174,16 @@ export function DiscussionsPanel({
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="relative shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label={`${isCommentRail ? "Open comments" : "Open discussions"}${unreadCount ? `, ${unreadCount} unread` : ""}`}
-            title={isCommentRail ? "Comments" : "Discussions"}
-          >
-            {isCommentRail ? <MessageCircle aria-hidden="true" /> : <MessageSquareText aria-hidden="true" />}
-            {unreadCount > 0 && <Badge variant="default" className="absolute -right-1 -top-1 h-5 min-w-4 px-1 text-xs leading-none">{unreadCount}</Badge>}
-          </Button>
-        }
-      />
+      <CapsuleButton data-collaboration-trigger aria-haspopup="dialog" aria-expanded={open && !isCommentRail} aria-pressed={open && !isCommentRail}
+        aria-label={`Discussions in this project${unreadByTab.discussions ? `, ${unreadByTab.discussions} unread` : ""}`} title="Discussions in this project"
+        onClick={(event) => toggleTab("discussions", event.currentTarget)}>
+        <MessagesSquare aria-hidden="true" /><span className="max-xl:hidden">Discussions</span>
+        {unreadByTab.discussions > 0 && <Badge variant="info" className="h-4.5 px-1.5">{unreadByTab.discussions}</Badge>}
+      </CapsuleButton>
       <PopoverContent
-        anchor={fileSession ? () => {
-          const host = fileSession.host.current;
-          if (!host) return null;
-          return { contextElement: host, getBoundingClientRect: () => { const rect = host.getBoundingClientRect(); return new DOMRect(rect.right - 8, rect.top + 8, 0, 0); } };
-        } : undefined}
-        side={fileSession ? 'bottom' : 'left'}
-        align={fileSession ? 'end' : 'start'}
+        anchor={() => (anchorElement?.isConnected ? anchorElement : (fileSession?.host.current ?? document).querySelector("[data-file-row]"))}
+        side="bottom"
+        align="end"
         sideOffset={8}
         data-discussions-panel=""
         className={cn("flex h-[min(42rem,calc(100svh-5rem))] w-[min(24rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden p-0", fileSession && 'max-h-(--available-height)')}
@@ -1289,7 +1300,7 @@ export function DiscussionsPanel({
               })}
               {!loadError && !isCommentRail && threads.map((thread) => {
                 const visual = thread.featureType ? FILE_TYPE_LOOK[thread.featureType] : null;
-                const FileIcon = visual?.icon ?? MessageSquareText;
+                const FileIcon = visual?.icon ?? MessagesSquare;
                 const fileName = thread.contexts[0]?.fileName
                   || (thread.fileId === fileContext.fileId ? fileContext.label : "Project discussion");
                 return (

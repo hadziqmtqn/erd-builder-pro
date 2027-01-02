@@ -82,7 +82,7 @@ it.each<[string, () => Promise<any>]>([
 
   mock.api.mockResolvedValueOnce(response(document));
   failed.props.onRetry();
-  expect(render().props.children).toBe('Loading DB Client…');
+  expect(render().props.children.props.children).toBe('Opening the database');
   await vi.runAllTimersAsync();
   expect(render().props.children[2].props.children.props.connectionId).toBe(42);
   expect(mock.breadcrumb).toHaveBeenLastCalledWith('Synthetic');
@@ -94,7 +94,7 @@ it('ignores a failure that arrives after the DB Client was left (BUG-227)', asyn
   mock.api.mockReturnValueOnce(new Promise(resolve => { fail = resolve; }));
   render(); const leave = mock.effects[2](); await vi.runAllTimersAsync();
   leave(); fail(notFound()); await vi.runAllTimersAsync();
-  expect(render().props.children).toBe('Loading DB Client…');
+  expect(render().props.children.props.children).toBe('Opening the database');
 });
 
 it('closes the DB Client of the previous user when it cannot be loaded for the next one', async () => {

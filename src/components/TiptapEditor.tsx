@@ -608,6 +608,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
       rememberLocalContent(detail.content);
       if (onChangeTimeoutRef.current) clearTimeout(onChangeTimeoutRef.current);
       onChangeTimeoutRef.current = null;
+      noteEdits.typing = null;
     };
     window.addEventListener(NOTE_PANE_SNAPSHOT, snapshot);
     return () => window.removeEventListener(NOTE_PANE_SNAPSHOT, snapshot);
@@ -618,7 +619,8 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     const latestHtml = editor.getHTML();
     rememberLocalContent(latestHtml);
     onChangeRef.current(latestHtml);
-  }, [editor, rememberLocalContent]);
+    noteEdits.typing = null;
+  }, [editor, rememberLocalContent, noteEdits]);
   useNoteContentRequests({ editor, content, documentUid, onChangeTimeoutRef, recentLocalContentRef, reportChange, edits: noteEdits });
   const headingUpdateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const { requestCommentAtBlock, requestCommentAtSelection } = useNoteCommentAnchor({
@@ -626,6 +628,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
     onRequestComment,
     onChangeTimeoutRef,
     isReadOnly,
+    edits: noteEdits,
   });
 
   const commentsOn = Boolean(commentFile && onRequestComment);
@@ -673,6 +676,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
         clearTimeout(onChangeTimeoutRef.current);
       }
       onChangeTimeoutRef.current = setTimeout(reportChange, 150);
+      noteEdits.typing = documentUid;
 
       if (headingUpdateTimeoutRef.current) {
         clearTimeout(headingUpdateTimeoutRef.current);
@@ -714,6 +718,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
       if (onChangeTimeoutRef.current) {
         clearTimeout(onChangeTimeoutRef.current);
       }
+      noteEdits.typing = null;
       if (headingUpdateTimeoutRef.current) {
         clearTimeout(headingUpdateTimeoutRef.current);
       }
@@ -800,7 +805,7 @@ export function TiptapEditor({ content, onChange, isReadOnly = false, disableAIS
         )}
         <div
           ref={setPageElement}
-          className={`mx-auto my-0 min-h-[calc(100vh-200px)] bg-card border-x border-b sm:border border-border shadow-none rounded-none sm:rounded-xl relative tiptap-editor-lined ${compactLayout ? 'max-w-none sm:my-3 p-4 sm:p-7' : 'max-w-4xl sm:my-6 p-4 sm:p-16'}`}
+          className={`mx-auto my-0 min-h-[calc(100vh-200px)] bg-card relative tiptap-editor-lined ${compactLayout ? 'max-w-none p-4 sm:p-7' : 'max-w-4xl p-4 sm:px-16 sm:py-10'}`}
         >
 
 

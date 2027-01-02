@@ -56,6 +56,7 @@ export function useNoteContentRequests({ editor, content, documentUid, onChangeT
       if (!onChangeTimeoutRef.current) return false;
       clearTimeout(onChangeTimeoutRef.current);
       onChangeTimeoutRef.current = null;
+      if (edits) edits.typing = null;
       return true;
     };
     const stopReporting = onReportNoteTyping(documentUid, () => { if (stopWaiting()) reportChange(); });

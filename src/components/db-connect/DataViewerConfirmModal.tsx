@@ -1,15 +1,12 @@
 import ConfirmModal from '@/components/ConfirmModal';
-import { useEffect, useState } from 'react';
-import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { DestructiveConfirmationField } from './DestructiveConfirmationField';
 
 type ConfirmAction = null | 'records' | 'column' | 'index' | 'check';
 
 type DataViewerConfirmModalProps = {
   action: ConfirmAction;
   onCancel: () => void;
-  onDeleteRecords: (confirmation?: string) => void;
-  onDeleteStructure: () => void;
+  onDeleteRecords: (confirmation?: string) => unknown;
+  onDeleteStructure: () => unknown;
   confirmationTarget?: string | null;
   recordCount?: number;
   tableName?: string | null;
@@ -26,32 +23,25 @@ function deleteColumnMessage(droppedIndexes: string[]) {
 }
 
 export function DataViewerConfirmModal({ action, onCancel, onDeleteRecords, onDeleteStructure, confirmationTarget, recordCount = 0, tableName, droppedIndexes = [] }: DataViewerConfirmModalProps) {
-  const [confirmation, setConfirmation] = useState('');
   const recordLabel = `${recordCount} record${recordCount === 1 ? '' : 's'}`;
-  const recordsMessage = `${recordLabel} selected in ${tableName || 'this table'} will be permanently deleted.`;
-  useEffect(() => setConfirmation(''), [action]);
-  if (action === 'records' && confirmationTarget) return (
-    <AlertDialog open onOpenChange={open => !open && onCancel()}>
-      <AlertDialogContent size="sm"><AlertDialogHeader><AlertDialogTitle>Delete Records</AlertDialogTitle></AlertDialogHeader>
-        <AlertDialogBody className="space-y-3"><p className="text-sm text-muted-foreground">{recordsMessage}</p><DestructiveConfirmationField expected={confirmationTarget} value={confirmation} onChange={setConfirmation} /></AlertDialogBody>
-        <AlertDialogFooter><AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel><AlertDialogAction className="bg-destructive hover:bg-destructive/90" disabled={confirmation !== confirmationTarget} onClick={() => onDeleteRecords(confirmation)}>Delete {recordLabel}</AlertDialogAction></AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
+  const noun = action === 'column' ? 'column' : action === 'check' ? 'check' : 'index';
+  const word = action === 'records' ? confirmationTarget || undefined : undefined;
   return (
     <ConfirmModal
       isOpen={action !== null}
-      title={action === 'records' ? 'Delete Records' : action === 'column' ? 'Delete Column' : action === 'check' ? 'Delete Check' : 'Delete Index'}
+      title={action === 'records' ? `Delete ${recordLabel}?` : `Delete this ${noun}?`}
       message={action === 'records'
-        ? recordsMessage
+        ? `${recordLabel} selected in ${tableName || 'this table'} will be permanently deleted.`
         : action === 'column'
           ? deleteColumnMessage(droppedIndexes)
           : action === 'check'
             ? 'This check constraint will be permanently deleted.'
             : 'This index will be permanently deleted.'}
-      confirmText={action === 'records' ? `Delete ${recordLabel}` : 'Delete'}
+      confirmWord={word}
+      confirmText={action === 'records' ? `Delete ${recordLabel}` : `Delete ${noun}`}
+      runningText="Deleting…"
       onCancel={onCancel}
-      onConfirm={action === 'records' ? onDeleteRecords : onDeleteStructure}
+      onConfirm={action === 'records' ? () => onDeleteRecords(word) : onDeleteStructure}
     />
   );
 }
