@@ -26,7 +26,7 @@ export async function run<T>(use: () => T, windowParts: object = {}) {
   vi.stubGlobal('window', Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }, windowParts));
   const result = { current: undefined as T };
   const Probe = () => { result.current = use(); return null; };
-  const noElement = { nodeType: 1, tagName: 'DIV', addEventListener() {}, removeEventListener() {}, ownerDocument: document };
+  const noElement = { nodeType: 1, tagName: 'DIV', addEventListener() {}, removeEventListener() {}, appendChild() {}, insertBefore() {}, removeChild() {}, ownerDocument: document };
   const root: Root = createRoot(noElement as unknown as HTMLElement);
   const render = () => step(() => root.render(createElement(Probe)));
   await render();

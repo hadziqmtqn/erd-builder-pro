@@ -49,7 +49,7 @@ export function useFileSaveStatus(file: OpenedFile | null): { status: SaveStatus
   useEffect(() => (file && type ? failedSaves.showInRow(type, file.ids) : undefined), [failedSaves, type, file?.ids.join()]);
   const edits = file?.type === 'notes' ? noteEdits : flowchartEdits;
   const isWaiting = useSyncExternalStore(edits.subscribe, () => file?.type !== 'erd' && file?.type !== 'drawings' && (isOpen(edits.waiting) || isOpen(edits.typing)));
-  const isEditing = useSyncExternalStore(waitingTableEditRef.subscribe, () => file?.type === 'erd' && waitingTableEditRef.current !== null);
+  const isEditing = useSyncExternalStore(waitingTableEditRef.subscribe, () => (file?.type === 'erd' || file?.type === 'flowchart') && waitingTableEditRef.current !== null);
 
   const isFailing = draft === 'failing' || draft === 'conflicted';
   const status = draft === 'unknown' ? null : saveStatus({

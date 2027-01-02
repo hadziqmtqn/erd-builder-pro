@@ -145,7 +145,7 @@ async function openShop({ isGuest = false } = {}, relationships: object[] = []) 
     auth: { isAuthenticated: true, isGuest, user: { id: 'u1', email: 'user@example.com' } },
   });
   Object.assign(disk, { drafts: new Map(), files: isGuest ? { ...files(), ...others() } : {}, isFull: false, refusals: 0, failsToMark: false, delay: 1 });
-  const noElement = { nodeType: 1, tagName: 'DIV', addEventListener() {}, removeEventListener() {}, ownerDocument: document };
+  const noElement = { nodeType: 1, tagName: 'DIV', addEventListener() {}, removeEventListener() {}, appendChild() {}, insertBefore() {}, removeChild() {}, ownerDocument: document };
   root = createRoot(noElement as unknown as HTMLElement);
   await step(() => root.render(h(MemoryRouter, { initialEntries: ['/diagrams/shop'], children: h(ReactFlowProvider, null,
     h(WorkspaceProvider, { isPublicView: false, publicData: null, handleLogout: async () => {}, children: h(Page) })) })));

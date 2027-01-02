@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useReactFlow, type Node, type Viewport } from '@xyflow/react';
-import type { Entity } from '@/types';
 import { keepCanvasCenter } from '@/lib/canvas-resize';
 import { fitTables, openingViewport, showsATable } from '@/lib/erd-fit';
 import { PANEL_GAP, PANEL_WIDTH, panelSide } from '@/lib/erd-panel-geometry';
-import { afterResize, tableRect, type useERDCanvasFocus } from './useERDCanvasFocus';
+import { afterResize, type useERDCanvasFocus } from './useERDCanvasFocus';
 
 /** Where the viewer left this file. `forget` makes the next visit start with every table in sight. */
 export interface LastView { read: () => Viewport | null; forget?: () => void }
@@ -14,7 +13,7 @@ interface ERDFitParams {
   /** The element around the canvas and the panel. */
   area: HTMLElement | null;
   camera: ReturnType<typeof useERDCanvasFocus>;
-  nodes: Node<Entity>[];
+  nodes: Node<any>[];
   /** The file is loaded and the panel has its place. */
   isReady: boolean;
   isPhone: boolean;
@@ -34,7 +33,7 @@ const MAX_ZOOM = 2.5;
  */
 export function useERDFit({ canvasRef, area, camera, nodes, isReady, isPhone, lastView, onMoveEnd }: ERDFitParams) {
   const { getViewport, setViewport } = useReactFlow();
-  const { canvasSize, glide, stop } = camera;
+  const { canvasSize, glide, stop, rectOf } = camera;
   const isAuto = useRef(true);
   const showsAll = useRef(false);
   const isOpened = useRef(false);
@@ -48,9 +47,9 @@ export function useERDFit({ canvasRef, area, camera, nodes, isReady, isPhone, la
     void setViewport(viewport, { duration: 0 });
   }, [setViewport, stop]);
   const fit = useCallback(() => {
-    const tables = latest.current.nodes.map(tableRect);
+    const tables = latest.current.nodes.map(rectOf);
     jump(openingViewport(tables, canvasSize(), latest.current.isPhone && !showsAll.current));
-  }, [canvasSize, jump]);
+  }, [canvasSize, jump, rectOf]);
 
   const open = useCallback(() => {
     const size = canvasSize();
@@ -58,7 +57,7 @@ export function useERDFit({ canvasRef, area, camera, nodes, isReady, isPhone, la
     isOpened.current = true;
     const show = (isFirst: boolean) => {
       if (!isAuto.current) return;
-      const tables = latest.current.nodes.map(tableRect);
+      const tables = latest.current.nodes.map(rectOf);
       const last = isFirst ? latest.current.lastView?.read() ?? null : null;
       const own = last && centredInPane(last, canvasRef.current);
       if (own && showsATable(tables, size, own)) {
@@ -71,7 +70,7 @@ export function useERDFit({ canvasRef, area, camera, nodes, isReady, isPhone, la
     // The tables get their real size once they are drawn.
     afterResize(() => show(false));
     setTimeout(() => show(false), 300);
-  }, [canvasRef, canvasSize, fit, jump]);
+  }, [canvasRef, canvasSize, fit, jump, rectOf]);
 
   const hasTables = nodes.length > 0;
   useEffect(open, [open, isReady, hasTables]);
@@ -114,13 +113,13 @@ export function useERDFit({ canvasRef, area, camera, nodes, isReady, isPhone, la
   const zoomOut = useCallback(() => zoomBy(1 / ZOOM_STEP), [zoomBy]);
 
   const fitView = useCallback(() => {
-    const viewport = fitTables(latest.current.nodes.map(tableRect), canvasSize());
+    const viewport = fitTables(latest.current.nodes.map(rectOf), canvasSize());
     isAuto.current = showsAll.current = true;
     if (!viewport) return;
     latest.current.onMoveEnd?.({ type: 'fit' }, viewport);
     void glide(viewport);
     latest.current.lastView?.forget?.();
-  }, [canvasSize, glide]);
+  }, [canvasSize, glide, rectOf]);
 
   /** Fits again if the view is not the user's own. False when it is. */
   const refit = useCallback(() => {

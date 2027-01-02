@@ -10,7 +10,7 @@ function params(view: string): UseAutoSaveParams {
   return {
     view, isLocalSavingRef: { current: true },
     activeDiagramId: 'erd', activeNoteUid: 'note', activeDrawingId: 'drawing', activeFlowchartId: 'flowchart',
-    notes: [{ uid: 'note' }], drawings: [{ id: 'drawing' }], flowcharts: [{ uid: 'flowchart' }],
+    notes: [{ uid: 'note' }], drawings: [{ id: 'drawing' }], flowchartsRef: { current: [{ uid: 'flowchart' }] },
     nodes: [], edges: [], viewportRef: { current: {} }, lastSaveCallRef: { current: 0 },
     flowchartsSaveTimeoutRef: { current: null }, flowchartEdits: createOpenFileEdits(),
     saveDiagram: vi.fn().mockResolvedValue(undefined), isCanvasSaved: () => false, saveNote: vi.fn().mockResolvedValue(true),

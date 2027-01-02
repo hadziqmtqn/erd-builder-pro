@@ -366,6 +366,44 @@
   box-shadow: 0 0 0 1px var(--info);
 }
 
+/* The symbol(s) the panel is about. A shape that is no box gets its ring from a wider line behind it. */
+.flowchart-halo {
+  display: none;
+  stroke: color-mix(in srgb, var(--info) 45%, transparent);
+  stroke-width: 9;
+}
+.flowchart-node-focus .flowchart-halo {
+  display: block;
+}
+.flowchart-node-focus .flowchart-box {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--info) 45%, transparent);
+}
+
+/* Only on the symbol under the mouse, where they are used. */
+@media (hover: hover) {
+  .flowchart-node-focus:not(:hover) .react-flow__resize-control {
+    opacity: 0;
+  }
+}
+
+/* A dot on each side of the symbol under the mouse. The area that takes the click is twice as large. */
+.react-flow__handle.flowchart-handle {
+  z-index: 20;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: radial-gradient(circle, var(--info) 0 4px, var(--card) 4.5px 6px, transparent 6.5px);
+  opacity: 0;
+}
+.react-flow__node:hover .flowchart-handle.connectable {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .react-flow__handle.flowchart-handle {
+    pointer-events: none;
+  }
+}
+
 /* The lines of the table that the panel is about. They are not dashed: that is a line that is still being drawn. */
 .edge-animated-active .react-flow__edge-path {
   stroke: var(--edge-selected) !important;
@@ -597,7 +635,6 @@ code:not(pre code) {
   --avatar-foreground: #fff;
   --edge-color: oklch(0.61 0 0);
   --flowchart-node-fill: oklch(0.98 0.005 250);
-  --flowchart-node-fill-muted: oklch(0.94 0.008 250);
   --flowchart-node-border: oklch(0.46 0.015 250);
   --flowchart-node-handle: oklch(0.46 0.015 250);
   --shadow-pane: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 16px -10px rgba(0, 0, 0, 0.2);
@@ -663,7 +700,6 @@ code:not(pre code) {
   --edge-selected: #60a5fa;
   --edge-color: oklch(0.52 0 0);
   --flowchart-node-fill: oklch(0.23 0.01 250);
-  --flowchart-node-fill-muted: oklch(0.29 0.012 250);
   --flowchart-node-border: oklch(0.72 0.015 250);
   --flowchart-node-handle: oklch(0.72 0.015 250);
   --shadow-pane: 0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 16px -10px rgba(0, 0, 0, 0.5);

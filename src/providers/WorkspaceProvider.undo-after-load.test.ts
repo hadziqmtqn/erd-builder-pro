@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const card = vi.hoisted(() => ({ children: null as any }));
 vi.mock('@/components/FileCanvas', () => ({ FileCanvas: ({ children }: any) => { card.children = children; return null; } }));
 
+// Beside the canvas, and drawn with real elements.
+vi.mock('@/components/flowchart/FlowchartPanel', () => ({ FlowchartPanel: () => null }));
+vi.mock('@/hooks/useERDPanelPlace', () => ({ useERDPanelPlace: () => ({ setArea() {}, side: 'right', beside: 0, isMeasured: false }) }));
+
 import { commands, Editor, Extension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { FlowchartView } from '@/components/views/FlowchartView';
@@ -28,7 +32,7 @@ function find(node: any, matches: (props: any) => boolean): any {
 }
 const canvas = () => find(card.children, props => 'onNodesChange' in props);
 const describeCanvas = (nodes: any[]) => nodes.map(node => `${node.data.label}@${node.position.x}`).join(' ');
-const press = (label: string) => step(() => { const button = find(card.children, props => props['aria-label'] === label); if (!button.disabled) button.onClick(); });
+const press = (name: 'undo' | 'redo') => step(() => { const tools = find(card.children, props => 'canUndo' in props); if (name === 'undo' ? tools.canUndo : tools.canRedo) tools[name](); });
 const drag = async (id: string, x: number) => {
   await step(() => canvas().onNodeDragStart());
   await step(() => canvas().onNodesChange([{ type: 'position', id, position: { x, y: 0 }, dragging: true }]));
@@ -83,7 +87,7 @@ const kinds = {
     uid: 'flow', type: 'flowchart', path: '/flowcharts/flow', field: 'data',
     old: flowData('One', 'Two'), theirs: flowData('One', 'Theirs'), newest: flowData('Newest', 'Theirs'),
     shown: () => describeCanvas(canvas().nodes), edit: () => drag('a', 50), editAgain: () => drag('b', 90),
-    undo: () => press('Undo'), redo: () => press('Redo'),
+    undo: () => press('undo'), redo: () => press('redo'),
     describe: (data: string) => describeCanvas(JSON.parse(data).nodes),
     draft: (data: string) => JSON.stringify({ title: 'Flow', data, project_id: null }),
     text: { old: 'One@0 Two@0', edited: 'One@50 Two@0', theirs: 'One@0 Theirs@0', theirsEdited: 'One@50 Theirs@0', theirsEditedAgain: 'One@50 Theirs@90', editedAgain: 'One@50 Two@90', newest: 'Newest@0 Theirs@0' },
@@ -106,7 +110,7 @@ beforeEach(() => {
   editors.notes = NotePage;
   channels.length = 0;
   // What Tiptap reads before it finds `element: null`.
-  Object.assign(document, { createElement: () => ({}) });
+  Object.assign(document, { createElement: () => ({ style: {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, closest: () => null, querySelector: () => null }) });
   Object.assign(navigator, { platform: '', userAgent: '' });
   vi.stubGlobal('BroadcastChannel', class extends EventTarget { constructor() { super(); channels.push(this); } postMessage() {} close() {} });
 });

@@ -231,10 +231,15 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 
 ## Flowchart Architecture
 
+### Panel and edits (ERD-014.8)
+- `FlowchartView` only puts the parts together. `useFlowchartContent` loads and saves the canvas and holds its Undo history, `useFlowchartEdits` has every edit that is not a drag, `useFlowchartPanels` says what the panel shows.
+- An edit goes through `content.apply`: one step of Undo, and saved at once from the refs. The editor in the panel sends text that is still being typed while the file closes, when nothing renders anymore. That text waits in `waitingTableEditRef`, as in the table editor (BUG-188). `handleFlowchartChange` puts the edit in `flowchartsRef` at once for the same reason.
+- React Flow's `selected` is only for symbols marked with Shift+drag or Move group. The symbol in the panel has `_isOpen` in the data that is drawn, or dragging another symbol would move it too. Data that starts with `_` is added by `useStyledFlowchart` and never saved.
+
 ### Section/Group Feature
 - Start nodes have "Group Title" — stored as `section` in node data.
 - `groupId` auto-generated (`grp_quickstart`). AI context groups symbols by section via BFS from Start.
-- Delete Group: deletes all nodes sharing same `section`. Move Group: BFS selects all member nodes → multi-drag.
+- Delete group and Move group take every symbol that can be reached from the ones with the title (`groupMembers`).
 
 ### AI Content
 - `MAX_AI_NODES = 60`, `MAX_AI_EDGES = 120` — hard limits.
@@ -246,7 +251,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 ### Drag Performance
 - Position changes NOT blocked during drag (matched ERD pattern). Only filter `select` changes.
 - `setActionContextData` debounced 500ms during drag — prevents heavy syntax highlighting re-renders.
-- `emptySetRef` for stable Set reference — prevents unnecessary `memoizedNodes` recompute.
+- `useStyledFlowchart` keeps the drawn object of every symbol that did not change, so a drag makes a new one only for the symbol that moves.
 
 ## DB Mode Detection
 

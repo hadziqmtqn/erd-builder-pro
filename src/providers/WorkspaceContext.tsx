@@ -118,7 +118,7 @@ export interface WorkspaceContextValue {
   handleNoteChange: (content: string) => void;
   cancelPendingNoteSaves: (uid?: string) => void;
   handleDrawingChange: (data: string) => void;
-  handleFlowchartChange: (nodes: any[], edges: any[]) => void;
+  handleFlowchartChange: (nodes: any[], edges: any[]) => void | Promise<unknown>;
   /** What this workspace's editor of an open Note or Flowchart shares with the autosave and the loader. */
   noteEdits: OpenFileEdits;
   flowchartEdits: OpenFileEdits;
