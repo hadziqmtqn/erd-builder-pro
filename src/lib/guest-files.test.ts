@@ -8,7 +8,7 @@ vi.mock('./localPersistence', () => ({
   },
 }));
 
-import { findGuestFile, listGuestProjectFiles, loadGuestDashboard, searchGuestFiles } from './guest-files';
+import { countGuestFiles, findGuestFile, listGuestFiles, listGuestProjectFiles, loadGuestDashboard, searchGuestFiles } from './guest-files';
 
 const day = (n: number) => `2026-12-${String(n).padStart(2, '0')}T00:00:00.000Z`;
 
@@ -79,5 +79,19 @@ describe('listGuestProjectFiles (ERD-012.1)', () => {
   it.each([['p1', ['n1']], ['none', ['n3']], [null, ['n3']]])('lists the notes of Project %s', async (projectId, expected) => {
     store.files.push({ type: 'notes', id: 'n3', uid: 'n3', title: 'Loose', project_id: null });
     expect((await listGuestProjectFiles('notes', projectId)).map(file => file.id)).toEqual(expected);
+  });
+});
+
+describe('the files of a Guest in the sidebar (ERD-014.5)', () => {
+  it('counts the files of each Project with the latest change, without what is in the Trash', async () => {
+    expect(await countGuestFiles()).toEqual({
+      p1: { files: 2, updatedAt: day(5) },
+      null: { files: 1, updatedAt: day(4) },
+    });
+  });
+
+  it('gives the pinned files in the order of the pins, and leaves out what cannot be opened', async () => {
+    const keys = ['flowchart:f1-uid', 'notes:n2', 'drawings:d1', 'notes:missing', 'erd:e1-uid'];
+    expect((await listGuestFiles(keys)).map(file => file.name)).toEqual(['Checkout', 'Shop schema']);
   });
 });

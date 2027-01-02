@@ -17,6 +17,7 @@ vi.mock('@/providers/WorkspaceContext', () => ({
 }));
 
 import { UnsavedChangesError } from '@/lib/failed-saves';
+import { PANE_FIND } from '@/lib/file-panes';
 import { text } from '@/lib/testing-react';
 import { isTrashed } from '@/lib/trashed-files';
 import { useMoveToTrash } from './useMoveToTrash';
@@ -28,7 +29,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(page, { panes: null, order: [], isDeleted: true, isRestored: true, problem: null });
-  vi.stubGlobal('window', { location: { pathname: open.next } });
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { pathname: open.next } }));
 });
 const move = (at?: typeof open) => useMoveToTrash()({ type: 'erd', uid: 'shop', name: 'Shop' }, at);
 
@@ -72,6 +73,16 @@ describe('ERD-014.2 moving one file to the Trash', () => {
     page.panes = { files: [file, { ...file, uid: 'blog' }], close: vi.fn() };
     await move(open);
     expect(page.panes.close).toHaveBeenCalledWith(file);
+    expect(page.navigate).not.toHaveBeenCalled();
+  });
+
+  it('from the sidebar it saves and closes the file in its own pane, also when another pane is in use', async () => {
+    const save = (name: string) => async () => { page.order.push(name); return true; };
+    const pane = { isSplit: true, flush: save('save pane'), close: vi.fn(), workspace: { isGuest: false, fetchTrash: async () => {}, failedSaves: { size: 0 }, deleteDiagram: save('delete in pane') } };
+    window.addEventListener(PANE_FIND, event => { const { detail } = event as CustomEvent; if (detail.key === 'erd:shop') detail.pane = pane; });
+    await move(open);
+    expect(page.order).toEqual(['save pane', 'delete in pane']);
+    expect(pane.close).toHaveBeenCalledTimes(1);
     expect(page.navigate).not.toHaveBeenCalled();
   });
 

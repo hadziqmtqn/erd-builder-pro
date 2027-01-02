@@ -51,6 +51,13 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - The tab bar shows only the tabs that fit (`src/lib/file-tabs.ts`); the other files are in the list next to it. The order never changes and the open file always has a tab.
 - A new tab bar uses `Tabs` from `src/components/ui/tabs.tsx`, so the arrow keys work.
 
+## Files in lists (ERD-014.5)
+
+- A list of files shows `ListedFile` rows (`src/lib/listed-file.ts`): the Project page (`src/components/project-files/`, as a table, as cards, or as lines on a phone) and the pinned files in the sidebar. Their three dots and their right click come from `useListedFileActions`, drawn by `ListedFileMenu` and `ListedFileContextMenu`. What only an open file can do stays in `useFileActions`.
+- "Pin to sidebar" comes from `usePinAction` and belongs in every menu of a file. Pins are personal. `GET /api/pins` decides on every request which of them the user may open in the active workspace, and leaves the others out without a word. A Guest keeps them in this browser.
+- `useSidebarLists` keeps the pinned files and the file count of each Project up to date. After a change to a file that no page load follows, call `reportFileEdit()`.
+- A list of a user or a Team goes through `ScopedLoader`, so it never shows the files of the workspace that was open before.
+
 ## Screens before the app opens (ERD-014.23)
 
 - Login, Cloud sign-in, linking, the required password change, the MCP consent and a failed start are one card: `EntryPage`, `EntryCard` and `EntryForm` in `src/components/entry/`, with `EntryField`, `PasswordField` and `EntrySubmit`. Use the same parts for Setup (ERD-014.4).

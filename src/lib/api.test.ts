@@ -36,6 +36,17 @@ describe("apiFetch Team scope", () => {
     expect(new Headers(fetchMock.mock.calls[0][1].headers).has("X-Team-Id")).toBe(false);
   });
 
+  it("sends the active Team with the pinned files (ERD-014.5)", async () => {
+    useActiveTeam();
+    const fetchMock = vi.fn().mockResolvedValue(new Response());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiFetch("/api/pins");
+    await apiFetch("/api/pins/notes/n-1", { method: "PUT" });
+
+    for (const [, init] of fetchMock.mock.calls) expect(new Headers(init.headers).get("X-Team-Id")).toBe("team-1");
+  });
+
   it("sends the active Team with Cloud Feedback and the Trial survey", async () => {
     useActiveTeam();
     const fetchMock = vi.fn().mockResolvedValue(new Response());

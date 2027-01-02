@@ -668,6 +668,24 @@ CREATE TABLE "notifications" (
 );
 
 -- CreateTable
+CREATE TABLE "pinned_files" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "user_id" TEXT NOT NULL,
+    "diagram_id" INTEGER,
+    "note_id" INTEGER,
+    "drawing_id" INTEGER,
+    "flowchart_id" INTEGER,
+    "db_client_id" INTEGER,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "pinned_files_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT "pinned_files_diagram_id_fkey" FOREIGN KEY ("diagram_id") REFERENCES "diagrams" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT "pinned_files_note_id_fkey" FOREIGN KEY ("note_id") REFERENCES "notes" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT "pinned_files_drawing_id_fkey" FOREIGN KEY ("drawing_id") REFERENCES "drawings" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT "pinned_files_flowchart_id_fkey" FOREIGN KEY ("flowchart_id") REFERENCES "flowcharts" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT "pinned_files_db_client_id_fkey" FOREIGN KEY ("db_client_id") REFERENCES "db_clients" ("id") ON DELETE CASCADE ON UPDATE NO ACTION
+);
+
+-- CreateTable
 CREATE TABLE "mcp_proposals" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "user_id" TEXT NOT NULL,
@@ -960,6 +978,24 @@ CREATE INDEX "notifications_scope_created" ON "notifications"("team_id", "projec
 
 -- CreateIndex
 CREATE UNIQUE INDEX "notifications_recipient_source_event_key" ON "notifications"("recipient_user_id", "source_event_id");
+
+-- CreateIndex
+CREATE INDEX "pinned_files_user_created" ON "pinned_files"("user_id", "created_at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "pinned_files_diagram_user_key" ON "pinned_files"("diagram_id", "user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "pinned_files_note_user_key" ON "pinned_files"("note_id", "user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "pinned_files_drawing_user_key" ON "pinned_files"("drawing_id", "user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "pinned_files_flowchart_user_key" ON "pinned_files"("flowchart_id", "user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "pinned_files_db_client_user_key" ON "pinned_files"("db_client_id", "user_id");
 
 -- CreateIndex
 CREATE INDEX "idx_mcp_proposals_user_status" ON "mcp_proposals"("user_id", "status");

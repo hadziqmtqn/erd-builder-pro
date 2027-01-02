@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { FolderClosed, FolderOpen, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react"
+import { FolderClosed, FolderOpen, Pencil, Plus, Trash2, Users } from "lucide-react"
 import { useLocation, useNavigate } from "react-router-dom"
 
 import { MoveProjectToTrashDialog } from "@/components/modals/TrashDialogs"
@@ -30,14 +30,17 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
-import { useProjectFilePage } from "@/hooks/useProjectFilePage"
 import { isFileCreator } from "@/lib/fileOwnership"
 import { UNASSIGNED_PROJECT } from "@/lib/file-types"
+import { countOf, useProjectCounts } from "@/lib/project-counts"
+import { cn } from "@/lib/utils"
 import { ProjectAccessDialog } from "@/components/team/ProjectAccessDialog"
 import type { Project } from "@/types"
+import { SidebarRowAction } from "./SidebarRowAction"
 
 interface WorkspaceSidebarPanelProps {
   activeTeamId: string | null
@@ -48,6 +51,12 @@ interface WorkspaceSidebarPanelProps {
   projects: Project[]
   user: any
 }
+
+const filesLabel = (files: number) => `${files} ${files === 1 ? "file" : "files"}`
+
+/** At the end of a row, where the menu button comes while the row is used. The name of the row says it to a screen reader. */
+const FileCount = ({ files, className }: { files: number; className?: string }) =>
+  <SidebarMenuBadge aria-hidden="true" className={cn("right-2.5 font-normal text-muted-foreground", className)}>{files}</SidebarMenuBadge>
 
 /** Projects group of the single sidebar; a Project opens its file page (COL-008). */
 export function WorkspaceSidebarPanel({
@@ -75,9 +84,8 @@ export function WorkspaceSidebarPanel({
   const { activeDocument } = useWorkspace()
   const isFileOpen = /^\/(notes|diagrams|drawings|flowcharts|db-client)\/[^/]+$/.test(location.pathname)
   const openFileProjectId = isFileOpen ? activeDocument?.project_id ?? activeDocument?.projectId ?? null : null
-  // Recount when the page changes (not on tab, page or search changes) so the item disappears once the last file gets a Project.
-  const { total: unassignedTotal } = useProjectFilePage({ projectId: "null", type: "all", page: 1, perPage: 10 }, location.pathname)
-  const hasUnassignedFiles = unassignedTotal > 0
+  const counts = useProjectCounts()
+  const unassignedFiles = countOf(counts, "null")?.files ?? 0
   const handleProjectClick = (uid: string | null | undefined, fallbackId?: number | string) => {
     const key = uid ?? (fallbackId != null ? String(fallbackId) : null)
     if (key) navigate(`/projects/${encodeURIComponent(key)}`)
@@ -107,30 +115,24 @@ export function WorkspaceSidebarPanel({
                     No projects yet
                   </div>
                 ) : (
-                  activeProjects.map((project) => (
-                    <SidebarMenuItem key={project.uid ?? project.id}>
+                  activeProjects.map((project) => {
+                    const isActive = selectedWorkspaceUid === project.uid || selectedWorkspaceUid === String(project.id ?? "") || (openFileProjectId != null && String(openFileProjectId) === String(project.id))
+                    const files = countOf(counts, project.id)?.files
+                    return <SidebarMenuItem key={project.uid ?? project.id}>
                       {/* The menu button is beside this button, not inside it: a button in a button is invalid HTML. */}
                       <SidebarMenuButton
                         className="pr-10"
                         tooltip={project.name}
-                        isActive={selectedWorkspaceUid === project.uid || selectedWorkspaceUid === String(project.id ?? "") || (openFileProjectId != null && String(openFileProjectId) === String(project.id))}
+                        aria-label={files === undefined ? undefined : `${project.name}, ${filesLabel(files)}`}
+                        isActive={isActive}
                         onClick={() => handleProjectClick(project.uid, project.id)}
                       >
                         <FolderClosed aria-hidden="true" />
                         <span className="min-w-0 flex-1 truncate text-left">{project.name}</span>
                       </SidebarMenuButton>
+                      {files !== undefined && <FileCount files={files} className={cn("group-hover/menu-item:opacity-0 group-has-[[data-row-action]:focus-visible]/menu-item:opacity-0 group-has-aria-expanded/menu-item:opacity-0", isActive && "pointer-coarse:hidden")} />}
                       <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <button
-                              type="button"
-                              aria-label={`Project options for ${project.name}`}
-                              className="absolute top-0.75 right-1 flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 group-hover/menu-item:opacity-100 hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none aria-expanded:bg-sidebar-accent aria-expanded:text-foreground aria-expanded:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
-                            >
-                              <MoreHorizontal className="size-4" />
-                            </button>
-                          }
-                        />
+                        <DropdownMenuTrigger render={<SidebarRowAction onTouch={isActive} aria-label={`Project options for ${project.name}`} />} />
                         <DropdownMenuContent align="end" className="min-w-44">
                           {activeTeamId && (project.access_role === "owner" || project.access_role === "manager") && (
                             <>
@@ -162,18 +164,21 @@ export function WorkspaceSidebarPanel({
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </SidebarMenuItem>
-                  ))
+                  })
                 )}
-                {hasUnassignedFiles && (
+                {unassignedFiles > 0 && (
                   <SidebarMenuItem>
                     <SidebarMenuButton
+                      className="pr-10"
                       tooltip="Unassigned"
+                      aria-label={`Unassigned, ${filesLabel(unassignedFiles)}`}
                       isActive={selectedWorkspaceUid === UNASSIGNED_PROJECT}
                       onClick={() => handleProjectClick(UNASSIGNED_PROJECT)}
                     >
                       <FolderOpen aria-hidden="true" />
                       <span>Unassigned</span>
                     </SidebarMenuButton>
+                    <FileCount files={unassignedFiles} />
                   </SidebarMenuItem>
                 )}
           </SidebarMenu>
@@ -260,7 +265,7 @@ export function WorkspaceSidebarPanel({
         </DialogContent>
       </Dialog>
 
-      <MoveProjectToTrashDialog project={deletingProject} onMove={onProjectDelete} onClose={() => setDeletingProject(null)} />
+      <MoveProjectToTrashDialog project={deletingProject && { ...deletingProject, files_count: countOf(counts, deletingProject.id)?.files }} onMove={onProjectDelete} onClose={() => setDeletingProject(null)} />
     </>
   )
 }

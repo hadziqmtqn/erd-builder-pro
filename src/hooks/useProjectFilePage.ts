@@ -46,7 +46,8 @@ async function loadGuestPage({ projectId, type, page, perPage, q }: ProjectFileQ
     counts[value] = files.length;
     if (type === 'all' || type === value) rows.push(...files.map((file: any) => ({ ...file, type: value })));
   }
-  rows.sort((a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime());
+  const changedAt = (file: ProjectFileRow) => new Date(file.updated_at ?? file.created_at ?? 0).getTime();
+  rows.sort((a, b) => changedAt(b) - changedAt(a));
   return {
     data: rows.slice((page - 1) * perPage, page * perPage),
     total: type === 'all' ? Object.values(counts).reduce((sum, count) => sum + count, 0) : counts[type],
