@@ -158,7 +158,7 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
     <div className="space-y-4">
       {/* Provider tabs — same style as AIRulesTab */}
       <div 
-        className="w-full overflow-x-auto"
+        className="w-full overflow-x-auto overflow-y-hidden"
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
         <style>{`.w-full.overflow-x-auto::-webkit-scrollbar { display: none; }`}</style>

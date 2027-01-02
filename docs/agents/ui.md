@@ -40,7 +40,7 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - `muted`, `secondary`, `accent`, `border` and `input` are translucent. A surface that covers other content, such as a sticky header, needs `bg-pane`, `bg-card` or `bg-popover`.
 - Muted text is `text-muted-foreground` without an opacity: a lighter gray is below 4.5:1.
 - Every button with only an icon and every field without a visible label has an `aria-label`. Never put a button inside a button: place them side by side.
-- On a touch screen `src/index.css` enlarges the tap area of every button to 44 px without changing its size. Do not remove `position: relative` or use `::before` and `::after` of a button for something else.
+- On a touch screen `src/index.css` enlarges the tap area of every button to 44 px without changing its size, except a button that holds or is inside another control. Do not remove `position: relative` or use `::before` and `::after` of a button for something else. A button that lies over another button needs a `z-index`, and a bar of buttons that scrolls sideways needs `overflow-y-hidden`, or it also moves up and down.
 
 ## Automatic check
 

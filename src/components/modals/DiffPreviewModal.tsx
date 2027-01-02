@@ -42,7 +42,7 @@ export const DiffPreviewModal: React.FC<DiffPreviewModalProps> = ({
 
             {/* AI Changes */}
             <div className="flex flex-col">
-              <div className="sticky top-0 z-10 px-4 py-2 bg-success/10 border-b text-xs font-semibold text-success uppercase">
+              <div className="sticky top-0 z-10 px-4 py-2 bg-[color-mix(in_oklab,var(--success)_10%,var(--popover))] border-b text-xs font-semibold text-success uppercase">
                 AI Changes
               </div>
               <div className="flex-1 px-5 py-4 prose prose-sm dark:prose-invert max-w-none text-sm [&_.tiptap-editor-content]:min-h-0! [&_img]:max-w-full [&_img]:h-auto">

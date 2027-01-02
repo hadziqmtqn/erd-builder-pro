@@ -206,7 +206,7 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
-        <div className="flex items-center gap-1 overflow-x-auto">
+        <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden">
           {CATEGORIES.map(category => (
             <button
               key={category.id}
@@ -224,7 +224,7 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-1 overflow-x-auto rounded-lg bg-muted p-1">
+        <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden rounded-lg bg-muted p-1">
           {currentCategory.formats.map(format => (
             <button
               key={format.id}

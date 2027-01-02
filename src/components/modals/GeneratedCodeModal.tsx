@@ -197,7 +197,7 @@ export const GeneratedCodeModal = ({
           </div>
 
           {/* Category pills */}
-          <div className="overflow-x-auto scrollbar-hide w-full">
+          <div className="overflow-x-auto overflow-y-hidden scrollbar-hide w-full">
             <div className="flex gap-1 bg-muted/50 border border-border rounded-lg p-0.5 w-fit">
               {CATEGORIES.map(cat => (
                 <button
@@ -216,7 +216,7 @@ export const GeneratedCodeModal = ({
           </div>
 
           {/* Format pills for active category */}
-          <div className="overflow-x-auto scrollbar-hide w-full -mt-1 mb-2">
+          <div className="overflow-x-auto overflow-y-hidden scrollbar-hide w-full -mt-1 mb-2">
             <div className="flex gap-1 bg-muted border border-border rounded-lg p-1 w-fit">
               {visibleFormats.map(fmt => (
                 <button

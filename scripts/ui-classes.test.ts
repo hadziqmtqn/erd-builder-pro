@@ -84,6 +84,11 @@ const RULES: Rule[] = [
     },
   },
   {
+    name: 'see-through sticky element',
+    pattern: /(?<![\w-])sticky(?![\w-])[^"'`]*?\sbg-(?:muted|secondary|accent|[\w-]+\/\d+)(?![\w-])/g,
+    instead: 'bg-pane, bg-card or bg-popover, or a color mixed with one of them, because the content scrolls behind it',
+  },
+  {
     name: 'native select',
     pattern: /<select[\s>]/g,
     instead: 'Select of src/components/ui/select.tsx',
@@ -151,6 +156,8 @@ describe('classes of the interface', () => {
     ['shadow outside the tokens', '<p className="hover:shadow-lg">'],
     ['transition-all', '<p className="transition-all">'],
     ['backdrop-blur', '<p className="backdrop-blur-sm">'],
+    ['see-through sticky element', '<p className="sticky top-0 bg-success/10">'],
+    ['see-through sticky element', '<p className="sticky top-0 bg-muted border-b">'],
     ['native select', '<select value={value}>'],
     ['muted text with an opacity', '<p className="text-muted-foreground/60">'],
     ['Radix import', "import * as Menu from '@radix-ui/react-menu';"],

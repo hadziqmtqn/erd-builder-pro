@@ -19,7 +19,7 @@ export function DocumentOutline({ headings, scrollToHeading }: {
         <button type="button" aria-label={`Document Outline: ${headings.length} headings`} aria-expanded={open}
           onClick={() => setOpen(true)} onFocus={() => setOpen(true)}
           onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}
-          className="flex max-h-[50dvh] w-8 flex-col items-start gap-2 overflow-y-auto rounded-md px-1 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          className="flex max-h-[50dvh] w-8 flex-col items-start gap-2 overflow-x-hidden overflow-y-auto rounded-md px-1 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {headings.map(heading => <span key={heading.pos} aria-hidden="true" className="h-0.5 shrink-0 rounded-full bg-muted-foreground/40" style={{ width: Math.max(6, 20 - (heading.level - 1) * 3) }} />)}
         </button>
       </HoverCardTrigger>

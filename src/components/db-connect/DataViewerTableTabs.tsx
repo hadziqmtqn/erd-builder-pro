@@ -22,7 +22,7 @@ export function DataViewerTableTabs({
 
   return (
     <div className="flex shrink-0 items-center gap-2 border-b bg-muted/50 px-2 py-1">
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-hide">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden scrollbar-hide">
         {openTabs.map(tab => (
           (() => {
             const label = tab.label || tab.name;

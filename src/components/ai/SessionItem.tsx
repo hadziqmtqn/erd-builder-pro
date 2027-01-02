@@ -86,12 +86,12 @@ export function SessionItem({
           </p>
         </div>
 
-        {/* Delete button — visible on hover */}
+        {/* Delete button: visible on hover, and always on a touch screen. It is above the button that covers the row. */}
         {onDelete && (
           <button
             aria-label="Delete session"
             onClick={onDelete}
-            className="relative shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive -mr-1"
+            className="relative z-2 shrink-0 opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive -mr-1"
             title="Delete session"
           >
             <Trash2 className="size-3.5" />

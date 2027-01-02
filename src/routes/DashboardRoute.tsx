@@ -434,7 +434,7 @@ export function DashboardRoute() {
                   />
                 </div>
               </div>
-              <div className="mb-2 flex items-center gap-1 overflow-x-auto pb-0.5">
+              <div className="mb-2 flex items-center gap-1 overflow-x-auto overflow-y-hidden pb-0.5">
                 <button
                   onClick={() => setRecentFilter('all')}
                   className={`h-7 rounded-md px-2.5 text-xs font-medium ${recentFilter === 'all' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'}`}

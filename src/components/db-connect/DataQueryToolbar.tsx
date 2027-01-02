@@ -22,7 +22,7 @@ type Props = {
 
 export function DataQueryToolbar({ groupName, name, result, onGroupChange, onNameChange, onDelete, onSave, security }: Props) {
   return (
-    <div className="flex min-w-0 items-center gap-2 overflow-x-auto border-b px-2 py-1">
+    <div className="flex min-w-0 items-center gap-2 overflow-x-auto overflow-y-hidden border-b px-2 py-1">
       <Input aria-label="Query group" className="h-8 w-36 shrink-0" value={groupName} onChange={e => onGroupChange(e.target.value)} placeholder="Group" />
       <Input aria-label="Query name" className="h-8 w-64 shrink-0" value={name} onChange={e => onNameChange(e.target.value)} placeholder="Query name" />
       <span className={`rounded-sm border px-1.5 py-0.5 text-xs font-semibold uppercase ${security?.environment === 'production' ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'text-muted-foreground'}`}>{security?.environment || 'development'}</span>

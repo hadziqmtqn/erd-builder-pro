@@ -33,7 +33,8 @@ const csvCell = (value: any) => {
 };
 const rowValues = (row: Record<string, any>, columns: string[]) => columns.map(column => row[column]);
 // Overlay at the cell edge so the action button never takes width from narrow (50 px default) columns.
-const CELL_ACTION_CLASS = 'absolute right-1 top-1/2 size-6 -translate-y-1/2 bg-card';
+// It lies over the value, so its background is solid in every state.
+const CELL_ACTION_CLASS = 'absolute right-1 top-1/2 size-6 -translate-y-1/2 bg-card hover:bg-[color-mix(in_oklab,var(--foreground)_5%,var(--card))] aria-expanded:bg-[color-mix(in_oklab,var(--foreground)_5%,var(--card))]';
 
 type DataViewerRecordRowProps = {
   activeTable: string;

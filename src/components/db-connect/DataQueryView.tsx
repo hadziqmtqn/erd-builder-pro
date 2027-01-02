@@ -319,7 +319,7 @@ export const DataQueryView = memo(function DataQueryView({ connectionId, dbClien
     <div className="flex min-h-0 flex-1 overflow-hidden bg-pane">
       <DataQuerySidebar groups={groups} history={history} activeQueryId={activeTab?.id || null} dirtyQueryIds={dirtyQueryIds} onOpenQuery={openQuery} onOpenHistory={entry => patchActiveTab({ script: entry.script })} />
       <main className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_auto_minmax(120px,30%)_minmax(0,1fr)] overflow-hidden">
-        <div className="flex items-center gap-1 overflow-x-auto border-b bg-muted/50 px-2 py-1">
+        <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b bg-muted/50 px-2 py-1">
           {tabs.map(tab => (
             <button key={tab.key} onClick={() => setQueryState(prev => ({ ...prev, activeKey: tab.key }))} className={`group flex h-8 max-w-48 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium ${activeKey === tab.key ? 'bg-card text-foreground shadow-segment' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'}`}>
               <span className="truncate">{tab.name}</span>

@@ -318,7 +318,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
             // A mouse wheel only moves vertically; let it move the strip sideways.
             if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY
           }}
-          className="overflow-x-auto scrollbar-hide"
+          className="overflow-x-auto overflow-y-hidden scrollbar-hide"
         >
           <div className="flex w-max items-center justify-start gap-0.5 py-1">
           {projectFiles.map(({ file, type }) => {

@@ -178,7 +178,7 @@ export function ProjectFilesRoute() {
         )}
       </div>
 
-      <div role="tablist" aria-label="File types" className="flex shrink-0 gap-1 overflow-x-auto border-b">
+      <div role="tablist" aria-label="File types" className="flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = type === tab.value;

@@ -123,9 +123,18 @@
   }
 
   /* On a touch screen everything that is tapped reaches 44 px without changing its size: ::after is the enlarged
-     area, and ::before keeps the button's own box above the enlarged area of its neighbor. */
+     area, and ::before keeps the button's own box above the enlarged area of its neighbor. A control inside another
+     one, and the one around it, keep their own size: a layer of the outer one would take the taps of the inner one. */
   @media (pointer: coarse) {
-    :where(button, [role='button'], [role='checkbox'], [role='switch']):not(:where(.excalidraw *, .react-flow *)) {
+    :where(button, [role='button'], [role='checkbox'], [role='switch']):not(
+        :where(
+          .excalidraw *,
+          .react-flow *,
+          button *,
+          [role='button'] *,
+          :has(button, [role='button'], [role='checkbox'], [role='switch'])
+        )
+      ) {
       position: relative;
 
       &::before,
