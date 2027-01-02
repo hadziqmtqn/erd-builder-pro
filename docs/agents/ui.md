@@ -64,7 +64,7 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - The interface says "connection" for a saved server or SQLite file. "Account" is only its name in the code, the API and the database.
 - `useNewDbClient` holds the steps. A connection is saved only after it connected, and an answer counts only while nothing else was asked for and the dialog is open. Use `begin()` for a new request, or a late answer changes what is on screen now.
 - The text of a problem comes from `connection-problems.ts`, chosen with the `reason` of the server (`server/lib/db-connectors/connection-problem.ts`). What the driver said is only the small last line, without the user and password of an address.
-- A new SQLite file becomes a connection and a DB Client in one step, and the connection goes again when that fails (BUG-137). Deleting a connection also deletes its DB Clients, the ones in the Trash too, so the dialog names each of them first (BUG-223).
+- A new SQLite file becomes a connection and a DB Client in one step, and the connection goes again when that fails (BUG-137). A database that was added for a DB Client that could not be made goes again too, unless something else uses it. Deleting a connection also deletes its DB Clients, the ones in the Trash too, so the dialog names each of them first (BUG-223).
 
 ## Screens before the app opens (ERD-014.23)
 
