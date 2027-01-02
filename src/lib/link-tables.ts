@@ -91,10 +91,9 @@ const replaceTable = (nodes: Node<Entity>[], id: string, columns: Column[]) =>
 
 /** The relationship that dragging from the column to the key makes too (`onConnect`), on the sides that face each other. */
 function linkEdge({ nodes, edges }: Canvas, { parent, child, key }: Pair, column: Column): { edges: Edge[]; edge: Edge } {
-  const isOneToOne = column.is_unique || (column.is_pk && primaryKeys(child).length === 1);
   const [candidate] = alignErdHandles(nodes, [{
     source: child.id, target: parent.id, sourceHandle: `col-${column.id}-source`, targetHandle: `col-${key.id}-target`,
-    animated: false, type: 'smoothstep', label: isOneToOne ? '1:1' : '1:N',
+    animated: false, type: 'smoothstep', label: '1:N',
     data: { constraint_name: getForeignKeyConstraintName(child.name, column.name) },
   } as unknown as Edge]);
   const next = addEdge(candidate, edges);

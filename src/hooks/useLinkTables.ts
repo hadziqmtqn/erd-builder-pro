@@ -118,11 +118,14 @@ export function useLinkTables({ nodes, edges, canLink, fileId, onChange, onLinke
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isOn, editorActive, cancel]);
 
-  /** For the element around the canvas. A finger has no hover, so it shows a preview only where a click does. */
+  /**
+   * For the element around the canvas. A finger has no hover, so it shows a preview only where a click does. It leaves the
+   * table before its click arrives, so that must not take the preview back: the click decides by it.
+   */
   const canvasProps = useMemo(() => isOn ? {
     'data-linking': '',
     onPointerOverCapture: (event: PointerEvent) => { const id = tableAt(event.target); if (id && event.pointerType !== 'touch') point(id); },
-    onPointerOutCapture: (event: PointerEvent) => { const id = tableAt(event.target); if (id && id !== tableAt(event.relatedTarget)) leave(id); },
+    onPointerOutCapture: (event: PointerEvent) => { const id = tableAt(event.target); if (id && event.pointerType !== 'touch' && id !== tableAt(event.relatedTarget)) leave(id); },
     onFocusCapture: (event: FocusEvent) => { const id = tableAt(event.target); if (id && event.target.matches(':focus-visible')) point(id); },
     onBlurCapture: (event: FocusEvent) => { const id = tableAt(event.target); if (id) leave(id); },
     onKeyDownCapture: (event: KeyboardEvent) => {

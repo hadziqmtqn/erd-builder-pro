@@ -60,9 +60,9 @@ describe('ERD-014.18 what the second click does', () => {
     expect(open('CREATE TABLE orders (id INT PRIMARY KEY); CREATE TABLE payments (id INT PRIMARY KEY, Orders_ID INT);').plan('orders', 'payments')).toMatchObject({ kind: 'use', column: { name: 'orders_id' } });
   });
 
-  it('makes one to one of a column that is unique or the only key', () => {
+  it('makes the one to many of a dragged line, also of a column that is unique or the only key', () => {
     const { canvas, plan } = open('CREATE TABLE users (id INT PRIMARY KEY); CREATE TABLE profiles (user_id INT PRIMARY KEY); CREATE TABLE cards (id INT PRIMARY KEY, user_id INT UNIQUE);');
-    for (const child of ['profiles', 'cards']) expect(applyLink(canvas, plan('users', child)!, 'x').edges.at(-1)!.label).toBe('1:1');
+    for (const child of ['profiles', 'cards']) expect(applyLink(canvas, plan('users', child)!, 'x').edges.at(-1)!.label).toBe('1:N');
   });
 
   it('asks for a name when the column already holds a link or has another type', () => {

@@ -84,7 +84,7 @@ function TableRows({ nodes, search, onSearchChange, activeId, onShow, onPoint, o
           return (
             <div key={id} className={`${ROW} pr-1 hover:bg-foreground/4 has-[[aria-current]]:bg-muted`}>
               <button type="button" aria-label={`${name}, ${columns.length} ${columns.length === 1 ? 'column' : 'columns'}`} aria-current={id === activeId || undefined} onClick={() => onShow(id)} className={ROW_BUTTON}
-                onPointerEnter={event => { if (event.pointerType !== 'touch') onPoint?.(id, true); }} onPointerLeave={() => onPoint?.(id, false)}
+                onPointerEnter={event => { if (event.pointerType !== 'touch') onPoint?.(id, true); }} onPointerLeave={event => { if (event.pointerType !== 'touch') onPoint?.(id, false); }}
                 onFocus={event => { if (event.currentTarget.matches(':focus-visible')) onPoint?.(id, true); }} onBlur={() => onPoint?.(id, false)}>
                 <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
                 <CutName name={name} className="flex-1 font-medium" />
