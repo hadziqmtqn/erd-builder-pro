@@ -49,7 +49,7 @@ import {
 
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { apiFetch, isInstalledApp } from '@/lib/api';
-import { createFile } from '@/lib/new-file';
+import { createFile, newFileProject } from '@/lib/new-file';
 import { findOrCreateProject, loadSelectableProjects } from '@/lib/project-lookup';
 import { useAuth } from '@/hooks/useAuth';
 import { useTeams, type TeamSummary } from '@/hooks/useTeams';
@@ -192,6 +192,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
   // Settled, not live: re-rendering the whole layout on every drag frame made dragging slow.
   const { nodes, edges } = useSettledERDCanvas();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchOpenings, setSearchOpenings] = useState(0);
   const [selectableProjects, setSelectableProjects] = useState<any[]>([]);
   const isSuperAdmin = Boolean(user?.isSuperAdmin || user?.is_super_admin);
   const ssoPortalUrl = user?.isSso ? (user.ssoPortalUrl ?? user.sso_portal_url) : null;
@@ -215,7 +216,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     let cancelled = false;
     void loadSelectableProjects(isGuest).then(list => { if (!cancelled) setSelectableProjects(list ?? []); });
     return () => { cancelled = true; };
-  }, [createDialogOpen, isGuest, isRenameDialogOpen, isSearchOpen, teamState.activeTeamId]);
+  }, [createDialogOpen, isGuest, isRenameDialogOpen, searchOpenings, teamState.activeTeamId]);
   const teamSwitchInProgressRef = useRef(false);
   const handleTeamSelect = useCallback(async (teamId: string | null) => {
     if (teamSwitchInProgressRef.current || teamId === teamState.activeTeamId) return;
@@ -333,7 +334,12 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     return ent?.project_id ?? ent?.projectId ?? null;
   }, [entityContext, activeDbClient, activeNote, activeDiagram, activeFlowchart, activeDrawing]);
 
-  const openSearch = useCallback(() => setIsSearchOpen(true), []);
+  // Counts the openings, so that the Projects are loaded when Search opens and not again when it closes.
+  const changeSearch = useCallback((isOpen: boolean) => {
+    setIsSearchOpen(isOpen);
+    if (isOpen) setSearchOpenings(count => count + 1);
+  }, []);
+  const openSearch = useCallback(() => changeSearch(true), [changeSearch]);
   const fileInUse = useMemo<FileInUse | null>(() => {
     const type = entityContext && ({ diagram: 'erd', note: 'notes', flowchart: 'flowchart', drawing: 'drawings', dbClient: 'db-client' } as const)[entityContext.entityType];
     const file = type === 'db-client' ? activeDbClient : activeDocument;
@@ -345,8 +351,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     };
   }, [entityContext, activeDbClient, activeDocument, activeDiagramIsProductionDb, activeProjectId]);
   // A new file from Search goes to the Project in use, or to "General" when there is none or it takes no files of this user.
-  const projectInUse = fileInUse?.projectId ?? (openProject ? openProject.id : projects.find((project: any) => project.uid === selectedWorkspaceUid)?.id);
-  const newFileProject = selectableProjects.find((project: any) => String(project.id) === String(projectInUse) && project.can_add_files !== false);
+  const searchProject = newFileProject(selectableProjects, fileInUse, openProject ? openProject.id : null);
   const newFileTypes = NEW_FILE_TYPES.filter(type => (isOnline || isGuest) && createFileTypes.some(({ value, locked }) => value === type && !locked));
   const fileCreators = { handleSidebarNoteCreate, handleSidebarDiagramCreate, handleSidebarFlowchartCreate, handleSidebarDrawingCreate };
   const addProject = async (name: string) => {
@@ -359,7 +364,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     return project;
   };
   const createFromSearch = async (type: NewFileType, name: string) => {
-    const project = newFileProject ?? await addProject('General').catch(() => null);
+    const project = searchProject ?? await addProject('General').catch(() => null);
     // Search is closed by now, so say why no file opens.
     if (!project) toast.error('Failed to create project');
     else await createFile(fileCreators, type, name, String(project.id), session?.file.projectId ?? null, navigate);
@@ -622,8 +627,8 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
         />
 
         {!isPublicView && (
-          <AppSearch key={`${user?.id}:${teamState.activeTeamId}`} isOpen={isSearchOpen} onOpenChange={setIsSearchOpen} isGuest={isGuest}
-            workspaceName={teamState.activeTeam?.name ?? 'Personal'} inUse={fileInUse} newIn={newFileProject?.name ?? 'General'} newTypes={newFileTypes}
+          <AppSearch key={`${user?.id}:${teamState.activeTeamId}`} isOpen={isSearchOpen} onOpenChange={changeSearch} isGuest={isGuest}
+            workspaceName={teamState.activeTeam?.name ?? 'Personal'} inUse={fileInUse} newIn={searchProject?.name ?? 'General'} newTypes={newFileTypes}
             onCreate={(type, name) => void createFromSearch(type, name)} />
         )}
 

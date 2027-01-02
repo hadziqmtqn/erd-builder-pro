@@ -23,3 +23,14 @@ export async function createFile(creators: Creators, type: PaneFile['type'], tit
   }
   return createInFilePane(projectId, options => create(title, projectId, options), record => createdPaneFile(type, record, projectId ?? ''));
 }
+
+type Destination = { id: number | string; can_add_files?: boolean };
+
+/**
+ * The Project that a new file from Search goes to: that of the open file, or of the open Project page (`pageProjectId`)
+ * when no file is open. Without one, or when the user may not add files there, the file goes to "General".
+ */
+export function newFileProject<T extends Destination>(projects: readonly T[], file: { projectId: string | null } | null, pageProjectId: number | string | null | undefined): T | undefined {
+  const wanted = file ? file.projectId : pageProjectId;
+  return wanted == null ? undefined : projects.find(project => String(project.id) === String(wanted) && project.can_add_files !== false);
+}
