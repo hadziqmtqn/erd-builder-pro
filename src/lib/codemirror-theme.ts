@@ -7,7 +7,7 @@ import { tags as t } from '@lezer/highlight';
 // Languages without their own colors, such as Go, need nothing else.
 const colors = HighlightStyle.define([
   { tag: [t.keyword, t.operatorKeyword, t.modifier, t.null, t.bool, t.self], color: 'var(--syntax-keyword)' },
-  { tag: [t.string, t.special(t.string), t.character, t.regexp, t.inserted], color: 'var(--syntax-string)' },
+  { tag: [t.string, t.special(t.string), t.escape, t.character, t.regexp, t.inserted], color: 'var(--syntax-string)' },
   { tag: [t.number, t.typeName, t.className, t.namespace, t.labelName, t.atom, t.deleted], color: 'var(--syntax-number)' },
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.function(t.definition(t.variableName)), t.macroName], color: 'var(--syntax-function)' },
   { tag: [t.comment, t.meta], color: 'var(--syntax-comment)', fontStyle: 'italic' },
