@@ -26,7 +26,7 @@ export function DatabaseType({ draft, onChange }: DraftProps) {
       {(Object.keys(DB_TYPES) as DbType[]).map(type => (
         <Radio.Root
           key={type} value={type} nativeButton render={<button type="button" />}
-          className="flex h-full flex-1 cursor-pointer items-center justify-center rounded-md px-2.75 text-[13px] font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/55 data-checked:bg-card data-checked:text-foreground data-checked:shadow-segment"
+          className="flex h-full flex-1 cursor-pointer items-center justify-center rounded-md px-2.75 text-[13px] font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/55 data-checked:bg-card data-checked:text-foreground data-checked:shadow-segment dark:data-checked:bg-foreground/16"
         >
           {DB_TYPES[type].name}
         </Radio.Root>
