@@ -19,7 +19,7 @@ export function LinkTablesBar({ link }: { link: LinkTables }) {
   return (
     <div className="pointer-events-none absolute inset-x-3 top-3 z-20 mx-auto grid max-w-148 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg bg-popover py-2.5 pr-2.5 pl-4 text-sm text-popover-foreground shadow-float">
       <Spline aria-hidden="true" className="size-4" />
-      <div role="status" className={`grid min-w-0 gap-0.5 py-0.5 ${naming ? 'col-span-2' : ''}`}>
+      <div role="status" className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 py-0.5 ${naming ? 'col-span-2' : ''}`}>
         {/* The name is a word of the sentence: it goes to the next line as a whole, and is cut only when it is longer than one. */}
         <p className="font-medium">{text.title}{text.table && <> <CutName name={text.table} className="inline-flex max-w-full align-bottom" /></>}</p>
         <p className="text-muted-foreground wrap-anywhere">
