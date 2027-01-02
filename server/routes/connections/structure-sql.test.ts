@@ -8,7 +8,8 @@ const file = vi.hoisted(() => ({ path: "" }));
 vi.mock("./catalogs.service.js", () => ({ findCatalogById: async () => ({ id: 1 }) }));
 vi.mock("./middleware.js", () => ({ buildCatalogConnectionInfo: () => ({ type: "sqlite", database: file.path }) }));
 
-import { getStructureSql, validateImportSql } from "./structure.controller.js";
+import { getStructureSql } from "./structure-sql.controller.js";
+import { validateImportSql } from "./structure.controller.js";
 
 const dir = fs.mkdtempSync(join(tmpdir(), "erd-structure-"));
 const table = "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, status TEXT)";

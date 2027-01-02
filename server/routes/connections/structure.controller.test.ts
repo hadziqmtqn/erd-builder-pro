@@ -18,7 +18,8 @@ vi.mock("../../lib/db-connectors/registry.js", () => ({
 vi.mock("./catalogs.service.js", () => ({ findCatalogById: async () => ({ id: 1 }) }));
 vi.mock("./middleware.js", () => ({ buildCatalogConnectionInfo: () => ({ type: "mysql", database: "app" }) }));
 
-import { getStructureSql, updateStructure, validateImportSql } from "./structure.controller.js";
+import { getStructureSql } from "./structure-sql.controller.js";
+import { updateStructure, validateImportSql } from "./structure.controller.js";
 import { buildCreateTableSql } from "./structure-helpers.js";
 
 async function saveTableComment(tableComment: string) {

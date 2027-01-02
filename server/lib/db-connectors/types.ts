@@ -41,6 +41,8 @@ export interface ColumnSchema {
   /** The SQL that gives the column the same default again. A column that has it keeps its default when a save leaves `column_default` out. */
   default_sql?: string | null;
   extra?: string | null;
+  /** PostgreSQL: the clause of an identity or generated column, such as `GENERATED ALWAYS AS IDENTITY`. Such a column has no default. */
+  generated_sql?: string | null;
   comment?: string | null;
   is_pk: boolean;
   is_nullable: boolean;
