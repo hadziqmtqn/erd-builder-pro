@@ -72,7 +72,9 @@ export function useFlowchartEdits(content: FlowchartContent) {
 
     /** An end of a connector was dragged to another symbol, or to another side of the same one. */
     const reconnect = (id: string, { source, target, sourceHandle, targetHandle }: Connection) => {
-      if (!refuses(source, target, id)) void updateConnector(id, { source, target, sourceHandle, targetHandle });
+      const edge = connectors().find(item => item.id === id);
+      const isSamePair = edge?.source === source && edge.target === target;
+      if (isSamePair || !refuses(source, target, id)) void updateConnector(id, { source, target, sourceHandle, targetHandle });
     };
 
     /** `title` says what was deleted when it was not just these symbols. */

@@ -52,6 +52,15 @@ describe('ERD-014.8 edits of a flowchart', () => {
     edits.reconnect('a-b', { source: 'a', target: 'b', sourceHandle: 'right', targetHandle: 'left' });
     expect(content.edgesRef.current[0]).toMatchObject({ id: 'a-b', sourceHandle: 'right', targetHandle: 'left' });
   });
+  it('also does so for a second connector between the same symbols, and for one that goes back to its own symbol', async () => {
+    const twice = { ...line('a', 'b'), id: 'second' };
+    const { content, edits } = await open([symbol('a'), symbol('b')], [line('a', 'b'), twice, line('a', 'a'), line('b', 'a')]);
+    edits.reconnect('second', { source: 'a', target: 'b', sourceHandle: 'right', targetHandle: 'left' });
+    edits.reconnect('a-a', { source: 'a', target: 'a', sourceHandle: 'right', targetHandle: 'top' });
+    expect(content.edgesRef.current.map((edge: any) => edge.sourceHandle)).toEqual(['bottom', 'right', 'right', 'bottom']);
+    edits.reconnect('b-a', { source: 'a', target: 'b', sourceHandle: 'right', targetHandle: 'left' });
+    expect(content.edgesRef.current[3]).toMatchObject({ source: 'b', target: 'a' });
+  });
   it('deletes the connectors of a symbol with it and says so', async () => {
     const { content, edits, ids } = await open([symbol('a'), symbol('b'), symbol('c')], [line('a', 'b'), line('b', 'c'), line('a', 'c')]);
     edits.deleteSymbols(['b']);

@@ -102,6 +102,8 @@ const FlowchartCanvas = memo(({
   // ── What the user does on the canvas ──
   const marks = useFlowchartMarks(nodes, edges);
   const { clear: clearMarks } = marks;
+  // Delete is then about what the panel shows.
+  useEffect(() => { if (shownKey) clearMarks(); }, [shownKey, clearMarks]);
   const connecting = useFlowchartConnect({
     connect: edits.connect, onConnected: openConnector, canConnect: canEdit && nodes.length > 1,
     onStart: () => { clearMarks(); if (place.side !== 'right') panels.closePanel(); if (isPhone) afterResize(fitView); },
@@ -127,9 +129,9 @@ const FlowchartCanvas = memo(({
 
   const marksRef = useRef(marks);
   marksRef.current = marks;
-  // A symbol among the marked ones deletes them all; any other symbol deletes only itself.
+  // A symbol inside a Shift+drag deletes all of them; any other symbol deletes only itself, also in a group that is being moved.
   const nodeActions = useMemo(() => !canEdit || companionMode ? {} : {
-    requestDelete: (id: string) => edits.deleteSymbols(marksRef.current.isMarked(id) ? marksRef.current.ids : [id]),
+    requestDelete: (id: string) => edits.deleteSymbols(marksRef.current.boxIds.includes(id) ? marksRef.current.boxIds : [id]),
   }, [canEdit, companionMode, edits]);
 
   const generated = useGeneratedFlowchart({
@@ -139,7 +141,7 @@ const FlowchartCanvas = memo(({
   const exporting = useFlowchartExport(content, activeFlowchart.title, !companionMode);
   const isCanvasInUse = canEdit && !isOpening && !generated.pending && !exporting.preview;
   useFlowchartHistoryShortcuts(isCanvasInUse, undo, redo);
-  useFlowchartDeleteKey(isCanvasInUse, () => {
+  useFlowchartDeleteKey(isCanvasInUse, area, () => {
     if (marks.ids.length > 0 && !companionMode) edits.deleteSymbols(marks.ids);
     else if (symbol) edits.deleteSymbols([symbol.id]);
     else if (connector) edits.deleteConnector(connector.id);
@@ -218,10 +220,9 @@ const FlowchartCanvas = memo(({
               onConnect={onConnect}
               onReconnect={(edge, connection) => edits.reconnect(edge.id, connection)}
               defaultEdgeOptions={CONNECTOR_DEFAULTS}
+              // React Flow also calls these two for a drag of the frame around marked symbols.
               onNodeDragStart={startDrag}
               onNodeDragStop={stopDrag}
-              onSelectionDragStart={startDrag}
-              onSelectionDragStop={stopDrag}
               nodeTypes={nodeTypes}
               onNodeClick={(event, node) => {
                 if (event.shiftKey || event.metaKey || event.ctrlKey) return;

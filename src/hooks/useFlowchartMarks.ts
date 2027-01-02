@@ -31,5 +31,5 @@ export function useFlowchartMarks(nodes: FlowchartSymbol[], edges: Edge[]) {
     };
   }, [members, nodes]);
   const ids = useMemo(() => nodes.filter(({ id }) => isMarked(id)).map(({ id }) => id), [nodes, isMarked]);
-  return { ids, isMarked, frame, onSelect, markGroup, clear };
+  return { ids, boxIds, isMarked, frame, onSelect, markGroup, clear };
 }
