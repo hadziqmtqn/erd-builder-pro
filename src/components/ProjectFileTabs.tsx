@@ -25,7 +25,7 @@ const PATH_LABELS: Record<FeatureTab, string> = { notes: 'Notes', erd: 'ERD Buil
 
 const getFileName = (file: any) => file.title || file.name || 'Untitled'
 const getFileUid = (file: any) => file.uid || file.id
-const getCreatedTime = (file: any) => new Date(file.created_at || file.createdAt || 0).getTime()
+const getCreatedTime = (file: WorkspaceFile) => new Date(file.createdAt || 0).getTime()
 const WORKSPACE_TABS_CACHE_MS = 30_000
 export type WorkspaceFile = { type: FeatureTab; uid: string; title: string; createdAt?: string; updatedAt?: string }
 const workspaceTabsCache = new Map<string, { expiresAt: number; files: WorkspaceFile[] }>()
@@ -65,8 +65,13 @@ export function collectProjectFiles(
 }
 
 export function mergeProjectFiles(...groups: WorkspaceFile[][]): WorkspaceFile[] {
-  return [...new Map(groups.flatMap(group => group.map(file => [`${file.type}-${file.uid}`, file] as const))).values()]
-    .sort((a, b) => getCreatedTime(a) - getCreatedTime(b))
+  const files = new Map<string, WorkspaceFile>()
+  for (const file of groups.flat()) {
+    const key = `${file.type}-${file.uid}`
+    // A file that is still loading does not know when it was created, and its tab must not move for that moment.
+    files.set(key, { ...file, createdAt: file.createdAt ?? files.get(key)?.createdAt })
+  }
+  return [...files.values()].sort((a, b) => getCreatedTime(a) - getCreatedTime(b) || a.uid.localeCompare(b.uid))
 }
 
 async function loadWorkspaceTabs(projectId: string | number, userId: string | number) {
@@ -82,7 +87,8 @@ async function loadWorkspaceTabs(projectId: string | number, userId: string | nu
   .then(async response => {
     if (!response.ok) throw new Error('Failed to load project files')
     const json = await response.json()
-    const data = { files: Array.isArray(json.data) ? json.data : [] }
+    const rows: any[] = Array.isArray(json.data) ? json.data : []
+    const data = { files: rows.map(row => toWorkspaceFile(row, row.type)).filter((file): file is WorkspaceFile => file !== null) }
     workspaceTabsCache.set(cacheKey, { ...data, expiresAt: Date.now() + WORKSPACE_TABS_CACHE_MS })
     return data
   }).finally(() => workspaceTabsRequests.delete(cacheKey))
@@ -185,8 +191,8 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
     // The name of a file that is still loading may not be known yet; the one of a list is better then.
     const isNamed = Boolean(activeFile?.title || activeFile?.name)
     const isLeft = (file: WorkspaceFile) => !isTrashed(`${file.type}:${file.uid}`)
-    return mergeProjectFiles(isNamed ? [] : entries, workspaceFiles.filter(isLeft), localProjectFiles.filter(isLeft), isNamed ? entries : []).map(({ type, uid, title, updatedAt, ...row }) => ({
-      key: `${type}:${uid}`, type, uid, title, updatedAt: updatedAt ?? (row as { updated_at?: string }).updated_at,
+    return mergeProjectFiles(isNamed ? [] : entries, workspaceFiles.filter(isLeft), localProjectFiles.filter(isLeft), isNamed ? entries : []).map(({ type, uid, title, updatedAt }) => ({
+      key: `${type}:${uid}`, type, uid, title, updatedAt,
       pane: type === 'db-client' ? null : { type, uid, title, projectId: String(projectId) },
     }))
   }, [projectId, workspaceFiles, localProjectFiles, currentView, activeFile, trashCount])

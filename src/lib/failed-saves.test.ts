@@ -100,4 +100,16 @@ describe('BUG-200 FailedSaves', () => {
     expect(newestFile([{ id: 1, uid: 'a', title: 'New', data: undefined as unknown as string }], saved, 'title', 'data')).toEqual({ ...saved, title: 'New' });
     expect(newestFile([], saved, 'title')).toEqual(saved);
   });
+
+  it('leaves the message to the file row while that is on screen', async () => {
+    const hide = saves.showInRow(DraftType.NOTES, ['plan', 7]);
+    await saves.run(...NOTE, async () => false);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(saves.has(...NOTE)).toBe(true);
+    hide();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+
+    saves.showInRow(DraftType.NOTES, ['plan']);
+    expect(toast.dismiss).toHaveBeenCalledWith('unsaved:notes:plan');
+  });
 });

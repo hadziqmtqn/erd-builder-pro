@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { ACTIVE_TEAM_KEY, apiFetch, clearAuthToken, isInstalledApp, setAuthToken } from '../lib/api';
+import { forgetKnownFiles } from '../lib/known-files';
 import { seedActiveTeamId } from './useTeams';
 import { setDraftOwner } from '../lib/localPersistence';
 
@@ -35,6 +36,8 @@ function normalizeLocalUser(value: any) {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [user, setUser] = useState<any>(null);
+  // The next account must not see the file names of the one before it.
+  useEffect(() => forgetKnownFiles, [user?.id]);
   const [isGuest, setIsGuest] = useState<boolean>(false);
   const [isPlayground, setIsPlayground] = useState<boolean>(false);
   const retryRef = useRef(0);

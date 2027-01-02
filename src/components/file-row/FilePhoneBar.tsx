@@ -28,7 +28,7 @@ export function FilePhoneBar({ file, status, actions, onShare, noteContent }: { 
     <div className="pointer-events-auto flex h-14 shrink-0 items-center gap-1 border-b bg-pane px-2">
       <Button type="button" variant="ghost" className="size-11 rounded-full" aria-label="Back to Dashboard" onClick={() => navigate('/')}><ArrowLeft /></Button>
       <div className="grid min-w-0 flex-1">
-        {file.name ? <h1 className="truncate text-sm font-medium">{file.name}</h1> : <Skeleton className="h-3.5 w-32" />}
+        {file.name ? <h1 className="truncate text-sm font-medium">{file.name}</h1> : !file.failure && <Skeleton className="h-3.5 w-32" />}
         {status}
       </div>
       <CommentsCount fileId={file.document?.uid} className="h-11 gap-1 rounded-full px-2.5" />

@@ -46,6 +46,7 @@ export function useFileSaveStatus(file: OpenedFile | null): { status: SaveStatus
     return someDraft(type, file.ids, isUploadFailing) ? 'failing' : 'unsent';
   });
   const isStoreFailing = useSyncExternalStore(failedSaves.subscribe, () => !!file && !!type && file.ids.some(id => failedSaves.has(type, id)));
+  useEffect(() => (file && type ? failedSaves.showInRow(type, file.ids) : undefined), [failedSaves, type, file?.ids.join()]);
   const edits = file?.type === 'notes' ? noteEdits : flowchartEdits;
   const isWaiting = useSyncExternalStore(edits.subscribe, () => file?.type !== 'erd' && file?.type !== 'drawings' && (isOpen(edits.waiting) || isOpen(edits.typing)));
   const isEditing = useSyncExternalStore(waitingTableEditRef.subscribe, () => file?.type === 'erd' && waitingTableEditRef.current !== null);

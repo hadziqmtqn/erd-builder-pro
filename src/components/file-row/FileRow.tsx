@@ -44,7 +44,8 @@ export function FileRow({ target, teamName, onClose, isClosing }: FileRowProps) 
   const file = useOpenFile(target);
   const { document } = file;
   const { isOnline, isGuest } = workspace;
-  const save = useFileSaveStatus(document ? file : null);
+  // While its content loads there is nothing to say about it yet: it is not "Saved" before it is there.
+  const save = useFileSaveStatus(document && !file.isLoading ? file : null);
   const access = useFileAccess(document);
   const [hiddenNotice, setHiddenNotice] = useState<string | null>(null);
   const isNoticeOpen = access !== null && hiddenNotice !== file.uid;
@@ -76,7 +77,7 @@ export function FileRow({ target, teamName, onClose, isClosing }: FileRowProps) 
         {isPhone
           ? <FilePhoneBar file={file} status={status} actions={actions} noteContent={noteContent} onShare={canShare ? () => setIsShareOpen(true) : undefined} />
           : <div className="flex items-center gap-2">
-            <Capsule size="row" aria-label={name} className="shrink gap-2 pr-1 pl-3.75 text-[13px] pointer-coarse:pr-2.5 pointer-coarse:pl-4">
+            {(file.name || !file.failure) && <Capsule size="row" aria-label={name} className="shrink gap-2 pr-1 pl-3.75 text-[13px] pointer-coarse:pr-2.5 pointer-coarse:pl-4">
               {file.projectName && <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground @max-[640px]/filebar:hidden">
                 <button type="button" onClick={() => navigate(projectPath(file.project))} title="Go to the project"
                   className="max-w-40 cursor-pointer truncate rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">{file.projectName}</button>
@@ -85,7 +86,7 @@ export function FileRow({ target, teamName, onClose, isClosing }: FileRowProps) 
               {file.name ? <h1 title={name} className="max-w-50 min-w-0 truncate font-semibold @max-[760px]/filebar:max-w-35">{name}</h1> : <Skeleton className="h-3.5 w-28" />}
               {status}
               <FileMenu name={name} actions={actions} noteContent={noteContent} />
-            </Capsule>
+            </Capsule>}
             <span className="flex-1" />
             {(canShare || document?.uid) && <FileTools fileId={document?.uid}>
               {canShare && <Popover open={isShareOpen} onOpenChange={setIsShareOpen}>

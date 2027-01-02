@@ -31,7 +31,6 @@ import { useERDSession } from '@/hooks/useERDSession';
 import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
 import { generatePostgreSQL } from '@/lib/sql-generator';
 import type { Column, Entity } from '@/types';
-import ConfirmModal from './ConfirmModal';
 import PropertiesPanel from './PropertiesPanel';
 
 const column = (id: string): Column => ({ id, name: id, type: 'VARCHAR', is_pk: false, is_nullable: true });
@@ -88,15 +87,13 @@ function openEditor(table: () => Entity, onUpdateEntity: () => (entity: Entity) 
     makeUnique: (id: string) => inRow(id, props => props.onCheckedChange).onCheckedChange(true),
     toggleKey: (id: string) => inRow(id, props => props['aria-label']?.startsWith('Primary key')).onClick(),
     addColumn: () => render().find(element => element.props.children?.type === Plus)!.props.onClick(),
-    askToDelete: (id: string) => inRow(id, props => props.title === 'Delete column').onClick(),
-    confirm: () => render().find(element => element.type === ConfirmModal)!.props.onConfirm(),
+    clickDelete: (id: string) => inRow(id, props => props.title === 'Delete column').onClick(),
   };
 }
 
-/** Clicks Delete column in the row of this column and confirms it. */
+/** Clicks Delete column in the row of this column. */
 function deleteColumn(editor: ReturnType<typeof openEditor>, id: string) {
-  editor.askToDelete(id);
-  editor.confirm();
+  editor.clickDelete(id);
   editor.settle();
 }
 
@@ -131,6 +128,8 @@ const scroll = vi.fn();
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('requestAnimationFrame', scroll.mockReset());
+  // It waits for a frame too.
+  vi.spyOn(toast, 'dismiss').mockReturnValue('');
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -266,16 +265,16 @@ describe('BUG-174 a table editor that stays open while the table changes outside
     expect(table()).toEqual(users);
   });
 
-  it('deletes only the confirmed column when Undo ran behind the question', () => {
-    const { editor, undo, names } = setup();
-    deleteColumn(editor, 'status');
-    editor.askToDelete('nick');
+  it('deletes a column at once, so that Undo in the message brings it back', () => {
+    const { editor, undo, change, names } = setup();
+    change(() => editor.clickDelete('nick'));
+    expect(names()).toEqual(['email', 'status']);
 
     undo();
-    editor.confirm();
-    expect(editor.names()).toEqual(['email', 'status']);
+    expect(names()).toEqual(['email', 'status', 'nick']);
+    expect(editor.names()).toEqual(['email', 'status', 'nick']);
     editor.settle();
-    expect(names()).toEqual(['email', 'status']);
+    expect(names()).toEqual(['email', 'status', 'nick']);
   });
 
   it('does not send a name that is still being typed together with an edit that was waiting', () => {

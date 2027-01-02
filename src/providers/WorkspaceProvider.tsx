@@ -735,9 +735,9 @@ export function WorkspaceProvider({
     }
   }, [isInstallable, installApp]);
 
-  // Offline auto-save
+  // Without a connection an edit that still waits for its timer is stored at once. A file without edits is left alone.
   useEffect(() => {
-    if (!isOnline && !isPublicView) {
+    if (!isOnline && !isPublicView && isLocalSavingRef.current) {
       if (view === 'erd' && activeDiagramId) saveDiagram(nodes, edges, viewportRef.current);
       else if (view === 'notes' && activeNoteUid) {
         const n = notes.find(n => String(n.uid) === String(activeNoteUid));
