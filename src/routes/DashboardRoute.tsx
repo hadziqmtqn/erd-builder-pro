@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { useWorkspace } from '../providers/WorkspaceProvider';
+import { useRecentFiles } from '../hooks/useRecentFiles';
 import type { TeamsState } from '../hooks/useTeams';
 import { apiFetch, isInstalledApp } from '../lib/api';
 import { loadGuestDashboard } from '../lib/guest-files';
@@ -153,36 +154,9 @@ export function DashboardRoute() {
 
   const user = ctx.user;
   const userName = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || '';
-  const [serverRecentDocs, setServerRecentDocs] = useState<any[] | null>(null);
-  const [recentReady, setRecentReady] = useState(false);
-
-  useEffect(() => {
-    if (ctx.isGuest) return;
-    if (!user) {
-      setServerRecentDocs(null);
-      setRecentReady(true);
-      return;
-    }
-
-    let cancelled = false;
-    setServerRecentDocs(null);
-    setRecentReady(false);
-    const fetchRecentFiles = async () => {
-      try {
-        const response = await apiFetch('/api/search/recent');
-        if (!response.ok) return;
-        const body = await response.json();
-        if (!cancelled) setServerRecentDocs(Array.isArray(body.data) ? body.data : []);
-      } catch {
-        // Keep local dashboard data as a fallback if the API is unavailable.
-      } finally {
-        if (!cancelled) setRecentReady(true);
-      }
-    };
-
-    void fetchRecentFiles();
-    return () => { cancelled = true; };
-  }, [ctx.isGuest, ctx.teamScopeVersion, user]);
+  const { serverRecentDocs, setServerRecentDocs, recentReady, setRecentReady } = useRecentFiles({
+    isGuest: ctx.isGuest, user, teamScopeVersion: ctx.teamScopeVersion, projects: ctx.projects,
+  });
 
   // 10 most recently edited items across all types
   const recentDocs = useMemo(() => {
@@ -314,7 +288,8 @@ export function DashboardRoute() {
 
   // Show empty state as soon as projects are loaded and empty —
   // don't wait for documents to finish loading
-  const dashboardReady = !isLoading && recentReady;
+  // After the first load a reload of the Projects keeps the content on screen (BUG-158).
+  const dashboardReady = recentReady && (initialLoadDone || !isLoading);
   const isEmpty = dashboardReady && totalDocs === 0 && !serverRecentDocs?.length;
 
   // Show dashboard content as soon as we have projects or documents
