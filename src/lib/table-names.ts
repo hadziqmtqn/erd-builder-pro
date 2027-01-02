@@ -1,5 +1,5 @@
 import type { Node } from '@xyflow/react';
-import { toast } from 'sonner';
+import { toast, type ExternalToast } from 'sonner';
 import type { Entity } from '../types';
 import { nameKey, newColumnName } from './column-names';
 
@@ -30,5 +30,5 @@ export function takeBackEmptyNames(edited: Entity, canvas: Entity): Entity {
   return { ...edited, name: edited.name.trim() ? edited.name : canvas.name, columns };
 }
 
-export const tellDuplicateTableName = (name: string) =>
-  toast.error('Duplicate Table Name', { description: `A table with the name "${name}" already exists.` });
+export const tellDuplicateTableName = (name: string, options: ExternalToast = {}) =>
+  toast.error('Duplicate Table Name', { description: `A table with the name "${name}" already exists.`, ...options });

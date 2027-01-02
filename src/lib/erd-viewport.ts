@@ -35,3 +35,10 @@ export function readRememberedViewport(diagramKey: string | number | null | unde
     return null;
   }
 }
+
+/** The next visit shows every table again. */
+export function forgetViewport(diagramKey: string | number): void {
+  try {
+    localStorage.removeItem(REMEMBERED_VIEWPORT + diagramKey);
+  } catch { /* storage unavailable: nothing was remembered either */ }
+}

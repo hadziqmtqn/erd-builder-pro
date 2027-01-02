@@ -51,6 +51,14 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - The tab bar shows only the tabs that fit (`src/lib/file-tabs.ts`); the other files are in the list next to it. The order never changes and the open file always has a tab.
 - A new tab bar uses `Tabs` from `src/components/ui/tabs.tsx`, so the arrow keys work.
 
+## Editor of a canvas (ERD-014.3)
+
+- A canvas has one panel. Its list, the editor of one item and a detail of that item take turns in it; do not add a second panel, a popover or a dialog for a property. Use `PanelHeader` for the title with "Back" and "Close".
+- A list of items with many properties, such as columns, shows one row per item and opens the form of one item in its place (`table-editor/column-row.tsx`). The form stands directly in it, without "More settings".
+- Tools are in one capsule at the bottom center of the canvas (`ERDToolbar`), the zoom in a second one next to it (`ERDZoomBar`). Only the main action has a label; the other buttons have a tooltip. On a phone the capsule holds at most four buttons and the rest is in a `BottomSheet`.
+- The form of a panel goes from one to two columns with `@min-[30rem]/panel:`, because its width does not follow the screen.
+- A name that may not fit uses `CutName`: it cuts the middle and keeps the last word. Put `useCutNameTip` once on the element around the names, not one tooltip per name.
+
 ## Files in lists (ERD-014.5)
 
 - A list of files shows `ListedFile` rows (`src/lib/listed-file.ts`): the Project page (`src/components/project-files/`, as a table, as cards, or as lines on a phone) and the pinned files in the sidebar. Their three dots and their right click come from `useListedFileActions`, drawn by `ListedFileMenu` and `ListedFileContextMenu`. What only an open file can do stays in `useFileActions`.
@@ -64,6 +72,14 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - Names of files and Projects come from `GET /api/search`. The server decides on every request what the user may open, also for the recent files and a single letter, and limits the rows in the database query. Never filter in the browser what a user may not see. A Guest gets the same answer from `searchGuestFiles`. `nameRank` (`shared/name-match.ts`) is the one rule for what fits best.
 - A row opens a file the way a link does, so the leave guard, `flushPendingSaves` and the split view stay in charge. A table of the open file goes through `goToTable`: only the view that shows that file (`useGoToTable`) moves its own canvas.
 - The field keeps the focus and names the selected row with `aria-activedescendant`. Enter that comes before the answer waits for it.
+
+## Connections and New DB Client (ERD-014.10)
+
+- `NewDbClientDialog` (`src/components/db-connect/`) is the only place where a connection is chosen, added, edited and deleted. Open it with `handleOpenCreateDocument('db-client')`, only where `isInstalledApp()` is true: no other server has DB Client, so nothing may ask for connections there (BUG-226).
+- The interface says "connection" for a saved server or SQLite file. "Account" is only its name in the code, the API and the database.
+- `useNewDbClient` holds the steps. A connection is saved only after it connected, and an answer counts only while nothing else was asked for and the dialog is open. Use `begin()` for a new request, or a late answer changes what is on screen now.
+- The text of a problem comes from `connection-problems.ts`, chosen with the `reason` of the server (`server/lib/db-connectors/connection-problem.ts`). What the driver said is only the small last line, without the user and password of an address.
+- A new SQLite file becomes a connection and a DB Client in one step, and the connection goes again when that fails (BUG-137). A database that was added for a DB Client that could not be made goes again too, unless something else uses it. Deleting a connection also deletes its DB Clients, the ones in the Trash too, so the dialog names each of them first (BUG-223).
 
 ## Screens before the app opens (ERD-014.23)
 

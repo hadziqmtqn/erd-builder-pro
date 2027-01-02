@@ -1,62 +1,72 @@
 import { describe, expect, it } from 'vitest';
-import { choosePopoverSide, isVisibleBesidePanel, EXPLORER_WIDTH } from '../erd-panel-geometry';
+import { coveredByRightPanel, moveIntoView, panelLimits, panelSide, panelSize } from '../erd-panel-geometry';
 
-const canvas = { width: 1200, height: 800 };
+const alone = { isPhone: false, isSplit: false };
 
-describe('isVisibleBesidePanel', () => {
-  it('is true for a table in the uncovered area', () => {
-    expect(isVisibleBesidePanel({ x: 500, y: 100, width: 220, height: 160 }, canvas, EXPLORER_WIDTH)).toBe(true);
+describe('ERD-014.3 place of the panel', () => {
+  it('lies beside the canvas when the area of the file has room for both, and below it otherwise', () => {
+    expect(panelSide(900, alone)).toBe('right');
+    expect(panelSide(899, alone)).toBe('bottom');
   });
 
-  it('is false when the Explorer covers part of the table', () => {
-    expect(isVisibleBesidePanel({ x: 250, y: 100, width: 220, height: 160 }, canvas, EXPLORER_WIDTH)).toBe(false);
+  it('needs more room when two files are open', () => {
+    expect(panelSide(1099, { ...alone, isSplit: true })).toBe('bottom');
+    expect(panelSide(1100, { ...alone, isSplit: true })).toBe('right');
   });
 
-  it('is false when the table runs past an edge of the canvas', () => {
-    expect(isVisibleBesidePanel({ x: 1100, y: 100, width: 220, height: 160 }, canvas, 0)).toBe(false);
-    expect(isVisibleBesidePanel({ x: 500, y: 700, width: 220, height: 160 }, canvas, 0)).toBe(false);
-  });
-
-  it('uses the whole canvas when no panel is open', () => {
-    expect(isVisibleBesidePanel({ x: 20, y: 20, width: 220, height: 160 }, canvas, 0)).toBe(true);
+  it('is a sheet on a phone', () => {
+    expect(panelSide(390, { ...alone, isPhone: true })).toBe('sheet');
   });
 });
 
-describe('choosePopoverSide', () => {
-  const table = { x: 500, y: 200, width: 220, height: 180 };
+describe('ERD-014.3 size of the panel', () => {
+  const area = { width: 1400, height: 800 };
 
-  it('prefers the right side when both sides are free', () => {
-    expect(choosePopoverSide(table, canvas, [])).toBe('right');
+  it('starts at 340 px and can be dragged to 560 px', () => {
+    expect(panelSize('right', area, null)).toBe(340);
+    expect(panelSize('right', area, 900)).toBe(560);
+    expect(panelSize('right', area, 100)).toBe(340);
   });
 
-  it('takes the side that does not cover a related table', () => {
-    const relatedOnRight = { x: 760, y: 220, width: 220, height: 160 };
-    expect(choosePopoverSide(table, canvas, [relatedOnRight])).toBe('left');
+  it('leaves 480 px of the canvas', () => {
+    expect(panelSize('right', { width: 950, height: 800 }, 560)).toBe(950 - 10 - 480);
+    expect(panelLimits('right', { width: 800, height: 800 })).toEqual({ min: 340, max: 340 });
   });
 
-  it('takes the side that covers fewer related tables when both cover some', () => {
-    const left = { x: 300, y: 220, width: 150, height: 100 };
-    const right = [{ x: 760, y: 220, width: 100, height: 100 }, { x: 900, y: 400, width: 100, height: 100 }];
-    expect(choosePopoverSide(table, canvas, [left, ...right])).toBe('left');
+  it('takes 46% of the height below the canvas, and leaves 200 px of the canvas', () => {
+    expect(panelSize('bottom', area, null)).toBe(368);
+    expect(panelSize('bottom', area, 9999)).toBe(800 - 10 - 200);
+    expect(panelSize('bottom', area, 10)).toBe(180);
+  });
+});
+
+describe('moveIntoView', () => {
+  const canvas = { width: 1000, height: 800 };
+
+  it('moves nothing when the table is in sight', () => {
+    expect(moveIntoView({ x: 400, y: 200, width: 220, height: 160 }, canvas)).toEqual({ x: 0, y: 0 });
   });
 
-  it('checks related tables against the full popover height, not just the table height', () => {
-    const relatedBelowRight = { x: 760, y: 600, width: 220, height: 120 };
-    expect(choosePopoverSide(table, canvas, [relatedBelowRight])).toBe('left');
+  it('moves a table at an edge just inside, and above the toolbar', () => {
+    expect(moveIntoView({ x: 900, y: 700, width: 220, height: 160 }, canvas)).toEqual({ x: 1000 - 16 - 1120, y: 800 - 72 - 860 });
+    expect(moveIntoView({ x: -100, y: -50, width: 220, height: 160 }, canvas)).toEqual({ x: 116, y: 66 });
   });
 
-  it('falls back to the side that fits inside the canvas', () => {
-    expect(choosePopoverSide({ x: 900, y: 200, width: 220, height: 180 }, canvas, [])).toBe('left');
-    expect(choosePopoverSide({ x: 40, y: 200, width: 220, height: 180 }, canvas, [])).toBe('right');
+  it('moves it above a sheet', () => {
+    expect(moveIntoView({ x: 400, y: 300, width: 220, height: 160 }, canvas, 400)).toEqual({ x: 0, y: 400 - 16 - 460 });
   });
 
-  it('keeps the popover off the toolbar on the left edge', () => {
-    const nearToolbar = { x: 420, y: 200, width: 220, height: 180 };
-    expect(choosePopoverSide(nearToolbar, { width: 880, height: 800 }, [], 16)).toBe('left');
-    expect(choosePopoverSide(nearToolbar, { width: 880, height: 800 }, [], 72)).toBeNull();
+  it('shows the top left part of a table that does not fit', () => {
+    expect(moveIntoView({ x: 300, y: 100, width: 220, height: 900 }, canvas)).toEqual({ x: 0, y: -84 });
   });
+});
 
-  it('returns null when the popover fits on neither side, so the camera moves first', () => {
-    expect(choosePopoverSide({ x: 200, y: 200, width: 220, height: 180 }, { width: 700, height: 800 }, [])).toBeNull();
+describe('coveredByRightPanel', () => {
+  const pane = { x: 0, y: 0, width: 1000, height: 800 };
+
+  it('counts what the open drawer hides, unless hardly anything of the pane is left', () => {
+    expect(coveredByRightPanel(pane, { x: 600, y: 0, width: 400, height: 800 })).toBe(400);
+    expect(coveredByRightPanel(pane, { x: 1000, y: 0, width: 0, height: 800 })).toBe(0);
+    expect(coveredByRightPanel(pane, { x: 100, y: 0, width: 900, height: 800 })).toBe(0);
   });
 });

@@ -8,6 +8,8 @@ import { FileLoadFailed, FileNotFound } from '@/components/FileLoadFailed';
 import { autoLayoutERD } from '@/lib/autoLayoutERD';
 import { alignErdHandles } from '@/lib/erd-geometry';
 
+import { forgetViewport, readRememberedViewport } from '@/lib/erd-viewport';
+
 import { ERDView } from '@/components/views/ERDView';
 import type { ERDCommentsConfig } from '@/components/diagram/ERDComments';
 import { DataViewer } from '@/components/db-connect/DataViewer';
@@ -113,6 +115,12 @@ export function DiagramEditorRoute() {
     }
   }, [id, activeDiagramId, isPublicView, isTeamScopeRefreshing, handleDiagramSelect]);
 
+  const viewportKey = isPublicView ? null : activeDiagram?.uid ?? activeDiagramId;
+  const lastView = useMemo(() => viewportKey == null ? undefined : {
+    read: () => readRememberedViewport(viewportKey),
+    forget: () => forgetViewport(viewportKey),
+  }, [viewportKey]);
+
   const sourceConnectionId = useMemo<number | undefined>(() => {
     const show = isPublicView ? publicData : activeDiagram;
     const raw = show?.source_connection_id;
@@ -204,7 +212,7 @@ export function DiagramEditorRoute() {
           selectedNodeId={selectedNodeId}
           onNodeDragStop={onNodeDragStop}
           onMoveEnd={onMoveEnd}
-          initialViewport={viewportRef.current}
+          lastView={lastView}
           saveDiagram={saveDiagram}
           triggerDebouncedSync={triggerDebouncedSync}
           pendingErdDiffTrigger={pendingErdDiffTrigger}

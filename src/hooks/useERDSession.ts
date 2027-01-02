@@ -493,23 +493,15 @@ export function useERDSession(
     return name;
   };
 
-  const addEntity = () => {
+  /** Adds a table around `center`, a place on the canvas. */
+  const addEntity = (center = { x: 0, y: 0 }) => {
     const id = Math.random().toString(36).substring(2, 11);
     const uniqueName = getUniqueName('NewTable', nodes);
-
-    // Calculate the center of the current viewport
-    const { x, y, zoom } = viewportRef.current;
-    
-    // Convert screen center to flow coordinates
-    // We adjust for the sidebar (approx 260px in the current layout)
-    const centerX = -x / zoom + (window.innerWidth - 260) / (2 * zoom);
-    const centerY = -y / zoom + window.innerHeight / (2 * zoom);
-    
     const newEntity: Entity = {
       id,
       name: uniqueName,
-      x: centerX - 100, // Center the table (approx 200px width)
-      y: centerY - 50,
+      x: center.x - 110, // A new table is 220 px wide
+      y: center.y - 35,
       color: '#6b7280',
       columns: [
         { id: Math.random().toString(36).substring(2, 11), name: 'id', type: 'INT', is_pk: true, is_nullable: false, sort_order: 0 }
@@ -654,6 +646,7 @@ export function useERDSession(
     toast.success(`Duplicated as "${uniqueName}"`, {
       description: `${clonedColumns.length} column${clonedColumns.length === 1 ? '' : 's'} copied. Relationships were not duplicated.`,
     });
+    return newId;
   }, [nodes, takeSnapshot, setNodes, setSelectedNodeId, options?.broadcastNodeUpdate]);
 
   const handleEdgeUpdate = (edgeId: string, update: string | { label?: string; data?: Record<string, any> }) => {

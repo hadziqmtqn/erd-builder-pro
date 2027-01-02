@@ -1,61 +1,62 @@
 /** Screen rectangles in px, relative to the canvas element (ERD-004). */
 export interface PanelRect { x: number; y: number; width: number; height: number }
 
-export const EXPLORER_WIDTH = 300;
-/** The Explorer starts right of the ERD toolbar (left-[4.5rem] in ERDExplorer). */
-export const EXPLORER_LEFT = 72;
-/** Canvas width hidden by an open Explorer, measured from the canvas's left edge. */
-export const EXPLORER_COVERED = EXPLORER_LEFT + EXPLORER_WIDTH;
-export const POPOVER_WIDTH = 384;
-export const POPOVER_GAP = 12;
-/** Height of the floating table editor (36rem in ERDTablePopover), shrunk on short canvases. */
-export const POPOVER_HEIGHT = 576;
-/** Panes at least this wide dock the table editor beside the canvas instead of floating it. */
-export const DOCK_MIN_WIDTH = 1100;
+/** Where the panel of an ERD lies: beside its canvas, in a card below it, or as a sheet over the canvas of a phone. */
+export type PanelSide = 'right' | 'bottom' | 'sheet';
+
+export const PANEL_GAP = 10;
+export const PANEL_WIDTH = 340;
+const PANEL_MAX_WIDTH = 560;
+/** The panel never gets wider than this leaves of the canvas beside it. */
+const CANVAS_MIN_WIDTH = 480;
+const PANEL_MIN_HEIGHT = 180;
+const CANVAS_MIN_HEIGHT = 200;
+/** The part of the height of the file that a panel below the canvas takes. */
+const PANEL_SHARE = 0.46;
+
+/** An area at least this wide has room for the panel beside the canvas; two files next to each other need more each. */
+const RIGHT_FROM = 900;
+const RIGHT_FROM_IN_SPLIT = 1100;
+
+/** The side follows the width of the area of the file, not of the screen. */
+export const panelSide = (areaWidth: number, { isPhone, isSplit }: { isPhone: boolean; isSplit: boolean }): PanelSide =>
+  isPhone ? 'sheet' : areaWidth >= (isSplit ? RIGHT_FROM_IN_SPLIT : RIGHT_FROM) ? 'right' : 'bottom';
+
+const clamp = (value: number, min: number, max: number) => Math.round(Math.max(min, Math.min(max, value)));
+
+/** The narrowest and the widest the panel can be made, in an area of this size. `side` decides whether that is its width or its height. */
+export const panelLimits = (side: PanelSide, area: { width: number; height: number }) => side === 'right'
+  ? { min: PANEL_WIDTH, max: clamp(area.width - PANEL_GAP - CANVAS_MIN_WIDTH, PANEL_WIDTH, PANEL_MAX_WIDTH) }
+  : { min: PANEL_MIN_HEIGHT, max: clamp(area.height - PANEL_GAP - CANVAS_MIN_HEIGHT, PANEL_MIN_HEIGHT, Infinity) };
+
+/** The width of a panel on the right, or the height of one below. `wanted` is what the user dragged it to, if anything. */
+export function panelSize(side: PanelSide, area: { width: number; height: number }, wanted: number | null): number {
+  const { min, max } = panelLimits(side, area);
+  return clamp(wanted ?? (side === 'right' ? PANEL_WIDTH : area.height * PANEL_SHARE), min, max);
+}
+
 const MARGIN = 16;
+/** The toolbar at the bottom of the canvas. */
+const TOOLBAR_SPACE = 72;
+
+/**
+ * How far the canvas has to move, in px, until `target` is in sight above the toolbar, or above a sheet that covers the
+ * lowest `covered` px. A target that does not fit shows its top left part.
+ */
+export function moveIntoView(target: PanelRect, canvas: { width: number; height: number }, covered = 0): { x: number; y: number } {
+  const along = (start: number, size: number, from: number, to: number) => {
+    if (start >= from && start + size <= to) return 0;
+    if (size > to - from || start < from) return from - start;
+    return to - size - start;
+  };
+  return {
+    x: along(target.x, target.width, MARGIN, canvas.width - MARGIN),
+    y: along(target.y, target.height, MARGIN, canvas.height - (covered ? covered + MARGIN : TOOLBAR_SPACE)),
+  };
+}
 
 const overlaps = (a: PanelRect, b: PanelRect) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-
-/**
- * Whether `target` is fully visible in the part of the canvas a left panel of `coveredLeft` px does not hide.
- * The camera only moves when this is false.
- */
-export function isVisibleBesidePanel(target: PanelRect, canvas: { width: number; height: number }, coveredLeft: number): boolean {
-  return target.x >= coveredLeft + MARGIN
-    && target.y >= MARGIN
-    && target.x + target.width <= canvas.width - MARGIN
-    && target.y + target.height <= canvas.height - MARGIN;
-}
-
-/** Height and top of the floating popover next to `anchor`, kept inside the canvas. */
-export function popoverBox(anchor: PanelRect, canvas: { height: number }) {
-  const height = Math.min(POPOVER_HEIGHT, canvas.height - 2 * MARGIN);
-  const top = Math.max(MARGIN, Math.min(anchor.y, canvas.height - MARGIN - height));
-  return { top, height };
-}
-
-/**
- * The side of `anchor` (a table) where the popover fits inside the canvas, preferring the side that covers
- * none of `avoid` (its related tables), then the right. `leftBound` keeps it off the ERD toolbar.
- * `null` when neither side fits: move the camera first.
- */
-export function choosePopoverSide(
-  anchor: PanelRect,
-  canvas: { width: number; height: number },
-  avoid: PanelRect[],
-  leftBound = MARGIN,
-  width = POPOVER_WIDTH,
-): 'left' | 'right' | null {
-  const { top, height } = popoverBox(anchor, canvas);
-  const candidates = (['right', 'left'] as const).map(side => {
-    const rect = { x: side === 'right' ? anchor.x + anchor.width + POPOVER_GAP : anchor.x - POPOVER_GAP - width, y: top, width, height };
-    const fits = rect.x >= leftBound && rect.x + width <= canvas.width - MARGIN;
-    return { side, fits, covered: avoid.filter(item => overlaps(rect, item)).length };
-  }).filter(candidate => candidate.fits);
-  if (candidates.length === 0) return null;
-  return candidates.reduce((best, candidate) => candidate.covered < best.covered ? candidate : best).side;
-}
 
 /** Narrowest area in which every button of the schema preview bar still fits, each on its own line. */
 export const REVIEW_BAR_MIN_WIDTH = 176;

@@ -7,10 +7,12 @@ const mocks = vi.hoisted(() => ({
   noteCount: vi.fn(),
   noteCreate: vi.fn(),
   transaction: vi.fn(),
+  lockScope: vi.fn(),
+  assertStorageAvailable: vi.fn(),
 }));
 
 vi.mock("./config.js", () => ({ isSsoAuthMode: () => true }));
-vi.mock("./storage-usage.js", () => ({ assertStorageAvailable: async () => undefined }));
+vi.mock("./storage-usage.js", () => ({ assertStorageAvailable: mocks.assertStorageAvailable, lockScope: mocks.lockScope }));
 vi.mock("./team-scope.js", () => ({
   currentTeamScope: () => ({ mode: "personal", teamId: null }),
   fileScopeWhere: (userId: string) => ({ userId, OR: [{ projectId: null }, { project: { userId, teamId: null } }] }),
@@ -64,5 +66,19 @@ describe("Personal Cloud file quota", () => {
 
     await expect(createPersonalFile("notes", "user-1", mocks.noteCreate)).resolves.toEqual({ id: 1 });
     expect(mocks.noteCreate).toHaveBeenCalledWith(expect.anything());
+  });
+
+  it("counts under the lock of the workspace and never runs a refused create again", async () => {
+    const full = Object.assign(new Error("full"), { code: "STORAGE_QUOTA_EXCEEDED" });
+    mocks.noteCount.mockResolvedValue(0);
+    mocks.assertStorageAvailable.mockRejectedValueOnce(full);
+
+    await expect(createPersonalFile("notes", "user-1", mocks.noteCreate)).rejects.toBe(full);
+
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ isolationLevel: "ReadCommitted" }));
+    expect(mocks.lockScope).toHaveBeenCalledWith(expect.anything(), { type: "user", id: "user-1" });
+    expect(mocks.lockScope.mock.invocationCallOrder[0]).toBeLessThan(mocks.noteCount.mock.invocationCallOrder[0]);
+    expect(mocks.noteCreate).not.toHaveBeenCalled();
   });
 });

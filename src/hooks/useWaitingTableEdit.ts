@@ -4,6 +4,7 @@ import type { Entity } from '@/types';
 import type { FlushOptions } from './useSaveBeforeLeaving';
 
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => Promise<void | boolean>;
+type UpdateRelationship = (edgeId: string, data: Record<string, any>) => Promise<void | boolean>;
 /**
  * Sends the edit that waits in the table editor, and gives false when it could not be saved. Null while nothing waits.
  * With `keepsTyping` the user is still in the field, as in a hidden tab: its text stays as it is (BUG-188).
@@ -17,8 +18,28 @@ interface WaitingTableEditParams {
   activeDiagramId: number | string | null;
   view: string;
   handleEntityUpdate: UpdateEntity;
+  handleRelationshipUpdate?: UpdateRelationship;
   flushAutoSave: (options?: FlushOptions) => Promise<void>;
   syncDrafts: () => Promise<void>;
+}
+
+const NO_RELATIONSHIPS: UpdateRelationship = async () => {};
+
+/** Calls the newest committed version of `save`, and keeps what it saves in `savesRef` until the browser has stored it. */
+function useTrackedSave<Args extends unknown[]>(save: (...args: Args) => Promise<void | boolean>, savesRef: { current: Set<Promise<void | boolean>> }) {
+  // An editor that closes because another file opens sends its edit after that file was rendered. The handler of the last
+  // commit still belongs to the file of the editor.
+  const committedRef = useRef(save);
+  useEffect(() => { committedRef.current = save; }, [save]);
+  return useCallback(async (...args: Args) => {
+    const running = committedRef.current(...args);
+    savesRef.current.add(running);
+    try {
+      return await running;
+    } finally {
+      savesRef.current.delete(running);
+    }
+  }, [savesRef]);
 }
 
 /**
@@ -27,24 +48,13 @@ interface WaitingTableEditParams {
  * first (BUG-183). Text that is typed there waits in the same way until its field is left (BUG-188). Closing the editor
  * sends it too, see `useEditingEntity`.
  */
-export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts }: WaitingTableEditParams) {
+export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, handleRelationshipUpdate, flushAutoSave, syncDrafts }: WaitingTableEditParams) {
   const [waitingTableEditRef] = useState(() => createFollowedRef<WaitingEdit>(null));
 
-  // An editor that closes because another file opens sends its edit after that file was rendered. The handler of the last
-  // commit still belongs to the file of the editor.
-  const committedUpdateRef = useRef(handleEntityUpdate);
-  useEffect(() => { committedUpdateRef.current = handleEntityUpdate; }, [handleEntityUpdate]);
   // An edit that was sent no longer waits, but it can still be lost until the browser has stored it.
   const savesRef = useRef(new Set<Promise<void | boolean>>());
-  const updateTable = useCallback<UpdateEntity>(async (...args) => {
-    const save = committedUpdateRef.current(...args);
-    savesRef.current.add(save);
-    try {
-      return await save;
-    } finally {
-      savesRef.current.delete(save);
-    }
-  }, []);
+  const updateTable = useTrackedSave(handleEntityUpdate, savesRef);
+  const updateRelationship = useTrackedSave(handleRelationshipUpdate ?? NO_RELATIONSHIPS, savesRef);
   // The file can be left one render before the route changes and its editor closes.
   useEffect(() => () => { void waitingTableEditRef.current?.(); }, [activeDiagramId, view]);
 
@@ -81,5 +91,5 @@ export function useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate,
     };
   }, []);
 
-  return { waitingTableEditRef, updateTable, flushPendingSaves };
+  return { waitingTableEditRef, updateTable, updateRelationship, flushPendingSaves };
 }

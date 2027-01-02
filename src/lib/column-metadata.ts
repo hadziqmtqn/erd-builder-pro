@@ -1,3 +1,5 @@
+import type { Column, Entity } from '../types';
+
 function typeName(type?: string): string {
   return String(type || '').split('(')[0].trim().replace(/\s+(unsigned|zerofill)$/i, '').replace(/\s+/g, ' ').toLowerCase();
 }
@@ -64,6 +66,19 @@ export function databaseColumnToERD(column: any, id: string) {
 export function normalizeColumnDefault(value: string | null | undefined, isNullable: boolean): string | null {
   const normalized = value == null ? null : String(value).trim() || null;
   return !isNullable && normalized?.toUpperCase() === 'NULL' ? null : normalized;
+}
+
+/** The table with an edit of one column, as it is sent: a default belongs to the column after that edit. */
+export function updateColumn(table: Entity, columnId: string, updates: Partial<Column>): Entity {
+  return {
+    ...table,
+    columns: table.columns.map(column => {
+      if (column.id !== columnId) return column;
+      const next = { ...column, ...updates };
+      const isNullable = Boolean(next.is_nullable);
+      return { ...next, default_value: normalizeColumnDefault(next.default_value, isNullable) || (isNullable ? 'NULL' : null) };
+    }),
+  };
 }
 
 /** The default as a comparison shows it. A nullable column without one has NULL after an edit, and DBML escapes a quote as \'. */

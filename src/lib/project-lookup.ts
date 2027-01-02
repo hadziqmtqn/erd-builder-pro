@@ -19,6 +19,13 @@ export function findAddableProject<T extends ProjectLike>(projects: T[], name: s
 }
 
 /**
+ * The Projects to offer for a new file. While the selectable ones are not loaded, or could not be, those of the sidebar
+ * stand in, or the file of an open Project would go to another one.
+ */
+export const offeredProjects = <T extends ProjectLike>(selectable: T[], listed: T[]): T[] =>
+  (selectable.length ? selectable : listed).filter(project => !project.is_deleted && project.can_add_files !== false);
+
+/**
  * The Projects a new file can go to. Guest Mode keeps them in local storage, which, unlike the sidebar list, is never
  * narrowed by a search. `null` means the list could not be read.
  */

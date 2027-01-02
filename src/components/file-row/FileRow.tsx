@@ -71,7 +71,7 @@ export function FileRow({ target, teamName, onClose, isClosing }: FileRowProps) 
   const noteContent = file.type === 'notes' ? document?.content : undefined;
 
   return (
-    <div ref={ref} data-file-row className="pointer-events-none relative z-10 flex shrink-0 flex-col gap-2 pb-2 max-md:pb-0" style={isPhone || !inset ? undefined : { marginRight: inset + PANEL_GAP }}>
+    <div ref={ref} data-file-row className="pointer-events-none relative z-10 flex shrink-0 flex-col gap-2 pb-2 max-md:pb-0" style={isPhone ? undefined : { marginRight: `max(${inset && inset + PANEL_GAP}px, var(--file-panel-w, 0px))` }}>
       {/* Only this row gives up its texts when a pane is narrow; the bar of a phone has room for them. */}
       <div className={isPhone ? undefined : '@container/filebar'}>
         {isPhone

@@ -91,8 +91,8 @@ export async function scopeUsage(scope: { type: StorageScopeType; id: string }, 
   return { documentBytes, assetBytes, heldBytes: Number(held._sum.bytes ?? 0), usedBytes: documentBytes + assetBytes };
 }
 
-/** Serializes quota decisions per scope inside the caller's transaction. */
-async function lockScope(db: any, scope: { type: StorageScopeType; id: string }) {
+/** Serializes quota decisions per scope, for uploads and new files, inside the caller's ReadCommitted transaction. */
+export async function lockScope(db: any, scope: { type: StorageScopeType; id: string }) {
   await db.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", `storage:${scope.type}:${scope.id}`);
 }
 

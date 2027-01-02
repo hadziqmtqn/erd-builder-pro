@@ -212,6 +212,14 @@
   }
 }
 
+/* The width that the panel of an ERD takes beside the canvas. It is not inherited, or every table would get its style
+   again when the panel opens: the few elements that use it ask for it below. */
+@property --file-panel-w {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* The area of a file: the canvas of an ERD or a Flowchart (`file-canvas`), or the sheet of a note or a drawing
    (`file-page`). On its own, such as on a public page, it is a box with a border. */
 @layer components {
@@ -249,8 +257,10 @@
     }
   }
 
-  [data-file-box][data-split] {
-    @apply overflow-hidden rounded-2xl;
+  /* Two files: each gets a frame, and the one in use a darker one. On a canvas the frame leaves out the panel of the file. */
+  [data-file-box='page'][data-split],
+  [data-file-box='canvas'][data-split] .file-canvas {
+    @apply relative overflow-hidden rounded-2xl;
 
     &::after {
       content: '';
@@ -262,22 +272,32 @@
       pointer-events: none;
     }
 
+    [data-file-box][data-focus] &::after,
     &[data-focus]::after {
       box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--foreground) 42%, transparent);
     }
   }
 
-  [data-file-box='canvas'][data-split] {
+  [data-file-box='canvas'][data-split] .file-canvas {
     @apply bg-inset-surface;
   }
 
   /* One file on a screen with a floating top bar: its canvas has no edge. It reaches the sides of the window and goes on
-     behind the file row and the top bar, while everything that measures the canvas still sees the area below the row. */
+     behind the file row, the top bar and the panel on its right (`--file-panel-w`, set by `useERDPanelPlace`), while
+     everything that measures the canvas still sees the area that is free. */
   @media (width >= 48rem) {
     [data-file-box='canvas']:not([data-split]) .file-canvas {
       contain: layout;
       overflow: visible;
-      clip-path: inset(-20rem -12px -12px);
+      clip-path: inset(-20rem calc(-12px - var(--file-panel-w, 0px)) -12px -12px);
+
+      > *,
+      .react-flow,
+      .react-flow__renderer,
+      .react-flow__pane,
+      .react-flow__background {
+        --file-panel-w: inherit;
+      }
 
       .react-flow {
         overflow: visible !important;
@@ -286,7 +306,7 @@
       .react-flow__background {
         top: -20rem !important;
         left: -12px !important;
-        width: calc(100% + 24px) !important;
+        width: calc(100% + 24px + var(--file-panel-w, 0px)) !important;
         height: calc(100% + 20rem + 12px) !important;
       }
 
@@ -294,7 +314,7 @@
       .react-flow__pane::before {
         content: '';
         position: absolute;
-        inset: -20rem -12px -12px;
+        inset: -20rem calc(-12px - var(--file-panel-w, 0px)) -12px -12px;
       }
     }
   }
@@ -312,8 +332,6 @@
 
 .react-flow__edge.selected .react-flow__edge-path {
   stroke: var(--edge-selected) !important;
-  stroke-width: 1.75 !important;
-  filter: drop-shadow(0 0 4px var(--edge-selected));
 }
 
 .erd-edge-active .react-flow__edge-path {
@@ -342,28 +360,15 @@
   marker-end: none !important;
 }
 
-/* The table(s) the Explorer or the table editor points at (ERD-004). The other tables stay solid. */
+/* The table(s) the panel is about. The other tables stay solid. */
 .react-flow__node.erd-node-focus .erd-node-container {
-  border-color: var(--info) !important;
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--info) 35%, transparent);
+  border-color: var(--info);
+  box-shadow: 0 0 0 1px var(--info);
 }
 
-@keyframes edge_dash_draw {
-  from {
-    stroke-dashoffset: 20;
-  }
-
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-/* Connected edges when node selected — animate briefly, then stay static */
+/* The lines of the table that the panel is about. They are not dashed: that is a line that is still being drawn. */
 .edge-animated-active .react-flow__edge-path {
-  stroke-dasharray: 5;
-  animation: edge_dash_draw 0.8s linear 4 !important;
   stroke: var(--edge-selected) !important;
-  stroke-width: 1.5 !important;
 }
 
 /* Dim non-selected edges when another table is selected */
