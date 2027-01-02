@@ -151,7 +151,7 @@ function ExecutableCodeBlockView({ node, editor, updateAttributes, getPos }: Nod
       <div className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-md border bg-card p-1 shadow-pane" contentEditable={false}>
         {editor.isEditable && (
           <Select value={language} onValueChange={value => value && updateAttributes({ language: value })}>
-            <SelectTrigger aria-label="Code language" size="sm" className="h-7 w-28 border-0 bg-transparent px-2 font-mono text-xs"><SelectValue>{languageLabel}</SelectValue></SelectTrigger>
+            <SelectTrigger aria-label="Code language" size="sm" className="h-7 w-28 pointer-coarse:h-7 border-0 bg-transparent px-2 font-mono text-xs"><SelectValue>{languageLabel}</SelectValue></SelectTrigger>
             <SelectContent align="end">{CODE_LANGUAGES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
           </Select>
         )}
