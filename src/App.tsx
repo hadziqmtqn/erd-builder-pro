@@ -137,12 +137,13 @@ function AppContent() {
     );
   }
 
-  if (location.pathname === '/oauth/consent') {
-    return <OAuthConsent />;
-  }
-
+  // First of all: until the password is changed the server refuses every other request, the MCP consent included.
   if (user?.mustChangePassword) {
     return <ForcePasswordChange user={user} onComplete={setUser} />;
+  }
+
+  if (location.pathname === '/oauth/consent') {
+    return <OAuthConsent />;
   }
 
   const PublicEditor = shareInfo && PUBLIC_EDITORS[shareInfo.type];

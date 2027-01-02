@@ -18,7 +18,10 @@ export interface ExportFormatInfo {
   isSingleFile: boolean;
 }
 
-/** Every format of the one Format list, in its groups. SQL comes first, so that is what Export opens with. */
+/**
+ * Every format of the one Format list, in its groups, as the design has them. SQL comes first, so that is what Export
+ * opens with. The Laravel model, Goravel model and Zod generators still exist but are not offered (ERD-014.2).
+ */
 export const EXPORT_FORMAT_GROUPS: { label: string; formats: ExportFormatInfo[] }[] = [
   { label: 'SQL', formats: [
     { id: 'mysql', label: 'MySQL', extension: 'sql', language: 'sql', isSingleFile: true },
@@ -26,12 +29,9 @@ export const EXPORT_FORMAT_GROUPS: { label: string; formats: ExportFormatInfo[] 
   ] },
   { label: 'Code', formats: [
     { id: 'laravel_migration', label: 'Laravel', extension: 'php', language: 'php', isSingleFile: false },
-    { id: 'laravel_model', label: 'Laravel model', extension: 'php', language: 'php', isSingleFile: false },
     { id: 'goravel_migration', label: 'Goravel', extension: 'go', language: 'go', isSingleFile: false },
-    { id: 'goravel', label: 'Goravel model', extension: 'go', language: 'go', isSingleFile: false },
     { id: 'prisma', label: 'Prisma', extension: 'prisma', language: 'typescript', isSingleFile: true },
     { id: 'typescript', label: 'TypeScript', extension: 'ts', language: 'typescript', isSingleFile: false },
-    { id: 'zod', label: 'TypeScript, Zod', extension: 'ts', language: 'typescript', isSingleFile: false },
   ] },
   { label: 'Diagram', formats: [{ id: 'dbml', label: 'DBML', extension: 'dbml', language: 'sql', isSingleFile: true }] },
 ];
