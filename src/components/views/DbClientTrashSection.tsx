@@ -1,4 +1,5 @@
-import { DatabaseZap, RefreshCcw, Trash2 } from 'lucide-react';
+import { RefreshCcw, Trash2 } from 'lucide-react';
+import { FileTypeIcon } from '@/components/FileTypeIcon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -14,7 +15,7 @@ export function DbClientTrashSection({ clients, restore, permanentlyDelete }: Pr
     <section>
       <div className="mb-4 flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-lg font-semibold">
-          <DatabaseZap size={18} className="text-cyan-400" /> DB Clients
+          <FileTypeIcon type="db-client" className="size-4.5" /> DB Clients
         </h3>
         <Badge variant="outline">{clients.length} Items</Badge>
       </div>
@@ -29,7 +30,7 @@ export function DbClientTrashSection({ clients, restore, permanentlyDelete }: Pr
             </TableRow></TableHeader>
             <TableBody>{clients.map(client => (
               <TableRow key={client.id}>
-                <TableCell className="flex items-center gap-2 font-medium"><DatabaseZap size={14} />{client.name}</TableCell>
+                <TableCell className="flex items-center gap-2 font-medium"><FileTypeIcon type="db-client" className="size-3.5" />{client.name}</TableCell>
                 <TableCell className="text-xs font-semibold text-muted-foreground">{client.project?.name || '-'}</TableCell>
                 <TableCell className="text-xs text-muted-foreground">{new Date(client.deleted_at || client.updated_at).toLocaleString()}</TableCell>
                 <TableCell className="text-right"><div className="flex justify-end gap-2">

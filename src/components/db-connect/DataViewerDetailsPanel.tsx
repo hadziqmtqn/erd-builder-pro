@@ -55,14 +55,14 @@ export function DataViewerDetailsPanel({
 }: DataViewerDetailsPanelProps) {
   const editableRow = isCreatingRecord ? {} : selectedRow;
   return (
-    <aside className="w-80 shrink-0 border-l bg-background">
+    <aside className="w-80 shrink-0 border-l bg-pane">
       <div className="flex h-full flex-col">
         <div className="flex items-start justify-between gap-3 border-b p-4">
           <div className="min-w-0">
             <h3 className="truncate text-sm font-medium">{isCreatingRecord ? 'New Record' : selectedRow ? 'Record Details' : 'Table Information'}</h3>
             <p className="truncate text-xs text-muted-foreground">{activeTable || 'No table selected'}</p>
           </div>
-          <Button variant="ghost" size="icon-xs" onClick={() => warnUnsaved() && setDetailsOpen(false)} title="Close details">
+          <Button aria-label="Close details" variant="ghost" size="icon-xs" onClick={() => warnUnsaved() && setDetailsOpen(false)} title="Close details">
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -94,7 +94,7 @@ export function DataViewerDetailsPanel({
                 )}
                 {readOnlyReason && <p className="text-xs text-muted-foreground">{readOnlyReason}</p>}
               </div>
-              <div className="sticky bottom-0 grid grid-cols-2 gap-2 border-t bg-background p-3">
+              <div className="sticky bottom-0 z-10 grid grid-cols-2 gap-2 border-t bg-pane p-3">
                 <Button
                   variant="outline"
                   onClick={() => isCreatingRecord

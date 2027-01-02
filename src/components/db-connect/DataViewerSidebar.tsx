@@ -137,7 +137,7 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
 
   return (
     <div
-      className="w-40 shrink-0 border-r bg-muted/20 flex flex-col overflow-hidden sm:w-52 md:w-64"
+      className="w-40 shrink-0 border-r bg-muted/50 flex flex-col overflow-hidden sm:w-52 md:w-64"
       data-db-client-sidebar
       tabIndex={-1}
       onKeyDown={(e) => {
@@ -172,8 +172,9 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
           </DropdownMenu>
         </div>
         <div className="relative mt-2">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
+            aria-label="Search tables"
             ref={searchRef}
             value={tableSearch}
             onChange={e => setTableSearch(e.target.value)}
@@ -183,7 +184,7 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
         </div>
       </div>
       <div className="flex-1 overflow-y-auto custom-scrollbar">
-        <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background/95 p-2">
+        <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-pane p-2">
           <span className="min-w-0 flex-1 text-xs text-muted-foreground">{selectedTables.length} selected</span>
           {selectedTables.length > 0 && (
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -194,7 +195,7 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
               Select all
             </label>
           )}
-          {selectedTables.length > 0 && <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-xs" onClick={() => setSelectedTables([])}>Clear</Button>}
+          {selectedTables.length > 0 && <Button type="button" variant="ghost" size="sm" className="h-7 px-1.5 text-xs" onClick={() => setSelectedTables([])}>Clear</Button>}
         </div>
         <div className="p-1.5 space-y-0.5">
           {isLoadingTables ? (
@@ -230,7 +231,7 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
                 className={`group w-full cursor-pointer text-left px-2.5 py-1.5 rounded-md text-sm transition-colors flex items-center gap-2 ${
                   activeTable === table.table_name
                     ? 'bg-accent text-accent-foreground font-medium'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-accent'
                 }`}
               >
                 <div
@@ -242,7 +243,7 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
                   <Checkbox
                     aria-label={`Select ${table.table_name}`}
                     checked={selectedSet.has(table.table_name)}
-                    className={`absolute inset-0 size-3.5 transition-opacity ${isSelectionMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+                    className={`absolute -inset-px size-4 transition-opacity ${isSelectionMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
                     onCheckedChange={checked => toggleTable(table.table_name, checked)}
                   />
                 </div>
@@ -261,7 +262,7 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
           )}
         </div>
       </div>
-      <div className="border-t bg-background/95 p-2">
+      <div className="border-t bg-pane p-2">
         <ButtonGroup className="flex w-full">
           <DataViewerTableActions
             connectionId={connectionId}
@@ -271,13 +272,13 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
             exportTables={selectedTableObjects}
             label="Export All"
             mode="button"
-            buttonClassName="h-8 min-w-0 flex-1 px-1.5 text-[11px] max-sm:[&_svg]:hidden"
+            buttonClassName="h-8 min-w-0 flex-1 px-1.5 text-xs max-sm:[&_svg]:hidden"
             disabled={selectedTables.length <= 1}
             onDeleteTables={onDeleteTables}
             onMutateTables={onMutateTables}
           />
           <span className="flex min-w-0 flex-1" title={readOnlyReason ?? undefined}>
-            <Button type="button" variant="outline" className="h-8 min-w-0 flex-1 px-1.5 text-[11px] text-destructive max-sm:[&_svg]:hidden hover:bg-destructive/10 hover:text-destructive" disabled={Boolean(readOnlyReason) || !supportsTableMutation || selectedTables.length === 0} onClick={() => setConfirmOpen(true)}>
+            <Button type="button" variant="outline" className="h-8 min-w-0 flex-1 px-1.5 text-xs text-destructive max-sm:[&_svg]:hidden hover:bg-destructive/10 hover:text-destructive" disabled={Boolean(readOnlyReason) || !supportsTableMutation || selectedTables.length === 0} onClick={() => setConfirmOpen(true)}>
               <Trash2 className="mr-1 h-3.5 w-3.5" />
               Delete All
             </Button>
@@ -288,11 +289,11 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
         <DialogContent size="md">
           <DialogHeader><DialogTitle>Import SQL</DialogTitle></DialogHeader>
           <DialogBody className="space-y-4">
-            <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+            <div className="rounded-md border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
               Only table import SQL for {dbType || 'the selected driver'} is supported.
             </div>
             <label
-              className={`flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed px-4 py-6 text-center text-sm transition-colors ${isDraggingFile ? 'border-primary bg-primary/10' : 'border-border bg-background hover:bg-muted/50'}`}
+              className={`flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed px-4 py-6 text-center text-sm transition-colors ${isDraggingFile ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-muted'}`}
               onDragOver={e => { e.preventDefault(); setIsDraggingFile(true); }}
               onDragLeave={() => setIsDraggingFile(false)}
               onDrop={e => {
@@ -308,7 +309,7 @@ export const DataViewerSidebar = memo(function DataViewerSidebar({
             </label>
             {isImporting && (
               <div className="h-2 overflow-hidden rounded-full bg-muted">
-                <div className="h-full bg-primary transition-all" style={{ width: `${importProgress}%` }} />
+                <div className="h-full bg-primary transition-colors" style={{ width: `${importProgress}%` }} />
               </div>
             )}
             <DestructiveConfirmationField expected="IMPORT" value={importConfirmation} onChange={setImportConfirmation} />

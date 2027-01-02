@@ -29,7 +29,7 @@ export function DataViewerStructureIndexFields({ target, draft, tableColumns, se
       {nameField}
       <div className="space-y-1.5">
         <Label>Definition</Label>
-        <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-2 font-mono text-xs">{draft.indexDefinition}</pre>
+        <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/50 p-2 font-mono text-xs">{draft.indexDefinition}</pre>
         <p className="text-xs text-muted-foreground">This index is more than a list of columns, so you can only rename or delete it here. To change it, delete it and run its new statement with Import SQL.</p>
       </div>
     </>;
@@ -42,7 +42,7 @@ export function DataViewerStructureIndexFields({ target, draft, tableColumns, se
       <div className="space-y-1.5">
         <Label>Algorithm</Label>
         <Select value={draft.indexAlgorithm || 'default'} onValueChange={value => patchDraft(setDraft, { indexAlgorithm: value === 'default' ? '' : value ?? '' })}>
-          <SelectTrigger><SelectValue>{draft.indexAlgorithm ? draft.indexAlgorithm.toUpperCase() : 'Default'}</SelectValue></SelectTrigger>
+          <SelectTrigger aria-label="Algorithm"><SelectValue>{draft.indexAlgorithm ? draft.indexAlgorithm.toUpperCase() : 'Default'}</SelectValue></SelectTrigger>
           <SelectContent>
             <SelectItem value="default">Default</SelectItem>
             <SelectItem value="btree">BTREE</SelectItem>

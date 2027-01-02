@@ -316,20 +316,20 @@ export const DataQueryView = memo(function DataQueryView({ connectionId, dbClien
   };
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden">
+    <div className="flex min-h-0 flex-1 overflow-hidden bg-pane">
       <DataQuerySidebar groups={groups} history={history} activeQueryId={activeTab?.id || null} dirtyQueryIds={dirtyQueryIds} onOpenQuery={openQuery} onOpenHistory={entry => patchActiveTab({ script: entry.script })} />
       <main className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_auto_minmax(120px,30%)_minmax(0,1fr)] overflow-hidden">
-        <div className="flex items-center gap-1 overflow-x-auto border-b bg-muted/10 px-2 py-1">
+        <div className="flex items-center gap-1 overflow-x-auto border-b bg-muted/50 px-2 py-1">
           {tabs.map(tab => (
-            <button key={tab.key} onClick={() => setQueryState(prev => ({ ...prev, activeKey: tab.key }))} className={`group flex h-8 max-w-48 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium ${activeKey === tab.key ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'}`}>
+            <button key={tab.key} onClick={() => setQueryState(prev => ({ ...prev, activeKey: tab.key }))} className={`group flex h-8 max-w-48 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium ${activeKey === tab.key ? 'bg-card text-foreground shadow-segment' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'}`}>
               <span className="truncate">{tab.name}</span>
-              {isQueryDirty(tab, tab.id ? queryById.get(tab.id) : undefined) && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" title="Not synced to database" />}
-              <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); closeTab(tab.key); }} className="ml-1 rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100" title="Close query">
+              {isQueryDirty(tab, tab.id ? queryById.get(tab.id) : undefined) && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" title="Not synced to database" />}
+              <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); closeTab(tab.key); }} className="ml-1 rounded-sm p-0.5 opacity-60 hover:bg-muted hover:opacity-100" title="Close query">
                 <X className="h-3 w-3" />
               </span>
             </button>
           ))}
-          <Button size="icon-sm" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => addTab(initialTable)} title="New SQL query">
+          <Button aria-label="New SQL query" size="icon-sm" variant="ghost" className="size-8 shrink-0" onClick={() => addTab(initialTable)} title="New SQL query">
             <Plus className="h-4 w-4" />
           </Button>
         </div>

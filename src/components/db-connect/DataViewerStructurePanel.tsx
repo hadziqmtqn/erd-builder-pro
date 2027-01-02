@@ -113,14 +113,14 @@ export function DataViewerStructurePanel({
   const defaultValue = customDefault ? CUSTOM_COLUMN_DEFAULT : selectedDefault?.value ?? NO_COLUMN_DEFAULT;
 
   return (
-    <aside className="w-80 shrink-0 border-l bg-background">
+    <aside className="w-80 shrink-0 border-l bg-pane">
       <div className="flex h-full flex-col">
         <div className="flex items-start justify-between gap-3 border-b p-4">
           <div className="min-w-0">
             <h3 className="truncate text-sm font-medium">{title(target)}</h3>
             <p className="truncate text-xs text-muted-foreground">{draft.tableName}</p>
           </div>
-          <Button variant="ghost" size="icon-xs" onClick={onClose} title="Close details">
+          <Button aria-label="Close details" variant="ghost" size="icon-xs" onClick={onClose} title="Close details">
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -148,6 +148,7 @@ export function DataViewerStructurePanel({
               <div className="space-y-1.5">
                 <Label htmlFor="structure-column-type">Data type</Label>
                 <SearchableSelect
+                  aria-label="Data type"
                   value={columnTypeOption(dbType, draft.columnType)}
                   onChange={value => {
                     const validDefaults = columnDefaultOptions(value, draft.isNullable);
@@ -164,7 +165,7 @@ export function DataViewerStructurePanel({
                   placeholder="Type"
                   searchPlaceholder="Search type..."
                   emptyMessage="No valid types"
-                  className="h-9 text-sm"
+                  className="h-8.5 text-sm"
                   getItemValue={type => type}
                   getItemLabel={type => type}
                   filterItem={(type, query) => type.toLowerCase().includes(query.toLowerCase())}
@@ -246,9 +247,10 @@ export function DataViewerStructurePanel({
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {draft.enumValues.map(value => (
-                      <span key={value} className="inline-flex items-center gap-1 rounded border bg-muted/40 px-2 py-0.5 font-mono text-xs">
+                      <span key={value} className="inline-flex items-center gap-1 rounded-sm border bg-muted/50 px-2 py-0.5 font-mono text-xs">
                         {value}
                         <button
+                          aria-label={`Remove ${value}`}
                           type="button"
                           className="rounded-sm text-muted-foreground hover:text-destructive"
                           title={`Remove ${value}`}
@@ -297,7 +299,7 @@ export function DataViewerStructurePanel({
                 <div className="space-y-1.5">
                   <Label>Extra</Label>
                   <Select value={draft.columnExtra || 'none'} onValueChange={value => patchDraft(setDraft, { columnExtra: value === 'none' ? '' : value ?? '' })}>
-                    <SelectTrigger><SelectValue>{draft.columnExtra || 'None'}</SelectValue></SelectTrigger>
+                    <SelectTrigger aria-label="Extra"><SelectValue>{draft.columnExtra || 'None'}</SelectValue></SelectTrigger>
                     <SelectContent>
                       {extraOptions.map(value => (
                         <SelectItem key={value || 'none'} value={value || 'none'}>{value || 'None'}</SelectItem>
@@ -322,13 +324,14 @@ export function DataViewerStructurePanel({
                 <div className="space-y-1.5">
                   <Label>Reference table</Label>
                   <SearchableSelect
+                    aria-label="Reference table"
                     value={draft.refTable}
                     onChange={value => patchDraft(setDraft, { refTable: value, refColumn: '' })}
                     items={referenceTableNames}
                     placeholder="Select table"
                     searchPlaceholder="Search table..."
                     emptyMessage="No tables"
-                    className="h-9 text-sm"
+                    className="h-8.5 text-sm"
                     getItemValue={name => name}
                     getItemLabel={name => name}
                     filterItem={(name, query) => name.toLowerCase().includes(query.toLowerCase())}
@@ -337,7 +340,7 @@ export function DataViewerStructurePanel({
                 <div className="space-y-1.5">
                   <Label>Reference column</Label>
                   <Select value={draft.refColumn} onValueChange={value => patchDraft(setDraft, { refColumn: value ?? '' })}>
-                    <SelectTrigger><SelectValue placeholder="Select column" /></SelectTrigger>
+                    <SelectTrigger aria-label="Reference column"><SelectValue placeholder="Select column" /></SelectTrigger>
                     <SelectContent>
                       {referenceColumns.map(column => <SelectItem key={column.name} value={column.name}>{column.name}</SelectItem>)}
                     </SelectContent>
@@ -348,14 +351,14 @@ export function DataViewerStructurePanel({
                 </div>
                 <div className="space-y-1.5">
                   <Label>Constraint name</Label>
-                  <Input value={draft.fkConstraintName} placeholder="Auto-generated" onChange={e => patchDraft(setDraft, { fkConstraintName: e.target.value })} />
+                  <Input aria-label="Constraint name" value={draft.fkConstraintName} placeholder="Auto-generated" onChange={e => patchDraft(setDraft, { fkConstraintName: e.target.value })} />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {(['fkOnDelete', 'fkOnUpdate'] as const).map((field) => (
                     <div key={field} className="space-y-1.5">
                       <Label>{field === 'fkOnDelete' ? 'On delete' : 'On update'}</Label>
                       <Select value={draft[field]} onValueChange={value => patchDraft(setDraft, { [field]: value ?? 'NO ACTION' })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectTrigger aria-label={field === 'fkOnDelete' ? 'On delete' : 'On update'}><SelectValue /></SelectTrigger>
                         <SelectContent>{FK_ACTIONS.map(action => <SelectItem key={action} value={action}>{action}</SelectItem>)}</SelectContent>
                       </Select>
                     </div>
@@ -370,7 +373,7 @@ export function DataViewerStructurePanel({
           )}
         </div>
 
-        <div className="sticky bottom-0 grid grid-cols-2 gap-2 border-t bg-background p-3">
+        <div className="sticky bottom-0 z-10 grid grid-cols-2 gap-2 border-t bg-pane p-3">
           {readOnlyReason && <p className="col-span-2 text-xs text-muted-foreground">{readOnlyReason}</p>}
           {target.kind === 'column' && (
             <Button variant="destructive" className="col-span-2" onClick={onDeleteColumn} disabled={Boolean(readOnlyReason) || isSaving}>

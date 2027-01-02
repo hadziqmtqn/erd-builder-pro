@@ -234,7 +234,7 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
 
   const actionOptions = (action: 'delete' | 'truncate') => (
     <div className="space-y-3">
-      <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs">
+      <div className="rounded-md border bg-muted/50 px-3 py-2 text-xs">
         <span className="text-muted-foreground">Table: </span>
         <span className="font-mono font-medium">{tableName}</span>
       </div>
@@ -305,7 +305,7 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
       ) : (
     <span onClick={e => e.stopPropagation()}>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="h-6 w-6 opacity-70 hover:opacity-100" />}>
+          <DropdownMenuTrigger aria-label="Table actions" render={<Button type="button" variant="ghost" size="icon-sm" className="size-7 opacity-70 hover:opacity-100" />}>
             <MoreHorizontal className="h-3.5 w-3.5" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-36">
@@ -327,7 +327,7 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
         <DialogContent size="lg">
           <DialogHeader><DialogTitle>{singleExport ? `Export ${tableName}` : `Export ${targetTables.length} tables`}</DialogTitle></DialogHeader>
           <DialogBody className="space-y-4">
-            <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+            <div className="rounded-md border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
               File will be saved by the browser, usually in Downloads.
             </div>
             <ButtonGroup>
@@ -382,7 +382,7 @@ export function DataViewerTableActions({ connectionId, dbType, table, tables, ex
       </Dialog>
 
       <Dialog open={dialog === 'clone'} onOpenChange={open => !open && setDialog(null)}>
-        <DialogContent size="sm"><DialogHeader><DialogTitle>Clone table</DialogTitle></DialogHeader><DialogBody className="space-y-3"><Input value={cloneName} onChange={e => setCloneName(e.target.value)} /><label className="flex items-center gap-2 text-sm"><Checkbox checked={cloneData} onCheckedChange={checked => setCloneData(checked)} />Copy records</label></DialogBody><DialogFooter><Button variant="outline" onClick={() => setDialog(null)}>Cancel</Button><Button onClick={handleClone} disabled={busy}>Clone</Button></DialogFooter></DialogContent>
+        <DialogContent size="sm"><DialogHeader><DialogTitle>Clone table</DialogTitle></DialogHeader><DialogBody className="space-y-3"><Input aria-label="Name of the new table" value={cloneName} onChange={e => setCloneName(e.target.value)} /><label className="flex items-center gap-2 text-sm"><Checkbox checked={cloneData} onCheckedChange={checked => setCloneData(checked)} />Copy records</label></DialogBody><DialogFooter><Button variant="outline" onClick={() => setDialog(null)}>Cancel</Button><Button onClick={handleClone} disabled={busy}>Clone</Button></DialogFooter></DialogContent>
       </Dialog>
 
       {(['truncate', 'delete'] as const).map(action => (

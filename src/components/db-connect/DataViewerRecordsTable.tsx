@@ -148,7 +148,7 @@ export const DataViewerRecordsTable = memo(function DataViewerRecordsTable({
           <div className="flex flex-col items-center gap-3 max-w-xs text-center">
             {error.includes('Catalog not found') ? (
               <>
-                <Database className="w-8 h-8 text-muted-foreground/40" />
+                <Database className="w-8 h-8 text-muted-foreground" />
                 <div>
                   <p className="font-medium text-foreground mb-1">Connection was removed</p>
                   <p className="text-xs text-muted-foreground">
@@ -169,7 +169,7 @@ export const DataViewerRecordsTable = memo(function DataViewerRecordsTable({
         </div>
       ) : (
         <>
-          <div className="sticky top-0 z-20 px-4 py-2 border-b bg-background flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="sticky top-0 z-20 px-4 py-2 border-b bg-card flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex min-w-0 items-center gap-2">
               <h3 className="truncate text-sm font-medium">{activeTable}</h3>
               {records && (
@@ -212,11 +212,12 @@ export const DataViewerRecordsTable = memo(function DataViewerRecordsTable({
                   {canSelectRows && <col style={{ width: 40 }} />}
                   {columns.map((column: string) => <col key={column} style={{ width: widthOf(column) }} />)}
                 </colgroup>
-                <TableHeader className="sticky top-0 z-20 bg-background">
-                  <TableRow className="bg-background">
+                <TableHeader className="sticky top-0 z-20 bg-card">
+                  <TableRow className="bg-card">
                     {canSelectRows && (
-                      <TableHead className="w-10 bg-background px-3">
+                      <TableHead className="w-10 bg-card px-3">
                         <Checkbox
+                          aria-label="Select all rows on this page"
                           checked={allPageRowsSelected}
                           disabled={pageRows.length === 0}
                           onCheckedChange={checked => onTogglePageRows(pageRows, checked)}
@@ -228,7 +229,7 @@ export const DataViewerRecordsTable = memo(function DataViewerRecordsTable({
                         key={column}
                         aria-sort={sort?.column === column ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
                         data-column={column}
-                        className="relative cursor-pointer select-none overflow-hidden whitespace-nowrap bg-background px-2 py-0 hover:bg-muted/60"
+                        className="relative cursor-pointer select-none overflow-hidden whitespace-nowrap bg-card px-2 py-0 hover:bg-muted"
                         onClick={() => warnUnsaved() && toggleSort(column)}
                         title={`Sort by ${column}`}
                       >

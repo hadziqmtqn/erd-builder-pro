@@ -355,7 +355,7 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
 
   return (
     <div
-      className="flex flex-1 overflow-hidden"
+      className="flex flex-1 overflow-hidden bg-pane"
       onMouseDownCapture={e => {
         recordsAreaActiveRef.current = !!(e.target as HTMLElement | null)?.closest('[data-db-client-records]');
       }}
@@ -375,16 +375,16 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
       />
 
       <div className="flex-1 grid grid-rows-[auto_1fr_auto] overflow-hidden">
-        <div className="flex h-7 items-center gap-2 overflow-hidden whitespace-nowrap border-b bg-muted/20 px-3 text-[10px] font-semibold uppercase">
-          <span className={connectionSecurity.environment === 'production' ? 'text-red-600' : 'text-muted-foreground'}>{connectionSecurity.environment}</span>
-          <span className={connectionSecurity.safeMode === 'read-only' ? 'text-emerald-600' : 'text-muted-foreground'}>{connectionSecurity.safeMode}</span>
+        <div className="flex h-7 items-center gap-2 overflow-hidden whitespace-nowrap border-b bg-muted/50 px-3 text-xs font-semibold uppercase">
+          <span className={connectionSecurity.environment === 'production' ? 'text-destructive' : 'text-muted-foreground'}>{connectionSecurity.environment}</span>
+          <span className={connectionSecurity.safeMode === 'read-only' ? 'text-success' : 'text-muted-foreground'}>{connectionSecurity.safeMode}</span>
           <span className="text-muted-foreground">{connectionSecurity.sslMode === 'disable' ? 'TLS OFF' : `TLS ${connectionSecurity.sslMode}`}</span>
           <span className="ml-auto hidden text-muted-foreground sm:inline">Timeout {connectionSecurity.queryTimeoutMs}ms</span>
         </div>
         {!activeTable ? (
           <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
             <div className="flex flex-col items-center gap-2">
-              <Database className="w-8 h-8 text-muted-foreground/30" />
+              <Database className="w-8 h-8 text-muted-foreground" />
               <span>Select a table to view records</span>
             </div>
           </div>

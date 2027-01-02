@@ -285,7 +285,7 @@ export function DBConnectPanel({
           <SheetHeader className="p-5 pb-3 sm:p-6 sm:pb-3">
             <div className="flex flex-wrap items-center gap-2 pr-10">
               <SheetTitle className="text-lg">Database Accounts</SheetTitle>
-              <Badge variant="outline" className="text-[10px] h-4 px-1.5 text-amber-600 border-amber-400 dark:text-amber-400 dark:border-amber-500">
+              <Badge variant="outline" className="text-xs h-5 px-1.5 text-warning border-warning">
                 Experimental
               </Badge>
             </div>
@@ -299,6 +299,7 @@ export function DBConnectPanel({
             <div className="relative min-w-0 flex-1">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <Input
+                aria-label="Search accounts"
                 className="pl-8"
                 placeholder="Search accounts..."
                 value={search}
@@ -323,7 +324,7 @@ export function DBConnectPanel({
               </div>
             ) : filtered.length === 0 ? (
               <div className="flex flex-col items-center justify-center pt-12 text-center">
-                <HardDrive className="h-10 w-10 text-muted-foreground/40 mb-3" />
+                <HardDrive className="h-10 w-10 text-muted-foreground mb-3" />
                 <p className="text-sm text-muted-foreground">
                   {search.trim()
                     ? 'No accounts found'
@@ -419,11 +420,12 @@ export function DBConnectPanel({
             ) : (
               <div className="space-y-3">
                 <Field>
-                    <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                    <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                       Production Database
                     </FieldLabel>
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                       <SearchableSelect
+                        aria-label="Production database"
                         value={selectedDbName}
                         onChange={handleDatabaseChange}
                         items={availableDbs}
@@ -433,10 +435,10 @@ export function DBConnectPanel({
                         getItemValue={(db) => db.name}
                         getItemLabel={(db) => db.isConnected ? `${db.name} (connected)` : db.name}
                         filterItem={(db, q) => db.name.toLowerCase().includes(q.toLowerCase())}
-                        className="h-9 text-sm"
+                        className="h-8.5 text-sm"
                       />
                       {addDbAccount?.type !== 'sqlite' ? (
-                        <Button type="button" variant="outline" size="icon-sm" className="h-9 w-9" onClick={() => setCreateDbOpen(open => !open)} title="Create database">
+                        <Button aria-label="Create database" type="button" variant="outline" size="icon-sm" className="h-8.5 w-8.5" onClick={() => setCreateDbOpen(open => !open)} title="Create database">
                           <Plus className="h-3.5 w-3.5" />
                         </Button>
                       ) : null}
@@ -444,20 +446,21 @@ export function DBConnectPanel({
                   </Field>
                 {createDbOpen && addDbAccount?.type !== 'sqlite' && (
                   <Field>
-                    <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                    <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                       New Database
                     </FieldLabel>
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                       <Input
+                        aria-label="New database name"
                         value={newDbName}
                         onChange={e => setNewDbName(e.target.value)}
                         placeholder="new_database"
-                        className="h-9"
+                        className="h-8.5"
                         onKeyDown={e => {
                           if (e.key === 'Enter' && newDbName.trim() && !isCreatingDb) handleCreateDatabase();
                         }}
                       />
-                      <Button type="button" className="h-9" onClick={handleCreateDatabase} disabled={!newDbName.trim() || isCreatingDb}>
+                      <Button type="button" className="h-8.5" onClick={handleCreateDatabase} disabled={!newDbName.trim() || isCreatingDb}>
                         {isCreatingDb ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Create'}
                       </Button>
                     </div>
@@ -466,14 +469,15 @@ export function DBConnectPanel({
                 {dbPickMode === 'import' && (
                   <>
                     <Field>
-                      <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                      <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                         ERD File Name
                       </FieldLabel>
                       <Input
+                        aria-label="ERD file name"
                         value={erdName}
                         onChange={e => setErdName(e.target.value)}
                         placeholder="ERD file name"
-                        className="h-9"
+                        className="h-8.5"
                         onKeyDown={e => {
                           if (e.key === 'Enter' && selectedDbName && erdName.trim() && !importingDbName) {
                             handleConfirmDatabase();
@@ -482,10 +486,11 @@ export function DBConnectPanel({
                       />
                     </Field>
                     <Field>
-                      <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+                      <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                         Project
                       </FieldLabel>
                       <SearchableSelect
+                        aria-label="Project"
                         value={selectedProjectId}
                         onChange={setSelectedProjectId}
                         items={projects}
@@ -495,7 +500,7 @@ export function DBConnectPanel({
                         getItemValue={(project) => String(project.id)}
                         getItemLabel={(project) => project.name}
                         filterItem={(project, q) => project.name.toLowerCase().includes(q.toLowerCase())}
-                        className="h-9 text-sm"
+                        className="h-8.5 text-sm"
                       />
                     </Field>
                   </>
@@ -533,10 +538,11 @@ export function DBConnectPanel({
               Create a new ERD diagram from <strong>{importCat?.label || importCat?.databaseName}</strong> tables.
             </p>
             <Field>
-              <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+              <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                 ERD File Name
               </FieldLabel>
               <Input
+                aria-label="ERD file name"
                 value={importName}
                 onChange={e => setImportName(e.target.value)}
                 placeholder="Diagram name"
@@ -549,10 +555,11 @@ export function DBConnectPanel({
               />
             </Field>
             <Field className="mt-3">
-              <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+              <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                 Project
               </FieldLabel>
               <SearchableSelect
+                aria-label="Project"
                 value={selectedProjectId}
                 onChange={setSelectedProjectId}
                 items={projects}
@@ -562,7 +569,7 @@ export function DBConnectPanel({
                 getItemValue={(project) => String(project.id)}
                 getItemLabel={(project) => project.name}
                 filterItem={(project, q) => project.name.toLowerCase().includes(q.toLowerCase())}
-                className="h-9 text-sm"
+                className="h-8.5 text-sm"
               />
             </Field>
           </AlertDialogBody>

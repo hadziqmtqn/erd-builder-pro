@@ -20,19 +20,12 @@ const modes: { value: DataViewerMode; label: string; icon: typeof TableIcon }[] 
 function DriverBadge({ dbType }: { dbType?: string | null }) {
   if (!dbType) return null;
   const label = dbType === 'postgresql' ? 'PG' : dbType === 'mysql' ? 'MySQL' : dbType === 'sqlite' ? 'SQLite' : dbType;
-  const className = dbType === 'mysql'
-    ? 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
-    : dbType === 'postgresql'
-      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
-      : dbType === 'sqlite'
-        ? 'bg-yellow-50 text-yellow-700 dark:bg-yellow-950 dark:text-yellow-300'
-        : 'bg-muted text-muted-foreground';
-  return <Badge className={className}>{label}</Badge>;
+  return <Badge variant="secondary">{label}</Badge>;
 }
 
 export function DataViewerModeToolbar({ activeMode, dbType, onModeChange }: DataViewerModeToolbarProps) {
   return (
-    <div className="flex items-center justify-between gap-3 px-3 py-1.5 border-b bg-muted/5 shrink-0">
+    <div className="flex items-center justify-between gap-3 px-3 py-1.5 border-b bg-pane shrink-0">
       <div className="flex items-center gap-1">
         {modes.map(({ value, label, icon: Icon }) => (
           <button
@@ -41,8 +34,8 @@ export function DataViewerModeToolbar({ activeMode, dbType, onModeChange }: Data
             className={cn(
               'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors',
               activeMode === value
-                ? 'bg-accent text-accent-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
+                ? 'bg-accent text-accent-foreground shadow-segment'
+                : 'text-muted-foreground hover:text-foreground hover:bg-accent'
             )}
           >
             <Icon className="w-3.5 h-3.5" />
@@ -53,13 +46,13 @@ export function DataViewerModeToolbar({ activeMode, dbType, onModeChange }: Data
       {activeMode === 'data' && (
         <div className="flex items-center gap-1">
           <DriverBadge dbType={dbType} />
-          <Button variant="ghost" size="icon-sm" onClick={() => window.dispatchEvent(new Event('db-connect-refresh-records'))} title="Refresh records">
+          <Button aria-label="Refresh records" variant="ghost" size="icon-sm" onClick={() => window.dispatchEvent(new Event('db-connect-refresh-records'))} title="Refresh records">
             <RefreshCw className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon-sm" onClick={() => window.dispatchEvent(new Event('db-connect-toggle-filters'))} title="Toggle record filters">
+          <Button aria-label="Toggle record filters" variant="ghost" size="icon-sm" onClick={() => window.dispatchEvent(new Event('db-connect-toggle-filters'))} title="Toggle record filters">
             <Search className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon-sm" onClick={() => window.dispatchEvent(new Event('db-connect-toggle-details'))} title="Toggle record panel">
+          <Button aria-label="Toggle record panel" variant="ghost" size="icon-sm" onClick={() => window.dispatchEvent(new Event('db-connect-toggle-details'))} title="Toggle record panel">
             <PanelRightOpen className="h-4 w-4" />
           </Button>
         </div>
