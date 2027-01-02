@@ -36,8 +36,8 @@ export function ProjectFileTabButton({ file, title, feature, icon: Icon, iconCla
       <Icon data-icon="inline-start" className={iconClassName} /><span className="truncate">{title}</span>
     </Button>
     {showSplit && file && <Button variant="ghost" size="icon-sm"
-      className={cn(fill, 'relative w-6 transition-opacity before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-px before:rounded-full before:bg-border dark:before:bg-foreground/15',
-        'pointer-fine:not-group-hover/tab:not-group-focus-within/tab:before:opacity-0 pointer-fine:not-group-hover/tab:not-group-focus-within/tab:[&_svg]:opacity-0',
+      className={cn(fill, 'relative w-6 transition-opacity',
+        'pointer-fine:not-group-hover/tab:not-group-focus-within/tab:[&_svg]:opacity-0',
         blocked && 'cursor-not-allowed [&_svg]:opacity-40')}
       aria-label={splitLabel} title={splitLabel} aria-disabled={blocked ? true : undefined}
       onClick={() => {
@@ -45,6 +45,7 @@ export function ProjectFileTabButton({ file, title, feature, icon: Icon, iconCla
         if (blocked) { toast(blocked); return; }
         panes?.open(file);
       }}>
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 left-0 w-px rounded-full bg-border dark:bg-foreground/15 pointer-fine:not-group-hover/tab:not-group-focus-within/tab:opacity-0" />
       <Columns2 />
     </Button>}
   </ButtonGroup>;
