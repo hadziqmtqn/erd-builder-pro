@@ -47,6 +47,7 @@ function DbClientEditor({ id }: { id?: string }) {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const viewportRef = useRef({ x: 0, y: 0, zoom: 1 });
   const clientRef = useRef<any>(null);
+  const chosenViewRef = useRef<any>(null);
   const lastViewRef = useRef({ read: () => lastViewOf(clientRef.current?.data) });
   const layoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadIdRef = useRef(0);
@@ -157,26 +158,38 @@ function DbClientEditor({ id }: { id?: string }) {
     });
   }, [getNodes]);
 
+  const saveChosenView = useCallback(() => {
+    const viewport = chosenViewRef.current ?? viewportRef.current;
+    chosenViewRef.current = null;
+    void saveLayout(viewport);
+  }, [saveLayout]);
+
   const scheduleLayoutSave = useCallback(() => {
     if (layoutTimerRef.current) clearTimeout(layoutTimerRef.current);
     layoutTimerRef.current = setTimeout(() => {
       layoutTimerRef.current = null;
-      void saveLayout();
+      saveChosenView();
     }, 300);
-  }, [saveLayout]);
+  }, [saveChosenView]);
 
-  const handleCanvasMove = useCallback((_: any, viewport: any) => { viewportRef.current = viewport; }, []);
+  // Fit View tells its view before the canvas glides there. The save must not take a view from the middle of that glide.
+  const handleCanvasMove = useCallback((event: any, viewport: any) => {
+    viewportRef.current = viewport;
+    if (event) chosenViewRef.current = null;
+  }, []);
   const handleCanvasMoveEnd = useCallback((event: any, viewport: any) => {
     viewportRef.current = viewport;
-    if (event) scheduleLayoutSave();
+    if (!event) return;
+    chosenViewRef.current = viewport;
+    scheduleLayoutSave();
   }, [scheduleLayoutSave]);
 
   useEffect(() => () => {
     if (!layoutTimerRef.current) return;
     clearTimeout(layoutTimerRef.current);
     layoutTimerRef.current = null;
-    void saveLayout();
-  }, [id, saveLayout]);
+    saveChosenView();
+  }, [id, saveChosenView]);
 
   const handleAutoLayout = useCallback(() => {
     const nextNodes = autoLayoutERD(getNodes(), edgesRef.current);

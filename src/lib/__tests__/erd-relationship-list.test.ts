@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import type { Entity } from '@/types';
-import { buildERDRelationshipRows, relationshipEnds } from '../erd-relationship-list';
+import { actionsForRequired, buildERDRelationshipRows, relationshipEnds } from '../erd-relationship-list';
 
 const node = (id: string, name: string, columns: string[]): Node<Entity> => ({
   id,
@@ -52,6 +52,14 @@ describe('buildERDRelationshipRows', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].type).toBe('1:N');
     expect(rows[0]).not.toHaveProperty('constraintName');
+  });
+});
+
+describe('actionsForRequired', () => {
+  it('takes back SET NULL of both events, because a required column cannot be emptied', () => {
+    expect(actionsForRequired({ on_delete: 'SET NULL', on_update: 'SET NULL' })).toEqual({ on_delete: 'NO ACTION', on_update: 'NO ACTION' });
+    expect(actionsForRequired({ on_delete: 'CASCADE', on_update: 'SET NULL' })).toEqual({ on_update: 'NO ACTION' });
+    expect(actionsForRequired({ on_delete: 'CASCADE', on_update: 'RESTRICT' })).toEqual({});
   });
 });
 

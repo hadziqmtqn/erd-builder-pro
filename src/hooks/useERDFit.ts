@@ -28,13 +28,15 @@ const MAX_ZOOM = 2.5;
 
 /**
  * The view of an ERD (ERD-014.3). It shows every table when the file opens, after Auto Layout and after Fit View, and it
- * keeps doing so while the canvas changes size, until the user moves or zooms the canvas. From then on the view is the
- * user's own: a new size only keeps its middle in the middle, and the next visit starts there.
+ * keeps doing so while the canvas changes size, until the user moves or zooms the canvas or goes to one table. From then
+ * on the view is the user's own: a new size only keeps its middle in the middle, and the next visit starts where the user
+ * left it. On a phone a file opens with one readable table instead, until the user asks for all of them with Fit View.
  */
 export function useERDFit({ canvasRef, area, camera, nodes, isReady, isPhone, lastView, onMoveEnd }: ERDFitParams) {
   const { getViewport, setViewport } = useReactFlow();
   const { canvasSize, glide, stop } = camera;
   const isAuto = useRef(true);
+  const showsAll = useRef(false);
   const isOpened = useRef(false);
   const [isShown, setIsShown] = useState(false);
   const latest = useRef({ nodes, isReady, isPhone, lastView, onMoveEnd });
@@ -45,27 +47,31 @@ export function useERDFit({ canvasRef, area, camera, nodes, isReady, isPhone, la
     stop();
     void setViewport(viewport, { duration: 0 });
   }, [setViewport, stop]);
-  const fit = useCallback(() => jump(fitTables(latest.current.nodes.map(tableRect), canvasSize())), [canvasSize, jump]);
+  const fit = useCallback(() => {
+    const tables = latest.current.nodes.map(tableRect);
+    jump(openingViewport(tables, canvasSize(), latest.current.isPhone && !showsAll.current));
+  }, [canvasSize, jump]);
 
   const open = useCallback(() => {
     const size = canvasSize();
     if (isOpened.current || !latest.current.isReady || latest.current.nodes.length === 0 || size.width === 0) return;
     isOpened.current = true;
     const show = (isFirst: boolean) => {
+      if (!isAuto.current) return;
       const tables = latest.current.nodes.map(tableRect);
       const last = isFirst ? latest.current.lastView?.read() ?? null : null;
       const own = last && centredInPane(last, canvasRef.current);
       if (own && showsATable(tables, size, own)) {
         isAuto.current = false;
         jump(own);
-      } else if (isAuto.current) jump(openingViewport(tables, canvasSize(), latest.current.isPhone));
+      } else fit();
     };
     show(true);
     setIsShown(true);
     // The tables get their real size once they are drawn.
     afterResize(() => show(false));
     setTimeout(() => show(false), 300);
-  }, [canvasRef, canvasSize, jump]);
+  }, [canvasRef, canvasSize, fit, jump]);
 
   const hasTables = nodes.length > 0;
   useEffect(open, [open, isReady, hasTables]);
@@ -89,7 +95,7 @@ export function useERDFit({ canvasRef, area, camera, nodes, isReady, isPhone, la
     return () => observer.disconnect();
   }, [area, canvasRef, fit, getViewport, jump, open]);
 
-  /** The user moved the canvas, so this is the view to keep. */
+  /** The user moved the canvas or goes to a table, so this is the view to keep. */
   const userMoved = useCallback(() => { isAuto.current = false; stop(); }, [stop]);
   /** Shows a viewport that the user asked for, and remembers it like a move by hand. */
   const showOwn = useCallback((viewport: Viewport) => {
@@ -109,7 +115,7 @@ export function useERDFit({ canvasRef, area, camera, nodes, isReady, isPhone, la
 
   const fitView = useCallback(() => {
     const viewport = fitTables(latest.current.nodes.map(tableRect), canvasSize());
-    isAuto.current = true;
+    isAuto.current = showsAll.current = true;
     if (!viewport) return;
     latest.current.onMoveEnd?.({ type: 'fit' }, viewport);
     void glide(viewport);

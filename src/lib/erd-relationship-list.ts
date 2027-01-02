@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { Column, Entity } from '@/types';
+import type { FkAction, FkEvent } from './erd-plain-labels';
 import { RELATIONSHIP_TYPES } from './utils';
 
 export interface ERDRelationshipRow {
@@ -36,6 +37,12 @@ export function relationshipEnds(nodes: Node<Entity>[] | Map<string, Node<Entity
   // Edges drawn from a PK column keep the PK as source; onConnect uses the same rule to find the FK side.
   return source.column?.is_pk && !target.column?.is_pk ? { child: target, parent: source } : { child: source, parent: target };
 }
+
+/** What has to change when the column of a relationship becomes required: no database accepts SET NULL there. */
+export const actionsForRequired = (actions: Record<FkEvent, FkAction>): Partial<Record<FkEvent, FkAction>> => ({
+  ...(actions.on_delete === 'SET NULL' && { on_delete: 'NO ACTION' }),
+  ...(actions.on_update === 'SET NULL' && { on_update: 'NO ACTION' }),
+});
 
 export function buildERDRelationshipRows(nodes: Node<Entity>[], edges: Edge[]): ERDRelationshipRow[] {
   const nodesById = new Map(nodes.map(node => [node.id, node]));

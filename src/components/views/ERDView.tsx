@@ -248,6 +248,7 @@ const ERDViewComponent = ({
 
   // BUG-076: the Comments panel floats over the canvas, so the anchor is centred in the part it leaves visible.
   const focusBesidePanels = useCallback((x: number, y: number) => {
+    userMovedRef.current();
     const zoom = getViewport().zoom;
     if (canvasRef.current) void setViewport(viewportBesidePanels(canvasRef.current, { x, y }, zoom), { duration: 0 });
     else void setCenter(x, y, { zoom, duration: 0 });
@@ -352,19 +353,23 @@ const ERDViewComponent = ({
 
   // What was chosen stays in sight when the panel opens over it or takes a part of the canvas.
   const { reveal, goTo } = camera;
-  const { refit } = view;
+  const { refit, userMoved } = view;
   const selectedIds = panels.selectedEdge ? [panels.selectedEdge.source, panels.selectedEdge.target] : selection?.type === 'table' ? [selection.id] : [];
   const selectedIdsRef = React.useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
   const selectedKey = selectedIds.join(' ');
   React.useEffect(() => {
-    if (selectedKey) afterResize(() => reveal(selectedIdsRef.current, coveredHeight()));
-  }, [selectedKey, place.side, reveal]);
-  // The canvas gets the height of a panel below it back.
-  React.useEffect(() => { if (!isPanelOpen) afterResize(refit); }, [isPanelOpen, refit]);
+    if (!selectedKey) return;
+    // A phone shows one table at a time: the one that was chosen stays when its sheet closes.
+    if (isPhone) userMoved();
+    afterResize(() => reveal(selectedIdsRef.current, coveredHeight()));
+  }, [selectedKey, place.side, reveal, isPhone, userMoved]);
+  // The canvas gets the height of a panel below it back. A sheet only covers the canvas.
+  React.useEffect(() => { if (!isPanelOpen && !isPhone) afterResize(refit); }, [isPanelOpen, isPhone, refit]);
 
   const showTableOnCanvas = (id: string) => {
     pointAt(id);
+    userMoved();
     afterResize(() => goTo(id, coveredHeight()));
   };
   const viewRelationship = (id: string) => {
@@ -396,10 +401,10 @@ const ERDViewComponent = ({
     if (!id || !canEdit) return;
     requestAnimationFrame(() => {
       editTable(id);
-      afterResize(refit);
+      if (!isPhone) afterResize(refit);
       focusTableName(id);
     });
-  }, [addEntity, camera, canEdit, editTable, getViewport, refit]);
+  }, [addEntity, camera, canEdit, editTable, getViewport, isPhone, refit]);
   const autoLayout = () => {
     onAutoLayout?.();
     afterResize(view.fitView);

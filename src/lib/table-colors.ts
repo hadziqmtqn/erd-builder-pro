@@ -10,7 +10,7 @@ export const TABLE_COLORS: { name: string; value: string }[] = [
   { name: 'Gray', value: '#6b7280' },
 ];
 
-/** The colors to choose from, with the one the table has now when it came from somewhere else. */
-export const colorChoices = (current: string) => TABLE_COLORS.some(({ value }) => value === current.toLowerCase())
+/** The colors to choose from, with the one the table has now when it came from somewhere else. An older file can have a table without a color. */
+export const colorChoices = (current: string | null | undefined) => !current || TABLE_COLORS.some(({ value }) => value === current.toLowerCase())
   ? TABLE_COLORS
   : [...TABLE_COLORS, { name: 'Its own color', value: current }];

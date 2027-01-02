@@ -144,3 +144,21 @@ it('opens and closes its own connector modal, without the app-wide one, when a r
   modal.onOpenChange(false);
   expect(findElement('modal', render()).props.isOpen).toBe(false);
 });
+
+it('saves the view that Fit View glides to, not one from the middle of the glide (ERD-014.3)', async () => {
+  mock.api.mockResolvedValue(response(document));
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
+  mock.cache.set(42, { schema: [], dbType: 'mysql' });
+  mock.mode = 'erd';
+  const erd = findElement('erd', render()).props;
+  const halfWay = { x: 5, y: 5, zoom: 0.7 }, fitted = { x: 10, y: 10, zoom: 0.4 };
+  erd.onMoveEnd({ type: 'fit' }, fitted);
+  erd.onMove(null, halfWay);
+  await vi.runAllTimersAsync();
+  expect(JSON.parse(mock.api.mock.lastCall![1].body).data.viewport).toEqual(fitted);
+
+  const byHand = { x: 1, y: 2, zoom: 1 };
+  erd.onMove({}, byHand); erd.onMoveEnd({}, byHand);
+  await vi.runAllTimersAsync();
+  expect(JSON.parse(mock.api.mock.lastCall![1].body).data.viewport).toEqual(byHand);
+});

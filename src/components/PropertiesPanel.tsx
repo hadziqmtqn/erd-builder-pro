@@ -282,7 +282,7 @@ export default function PropertiesPanel({
           </div>
           <div role="group" aria-label="Theme color" className="flex justify-between gap-3 px-1 py-1 pointer-coarse:gap-1 @min-[30rem]/panel:justify-start">
             {colorChoices(editingEntity.color).map(({ name, value }) => {
-              const isOn = value.toLowerCase() === editingEntity.color.toLowerCase();
+              const isOn = value.toLowerCase() === editingEntity.color?.toLowerCase();
               return (
                 <button
                   key={value}

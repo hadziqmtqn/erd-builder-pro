@@ -14,7 +14,7 @@ import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
 import { updateColumn } from '@/lib/column-metadata';
 import { typeLabel } from '@/lib/column-type-names';
 import { CARDINALITY_HINTS, describeRelationship, FK_ACTION_HINTS, type FkAction, type FkEvent } from '@/lib/erd-plain-labels';
-import { relationshipEnds } from '@/lib/erd-relationship-list';
+import { actionsForRequired, relationshipEnds } from '@/lib/erd-relationship-list';
 import { RELATIONSHIP_TYPES } from '@/lib/utils';
 import type { Column, Entity } from '@/types';
 import { PanelHeader } from './table-editor/TableEditorHeader';
@@ -94,9 +94,10 @@ function RelationshipForm({ edge, child, parent, actions, onOpenTable }: { edge:
   const toggleRequired = () => {
     if (!editingEntity || !column || column.is_pk) return;
     // A required column cannot be emptied.
-    if (!isRequired && onDelete === 'SET NULL') {
-      actions.onUpdate(edge.id, { data: { on_delete: 'NO ACTION' } });
-      toast.info('Deleting is now blocked while rows are linked', { description: `${column.name} is required, so the link can no longer be emptied.` });
+    const blocked = isRequired ? {} : actionsForRequired({ on_delete: onDelete, on_update: onUpdate });
+    if (blocked.on_delete || blocked.on_update) {
+      actions.onUpdate(edge.id, { data: blocked });
+      toast.info(`${blocked.on_delete ? blocked.on_update ? 'Deleting and changing are' : 'Deleting is' : 'Changing is'} now blocked while rows are linked`, { description: `${column.name} is required, so the link can no longer be emptied.` });
     }
     syncWithParent(updateColumn(editingEntity, column.id, { is_nullable: isRequired }), true);
   };
