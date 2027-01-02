@@ -152,14 +152,14 @@ export function ForbiddenView({
             <Button 
               variant="outline" 
               onClick={() => window.history.back()}
-              className="flex-1 cursor-pointer font-semibold"
+              className="w-full cursor-pointer font-semibold sm:flex-1"
             >
               <ArrowLeft className="w-4 h-4 mr-2" />
               Go Back
             </Button>
             <Button 
               onClick={handleReturn}
-              className="flex-1 cursor-pointer font-bold"
+              className="w-full cursor-pointer font-bold sm:flex-1"
             >
               <Home className="w-4 h-4 mr-2" />
               Return Home

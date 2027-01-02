@@ -24,7 +24,7 @@ export function useFileAccess(document: any): FileAccess | null {
 export function FileAccessBadge({ access, isOpen, onToggle }: { access: FileAccess; isOpen: boolean; onToggle: () => void }) {
   return (
     <button type="button" aria-expanded={isOpen} title={isOpen ? 'Hide the explanation' : 'What does this mean?'} onClick={onToggle}
-      className="flex h-6 shrink-0 cursor-pointer items-center gap-1.25 rounded-full border border-input px-2 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+      className="flex h-6 w-fit shrink-0 cursor-pointer items-center gap-1.25 rounded-full border border-input px-2 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
       <access.icon aria-hidden="true" className="size-3.5" />{access.label}
     </button>
   );
@@ -32,7 +32,7 @@ export function FileAccessBadge({ access, isOpen, onToggle }: { access: FileAcce
 
 export function FileAccessNotice({ access, canDuplicate, onDuplicate, onHide }: { access: FileAccess; canDuplicate: boolean; onDuplicate: () => void; onHide: () => void }) {
   return (
-    <Alert icon={access.icon} className="pointer-events-auto min-h-10 items-center rounded-full py-1 pr-1.5 [&>svg]:mt-0">
+    <Alert icon={access.icon} className="pointer-events-auto min-h-10 items-center rounded-full py-1 pr-1.5 max-md:rounded-2xl [&>svg]:mt-0">
       <p className="min-w-0 flex-1"><span className="font-medium">{access.label}.</span> <span className="text-muted-foreground">{access.detail}</span></p>
       {canDuplicate && <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={onDuplicate}>Duplicate to edit</Button>}
       <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Hide this message" title="Hide" onClick={onHide}><X /></Button>

@@ -3,7 +3,7 @@ import type { useLeaveChanges } from '@/hooks/useLeaveChanges';
 
 interface LeaveChangesDialogProps {
   leave: ReturnType<typeof useLeaveChanges>;
-  /** What was changed, such as "You changed 3 rows in produk." */
+  /** What was changed, such as "You changed 3 rows in produk. They are not in the database yet." */
   summary: string;
 }
 
@@ -13,7 +13,7 @@ export function LeaveChangesDialog({ leave, summary }: LeaveChangesDialogProps) 
     <ConfirmModal
       isOpen={leave.isAsking}
       title="Save your changes before leaving?"
-      message={`${summary} That is not in the database yet.`}
+      message={summary}
       variant="info"
       confirmText="Save changes"
       runningText="Saving…"
@@ -26,10 +26,11 @@ export function LeaveChangesDialog({ leave, summary }: LeaveChangesDialogProps) 
   );
 }
 
-/** One sentence about the changes that wait. */
+/** What waits, and that the database does not have it. */
 export function describeChanges({ table, rowCount, isNewRow, isRowChanged }: { table: string | null; rowCount: number; isNewRow: boolean; isRowChanged: boolean }): string {
   const name = table ?? 'this database';
-  if (rowCount > 0) return `You changed ${rowCount} ${rowCount === 1 ? 'row' : 'rows'} in ${name}.`;
-  if (isRowChanged) return isNewRow ? `You added a row to ${name}.` : `You changed 1 row in ${name}.`;
-  return `You changed the structure of ${name}.`;
+  if (rowCount > 1) return `You changed ${rowCount} rows in ${name}. They are not in the database yet.`;
+  if (rowCount === 0 && isRowChanged && isNewRow) return `You added a row to ${name}. It is not in the database yet.`;
+  const changed = rowCount === 1 || isRowChanged ? `1 row in ${name}` : `the structure of ${name}`;
+  return `You changed ${changed}. The change is not in the database yet.`;
 }

@@ -54,8 +54,9 @@ describe('ERD-014.2 leaving the DB Client with changes', () => {
 
   it('says what was changed', () => {
     const none = { table: 'produk', rowCount: 0, isNewRow: false, isRowChanged: false };
-    expect(describeChanges({ ...none, rowCount: 3 })).toBe('You changed 3 rows in produk.');
-    expect(describeChanges({ ...none, isRowChanged: true, isNewRow: true })).toBe('You added a row to produk.');
-    expect(describeChanges(none)).toBe('You changed the structure of produk.');
+    expect(describeChanges({ ...none, rowCount: 3 })).toBe('You changed 3 rows in produk. They are not in the database yet.');
+    expect(describeChanges({ ...none, rowCount: 1 })).toBe('You changed 1 row in produk. The change is not in the database yet.');
+    expect(describeChanges({ ...none, isRowChanged: true, isNewRow: true })).toBe('You added a row to produk. It is not in the database yet.');
+    expect(describeChanges(none)).toBe('You changed the structure of produk. The change is not in the database yet.');
   });
 });
