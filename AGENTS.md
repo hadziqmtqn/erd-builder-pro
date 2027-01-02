@@ -121,6 +121,9 @@ Server `/sessions` GET — three-tier query:
 ### AI Chat @Mentions
 User types `@` in ChatInput → dropdown filters files from same project. Content resolution: Note from state/Supabase, Flowchart from `fc.data`, Diagram title-only, Drawing from `dw.data`. Truncated 2000 chars, HTML stripped. `@FileName` preserved in DB.
 
+### Notes Open Preview Picker (BUG-160)
+`CompanionPickerDialog` (the `/erd`, `/flowchart`, `/drawing` Open preview picker) loads the note's Project files with `useCompanionFiles`: `loadProjectFiles` (`src/lib/project-files.ts`, the same cached `GET /api/projects/:id/files` request as `ProjectFileTabs`) when signed in, `listGuestProjectFiles` for guests, merged with the in-memory lists so a file created in this session shows. The in-memory lists are empty after a reload or a direct link, so never build the picker from them alone. Trash and production-database ERDs are never offered; the empty message waits for the load.
+
 ### Content-Aware Action Buttons
 - Notes view: always shows Replace/Append, plus Database/Flowchart/Notes buttons when content detected
 - ERD view: shows Append for DBML, SQL and the column changes of Edit Columns (`hasColumnMutations`); Replace hidden. The answer itself picks the action, not the last picked tool, and a table that the answer names needs no selection (BUG-179)

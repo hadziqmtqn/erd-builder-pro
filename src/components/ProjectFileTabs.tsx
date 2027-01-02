@@ -11,7 +11,7 @@ import { createdPaneFile, createInFilePane, type PaneFile } from '@/lib/file-pan
 import { ProjectFileTabButton } from './ProjectFileTabButton'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { Input } from '@/components/ui/input'
-import { apiFetch } from '@/lib/api'
+import { loadProjectFiles, type ProjectFile } from '@/lib/project-files'
 import { localPersistence } from '@/lib/localPersistence'
 import { cn } from '@/lib/utils'
 
@@ -29,11 +29,8 @@ const FEATURES: { id: FeatureTab; label: string; icon: React.ElementType; route:
 const getFileName = (file: any) => file.title || file.name || 'Untitled'
 const getFileUid = (file: any) => file.uid || file.id
 const getCreatedTime = (file: any) => new Date(file.created_at || file.createdAt || 0).getTime()
-const WORKSPACE_TABS_CACHE_MS = 30_000
-export type WorkspaceFile = { type: FeatureTab; uid: string; title: string; createdAt?: string }
+export type WorkspaceFile = ProjectFile
 type ProjectFileTab = { file: any; type: FeatureTab }
-const workspaceTabsCache = new Map<string, { expiresAt: number; files: WorkspaceFile[] }>()
-const workspaceTabsRequests = new Map<string, Promise<{ files: WorkspaceFile[] }>>()
 
 const toWorkspaceFile = (file: any, type: FeatureTab): WorkspaceFile | null => {
   const uid = file?.uid ?? file?.id
@@ -69,26 +66,6 @@ export function collectProjectFiles(
 export function mergeProjectFiles(...groups: WorkspaceFile[][]): WorkspaceFile[] {
   return [...new Map(groups.flatMap(group => group.map(file => [`${file.type}-${file.uid}`, file] as const))).values()]
     .sort((a, b) => getCreatedTime(a) - getCreatedTime(b))
-}
-
-async function loadWorkspaceTabs(projectId: string | number, userId: string | number) {
-  const projectKey = String(projectId)
-  const cacheKey = `${userId}:${projectKey}`
-  const cached = workspaceTabsCache.get(cacheKey)
-  if (cached && cached.expiresAt > Date.now()) return cached
-  const pending = workspaceTabsRequests.get(cacheKey)
-  if (pending) return pending
-
-  const request = apiFetch(`/api/projects/${encodeURIComponent(projectKey)}/files`)
-  .then(async response => {
-    if (!response.ok) throw new Error('Failed to load project files')
-    const json = await response.json()
-    const data = { files: Array.isArray(json.data) ? json.data : [] }
-    workspaceTabsCache.set(cacheKey, { ...data, expiresAt: Date.now() + WORKSPACE_TABS_CACHE_MS })
-    return data
-  }).finally(() => workspaceTabsRequests.delete(cacheKey))
-  workspaceTabsRequests.set(cacheKey, request)
-  return request
 }
 
 interface Props {
@@ -167,7 +144,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
           ])
           files = collectProjectFiles(projectId, { notes, diagrams, flowcharts, drawings })
         } else {
-          const workspaceTabs = await loadWorkspaceTabs(projectId, user!.id)
+          const workspaceTabs = await loadProjectFiles(projectId, user!.id)
           files = workspaceTabs.files
         }
         if (!cancelled) {
