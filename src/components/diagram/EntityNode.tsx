@@ -1,6 +1,6 @@
-import React, { memo, useState, useEffect, useMemo, useCallback, CSSProperties } from 'react';
+import React, { memo, useEffect, useMemo, useCallback, CSSProperties } from 'react';
 import { Handle, Position, NodeProps, Node, useUpdateNodeInternals } from '@xyflow/react';
-import { MoreHorizontal, Pencil, Trash2, Database, AlertTriangle, Copy, MessageSquare } from 'lucide-react';
+import { MoreHorizontal, Pencil, Trash2, Database, Copy, MessageSquare } from 'lucide-react';
 import { Entity } from '../../types';
 import { cn } from '../../lib/utils';
 import { formatColumnType } from '../../lib/column-metadata';

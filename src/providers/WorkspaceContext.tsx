@@ -96,12 +96,10 @@ export interface WorkspaceContextValue {
   activeDiagram: any;
   activeDrawing: any;
   activeFlowchart: any;
-  hasActiveItem: boolean;
   activeFileName: string;
   activeFileUid: string;
   activeProjectName: string;
   featureLabel: string;
-  initialShareSettings: any;
   currentActiveId: any;
 
   // Navigation
@@ -180,9 +178,7 @@ export interface WorkspaceContextValue {
   // Header
   handleHeaderRename: () => void;
   handleHeaderSettingsSaved: () => void;
-  handleHeaderExportSQL: (dialect: 'postgresql' | 'mysql') => void;
   handleHeaderExportImage: () => void;
-  handleExportMarkdown: () => void;
   handleCopyMarkdown: () => void;
   handleImportMarkdown: () => void;
   executeImportMarkdown: (file: File) => Promise<void>;

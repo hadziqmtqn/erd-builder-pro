@@ -413,10 +413,10 @@ export function WorkspaceProvider({
 
   // ── Computed values ──
   const {
-    currentActiveId, activeDocument, initialShareSettings,
+    currentActiveId, activeDocument,
     activeNote, activeDrawing, activeFlowchart,
     featureLabel, activeFileName, activeProjectName,
-    activeFileUid, hasActiveItem, activeDiagram,
+    activeFileUid, activeDiagram,
   } = useAppMetadata({
     view,
     isPublicView,
@@ -648,11 +648,11 @@ export function WorkspaceProvider({
 
   // ── File operations ──
   const {
-    handleExportMarkdown, handleImportMarkdown, handleCopyMarkdown,
+    handleImportMarkdown, handleCopyMarkdown,
     executeImportMarkdown, executeExportMarkdown,
   } = useFileOperations({
     activeNote, activeNoteUid, activeProjectId, createNote, saveNote,
-    setActiveNoteUid, handleNoteChange, setIsExportNoteModalOpen, setIsImportNoteModalOpen,
+    setActiveNoteUid, handleNoteChange, setIsImportNoteModalOpen,
   });
 
   // ── Sidebar handlers ──
@@ -697,12 +697,6 @@ export function WorkspaceProvider({
     setEditDialogNote, setNewName, setRenameProjectId,
     setIsRenameDialogOpen, setCreateDialogOpen, setCreateDialogView,
   });
-
-  const handleHeaderExportSQL = useCallback((dialect: 'postgresql' | 'mysql') => {
-    if (activeDocument) {
-      handleExportSQL(dialect, { name: activeFileName || 'Untitled' }, nodesRef.current, edgesRef.current);
-    }
-  }, [activeDocument, activeFileName, handleExportSQL]);
 
   const handleHeaderExportImage = useCallback(() => {
     if (activeDocument) handleExportImage(activeFileName || 'Untitled');
@@ -1167,7 +1161,7 @@ export function WorkspaceProvider({
   const stableHandlers = useStableHandlers({
     handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, replaceActiveDocument, handleEntityUpdate: updateTable, handleSidebarDiagramCreate,
     handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate, handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
-    handleHeaderExportSQL, executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
+    executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
     addEntity, duplicateEntity, deleteEntity, deleteEdge, handleEdgeUpdate, handleEdgeFlip,
     handleWorkspaceExportSQL, handleTrashRestoreProject, handleTrashRestoreDiagram, handleTrashRestoreNote, handleTrashRestoreDrawing, handleTrashRestoreFlowchart,
     handleTrashRestoreDbClient, confirmPermanentDelete, updateDiagram, updateNote, updateDrawing, updateFlowchart,
@@ -1225,8 +1219,8 @@ export function WorkspaceProvider({
     handleWorkspaceFilter,
 
     activeDocument, activeNote, activeDiagram, activeDrawing, activeFlowchart,
-    hasActiveItem, activeFileName, activeFileUid, activeProjectName,
-    featureLabel, initialShareSettings, currentActiveId,
+    activeFileName, activeFileUid, activeProjectName,
+    featureLabel, currentActiveId,
 
     handleNoteSelect, handleFlowchartSelect,
     refreshTeamScope, flushPendingSaves: flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion,
@@ -1253,7 +1247,7 @@ export function WorkspaceProvider({
 
     handleHeaderRename, handleHeaderSettingsSaved,
     handleHeaderExportImage,
-    handleExportMarkdown, handleCopyMarkdown, handleImportMarkdown,
+    handleCopyMarkdown, handleImportMarkdown,
     handleDuplicate,
 
     handleOpenEditDocument, handleOpenCreateDocument,
@@ -1308,8 +1302,8 @@ export function WorkspaceProvider({
     fileSearchQuery, setFileSearchQuery, fileSearchRef,
     tableSearchParams, handleWorkspaceFilter,
     activeDocument, activeNote, activeDiagram, activeDrawing, activeFlowchart,
-    hasActiveItem, activeFileName, activeFileUid, activeProjectName,
-    featureLabel, initialShareSettings, currentActiveId,
+    activeFileName, activeFileUid, activeProjectName,
+    featureLabel, currentActiveId,
     // Navigation/Content/Entity handlers — stable enough via hooks
     handleNoteSelect, handleFlowchartSelect,
     refreshTeamScope, flushCurrentPendingSaves, waitingTableEditRef, teamScopeVersion, isTeamScopeRefreshing,
@@ -1330,7 +1324,7 @@ export function WorkspaceProvider({
     // Header handlers
     handleHeaderRename, handleHeaderSettingsSaved,
     handleHeaderExportImage,
-    handleExportMarkdown, handleCopyMarkdown, handleImportMarkdown,
+    handleCopyMarkdown, handleImportMarkdown,
     handleDuplicate,
     handleOpenEditDocument, handleOpenCreateDocument,
     // ERD helpers

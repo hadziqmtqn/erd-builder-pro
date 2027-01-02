@@ -7,7 +7,6 @@ import {
   Loader2,
   AlertTriangle
 } from 'lucide-react';
-import { toast } from 'sonner';
 import { FileTypeIcon } from '@/components/FileTypeIcon';
 import { apiFetch } from '@/lib/api';
 import ConfirmModal from '@/components/ConfirmModal';
