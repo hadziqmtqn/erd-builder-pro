@@ -7,7 +7,7 @@ import * as diagService from "./service.js";
 import * as saveService from "./save-service.js";
 import type { ConnectionInfo } from "../../lib/db-connectors/types.js";
 import { fileAccessRole } from "../../lib/project-access.js";
-import { isShareOwner } from "../../lib/share-access.js";
+import { isPubliclyShared, isShareOwner, publicFileNotFound } from "../../lib/share-access.js";
 
 export async function list(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
@@ -139,17 +139,7 @@ export async function moveToProject(req: ExpressRequest, res: ExpressResponse): 
 export async function getPublic(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
     const diagram = await diagService.getPublicDiagram(req.params.uid);
-    if (!diagram) { res.status(404).json({ error: "Diagram not found" }); return; }
-
-    if (diagram.project?.isDeleted) {
-      res.status(404).json({ error: "Diagram not found (associated project deleted)" }); return;
-    }
-    if (diagram.isDeleted) {
-      res.status(404).json({ error: "Diagram not found" }); return;
-    }
-    if (!diagram.isPublic) {
-      res.status(403).json({ error: "This document is private" }); return;
-    }
+    if (!isPubliclyShared(diagram)) { publicFileNotFound(res); return; }
 
     if (!(await isShareOwner(req, diagram))) {
       if (diagram.expiryDate && new Date(diagram.expiryDate) < new Date()) {

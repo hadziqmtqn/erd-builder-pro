@@ -4,6 +4,7 @@ import { notifyFileMoved, notifyFileTrash } from "../../lib/file-notifications.j
 import { createPersonalFile } from "../../lib/personal-file-quota.js";
 import { ownFileIdentifierWhere, editableFileIdentifierWhere, fileIdentifierWhere, fileScopeWhere } from "../../lib/team-scope.js";
 import { isForeignProjectMove } from "../../lib/project-access.js";
+import { PUBLICLY_SHARED } from "../../lib/share-access.js";
 import { logger } from "../../lib/logger.js";
 import { deleteEntityRevisions } from "../../lib/entity-history.js";
 
@@ -385,7 +386,7 @@ export async function permanentDeleteDiagram(diagramId: number) {
 
 export async function getPublicDiagram(uid: string) {
   return prisma?.diagram.findUnique({
-    where: { uid },
+    where: { uid, ...PUBLICLY_SHARED },
     include: { project: { select: { name: true, isDeleted: true } } },
   });
 }

@@ -12,7 +12,7 @@ import { generateSignedUrl, getStorageClientForUser } from "../../lib/storage.js
 import { privateStorageKeysFromDrawingData, replacePrivateStorageUrlsInDrawingData } from "../../lib/storage-access.js";
 import { resolveStorage } from "../common/controller.js";
 import { fileAccessRole } from "../../lib/project-access.js";
-import { isShareOwner } from "../../lib/share-access.js";
+import { isPubliclyShared, isShareOwner, publicFileNotFound } from "../../lib/share-access.js";
 
 async function signDrawingAssets(drawing: any): Promise<any> {
   if (!drawing.data || !drawing.userId) return drawing;
@@ -155,17 +155,7 @@ export async function permanentDelete(req: ExpressRequest, res: ExpressResponse)
 export async function getPublic(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
     const drawing = await drawingsService.getPublicDrawing(req.params.uid);
-    if (!drawing) { res.status(404).json({ error: "Drawing not found" }); return; }
-
-    if (drawing.project?.isDeleted) {
-      res.status(404).json({ error: "Drawing not found (associated project deleted)" }); return;
-    }
-    if (drawing.isDeleted) {
-      res.status(404).json({ error: "Drawing not found" }); return;
-    }
-    if (!drawing.isPublic) {
-      res.status(403).json({ error: "This document is private" }); return;
-    }
+    if (!isPubliclyShared(drawing)) { publicFileNotFound(res); return; }
 
     if (!(await isShareOwner(req, drawing))) {
       if (drawing.expiryDate && new Date(drawing.expiryDate) < new Date()) {
