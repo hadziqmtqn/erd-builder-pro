@@ -7,7 +7,7 @@ import { ActiveColumnsContext, createActiveColumns } from '@/contexts/ERDPanelCo
 import EntityNode from './EntityNode';
 
 const column = (id: string, more = {}) => ({ id, name: id, type: 'INT', is_pk: false, is_nullable: false, ...more });
-const data = { id: 't1', name: 'orders', x: 0, y: 0, color: '#6366f1', columns: [column('id', { is_pk: true }), column('total', { type: 'DECIMAL', numeric_precision: 12, numeric_scale: 2 })] };
+const data = { id: 't1', name: 'orders', x: 0, y: 0, color: '#6366f1', columns: [column('id', { is_pk: true }), column('unit price', { type: 'DECIMAL', numeric_precision: 12, numeric_scale: 2 })] };
 
 function render({ isReadOnly = false, isConnectable = true, active = [] as string[] } = {}) {
   const columns = createActiveColumns();
@@ -41,7 +41,7 @@ describe('ERD-014.3 a table on the canvas', () => {
   it('marks only the column that the panel is about', () => {
     const rows = (active: string[]) => render({ active }).match(/class="erd-column-row[^"]*"/g)!.map(row => / bg-info\/15( |")/.test(row));
     expect(rows([])).toEqual([false, false]);
-    expect(rows(['total'])).toEqual([false, true]);
+    expect(rows(['unit price'])).toEqual([false, true]);
   });
 
   it('has a menu only in a file that can be changed', () => {

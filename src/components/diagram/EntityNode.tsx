@@ -92,7 +92,7 @@ const stop = (event: React.SyntheticEvent) => event.stopPropagation();
 
 const EntityNode = ({ data, id, selected, isConnectable }: EntityNodeProps) => {
   const comments = useERDComments();
-  const activeColumns = useActiveColumns(id, data.columns).split(' ');
+  const activeColumns = useActiveColumns(id, data.columns);
   const { isReadOnly: isViewOnly, sourceType, setSelectedNodeId } = useEntityNodeContext();
   const actions = useERDTableActions();
   const isNotesCompanion = Boolean((data as any)._notesCompanion);

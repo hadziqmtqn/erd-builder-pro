@@ -30,9 +30,10 @@ export type ActiveColumns = ReturnType<typeof createActiveColumns>;
 export const ActiveColumnsContext = createContext<ActiveColumns | null>(null);
 
 const NOTHING_TO_FOLLOW = () => () => {};
-/** The ids of the columns of this table that the panel is about, with a space between them. */
-export function useActiveColumns(tableId: string, columns: { id: string }[]): string {
+/** The ids of the columns of this table that the panel is about. In a DB Client diagram an id may contain spaces. */
+export function useActiveColumns(tableId: string, columns: { id: string }[]): string[] {
   const active = useContext(ActiveColumnsContext);
-  const read = () => active ? columns.filter(({ id }) => active.has(tableId, id)).map(({ id }) => id).join(' ') : '';
-  return useSyncExternalStore(active?.subscribe ?? NOTHING_TO_FOLLOW, read, read);
+  // As text, so that React sees when nothing changed for this table.
+  const read = () => JSON.stringify(active ? columns.filter(({ id }) => active.has(tableId, id)).map(({ id }) => id) : []);
+  return JSON.parse(useSyncExternalStore(active?.subscribe ?? NOTHING_TO_FOLLOW, read, read));
 }
