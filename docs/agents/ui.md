@@ -81,6 +81,15 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - The text of a refusal comes from a code of the server, never from its message or from the address: `login-problems.ts`, `sso-problems.ts` and `start-failure.ts` in `src/lib/`. The server gives a reason such as an inactive Team only after the password was right. A wrong password, an unknown email and a locked account look the same.
 - While the browser waits for the first answer it shows `Connecting`, and only after 300 ms. `server-log.ts` names the log file for each system.
 
+## Appearance (ERD-014.17)
+
+- `AppearanceButton` is the last part of every top bar (`MainHeader`, `PublicHeader`). A new top bar gets one too. There is no page for it in Settings.
+- The theme is in the workspace; accent, font and Reduce effects are in `src/lib/appearance.ts`. All of them stay in the browser. They are attributes on `<html>` that the script in `index.html` sets before the first paint: change the keys and the values in both places.
+- Accent changes `--primary` and what belongs to it. Text and icons in the accent are `text-primary`, which has its own value (`--primary-text`), because the blue of a button is too dark for text on a dark surface. The hover of a filled button is `hover:bg-primary-hover`, never an opacity: that makes blue lighter than white text allows. Measure both themes with both accents.
+- With Blue, a highlighted menu item is blue with white text and icons. Do not give an item a light background of its own.
+- Use `font-sans` and `font-mono`, or `var(--font-app)` and `var(--font-code)`. A font name in a component ignores the choice.
+- Under Reduce effects, and on a device that asks for less motion, CSS animations and transitions end after 1 ms, so their end events still come. Motion that code starts asks `reducesMotion()` or uses `scrollBehavior()`; Framer Motion follows `MotionConfig` in `src/main.tsx`.
+
 ## Messages
 
 | What happened | Use |
