@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { getInstallMode } from '@/lib/api';
-import { automaticName, withHost, withType, withUrlRead, type ConnectionDraft } from '@/lib/connection-draft';
+import { automaticName, isPort, withHost, withType, withUrlRead, type ConnectionDraft } from '@/lib/connection-draft';
+import type { DialogField } from '@/hooks/useNewDbClient';
 import type { ConnectionProblem } from '@/lib/connection-problems';
 import { DB_TYPES, type DbType } from '@/lib/connections';
 import { ConnectionOptions } from './ConnectionOptions';
@@ -34,7 +35,13 @@ export function DatabaseType({ draft, onChange }: DraftProps) {
   );
 }
 
-export function ServerFields({ draft, onChange, problemField, savedPassword }: FieldsProps & { /** The server never sends the password itself. */ savedPassword: boolean }) {
+interface ServerFieldsProps extends FieldsProps {
+  /** The server never sends the password itself. */
+  savedPassword: boolean;
+  focus: { field: DialogField } | null;
+}
+
+export function ServerFields({ draft, onChange, problemField, savedPassword, focus }: ServerFieldsProps) {
   const hostId = useId();
   const set = (change: Partial<ConnectionDraft>) => onChange({ ...draft, ...change });
   const hasHostProblem = problemField === 'host' || undefined;
@@ -49,9 +56,9 @@ export function ServerFields({ draft, onChange, problemField, savedPassword }: F
               value={draft.host} onChange={event => onChange(withHost(draft, event.target.value))} onBlur={() => { const read = withUrlRead(draft); if (read !== draft) onChange(read); }}
             />
           </Field>
-          <TextField label="Port" inputMode="numeric" aria-invalid={hasHostProblem} value={draft.port} onChange={port => set({ port })} />
+          <TextField label="Port" inputMode="numeric" aria-invalid={hasHostProblem || !isPort(draft.port) || undefined} aria-describedby={`${hostId}-hint`} value={draft.port} onChange={port => set({ port })} />
         </div>
-        <p id={`${hostId}-hint`} role="status" className={HINT}>{draft.isFromUrl ? 'Filled in from the connection URL.' : URL_HINT}</p>
+        <p id={`${hostId}-hint`} role="status" className={HINT}>{!isPort(draft.port) ? 'The port has to be a number from 1 to 65535.' : draft.isFromUrl ? 'Filled in from the connection URL.' : URL_HINT}</p>
       </div>
       <div className="grid grid-cols-2 items-start gap-3">
         <TextField label="User" value={draft.user} onChange={user => set({ user })} />
@@ -67,7 +74,7 @@ export function ServerFields({ draft, onChange, problemField, savedPassword }: F
           )}
         </div>
       </div>
-      <ConnectionOptions draft={draft} onChange={onChange} hasTlsProblem={problemField === 'tls'} />
+      <ConnectionOptions draft={draft} onChange={onChange} hasTlsProblem={problemField === 'tls'} focus={focus} />
     </div>
   );
 }

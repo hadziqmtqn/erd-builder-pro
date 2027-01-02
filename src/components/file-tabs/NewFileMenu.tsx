@@ -9,6 +9,8 @@ import { FILE_KIND, NEW_FILE_TYPES, type NewFileType } from './types';
 interface NewFileMenuProps {
   projectName: string;
   isCreating: boolean;
+  /** False without a network. A DB Client can still be made then, because its database can be on this computer. */
+  canCreate?: boolean;
   onCreate: (type: NewFileType) => void;
   /** Only in an installed app. */
   onNewDbClient?: () => void;
@@ -20,7 +22,7 @@ interface NewFileMenuProps {
 
 const DbClientIcon = FILE_TYPE_LOOK['db-client'].icon;
 
-export function NewFileMenu({ projectName, isCreating, onCreate, onNewDbClient, locked = [], trigger }: NewFileMenuProps) {
+export function NewFileMenu({ projectName, isCreating, canCreate = true, onCreate, onNewDbClient, locked = [], trigger }: NewFileMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger disabled={isCreating} render={trigger ?? <CapsuleButton size="bar-icon" aria-label="New file" title="New file">{isCreating ? <Loader2 className="animate-spin" /> : <Plus />}</CapsuleButton>} />
@@ -30,7 +32,7 @@ export function NewFileMenu({ projectName, isCreating, onCreate, onNewDbClient, 
           {NEW_FILE_TYPES.map(type => {
             const { icon: Icon, color } = FILE_TYPE_LOOK[type];
             const isLocked = locked.includes(type);
-            return <DropdownMenuItem key={type} disabled={isLocked} onClick={() => onCreate(type)}><Icon className={color} />{FILE_KIND[type]}{isLocked && <Lock aria-label="Not in your plan" className="ml-auto size-3.5" />}</DropdownMenuItem>;
+            return <DropdownMenuItem key={type} disabled={isLocked || !canCreate} onClick={() => onCreate(type)}><Icon className={color} />{FILE_KIND[type]}{isLocked && <Lock aria-label="Not in your plan" className="ml-auto size-3.5" />}</DropdownMenuItem>;
           })}
         </DropdownMenuGroup>
         {onNewDbClient && <>

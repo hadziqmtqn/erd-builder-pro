@@ -1,7 +1,7 @@
 import type { accountOf } from './connection-draft';
 import { APP_PROBLEM, connectProblem, createDatabaseProblem, readTablesProblem, type ConnectionFailure, type ConnectionProblem } from './connection-problems';
 import { baseName, type Catalog, type Connection } from './connections';
-import { addCatalog, addConnection, createDatabase, createDbClient, deleteConnection, loadCatalogs, tryConnection, type Result } from './connections-api';
+import { addCatalog, addConnection, createDatabase, createDbClient, deleteCatalog, deleteConnection, loadCatalogs, tryConnection, type Result } from './connections-api';
 import { addSqliteDbClient } from './sqlite-db-client';
 
 /** Where the new DB Client goes. */
@@ -19,6 +19,12 @@ interface FromDatabase extends NewFile {
 
 export type Made = { uid: string } | { problem: ConnectionProblem; /** Saved without a DB Client. */ connection?: Connection };
 
+/** A database that was added for a DB Client that did not come. Deleting it would also delete what another window made from it. */
+async function removeUnused(catalogId: number) {
+  const added = (await loadCatalogs())?.find(catalog => catalog.id === catalogId);
+  if (added?._count?.dbClients === 0) await deleteCatalog(catalogId);
+}
+
 /** Reads the tables of a database on a saved connection and makes its DB Client. */
 export async function makeDbClient({ connection, catalogs, database, isNew, onDatabaseCreated, name, projectId }: FromDatabase): Promise<Made> {
   if (isNew) {
@@ -32,6 +38,7 @@ export async function makeDbClient({ connection, catalogs, database, isNew, onDa
   const catalog = known ?? (await addCatalog(connection.id, database)).value;
   if (!catalog) return { problem: APP_PROBLEM };
   const made = await createDbClient(catalog.id, name, projectId);
+  if (made.failure && !known) await removeUnused(catalog.id);
   if (made.failure) return { problem: readTablesProblem(made.failure, connection, connection.type === 'sqlite' ? baseName(database) : database) };
   const uid = made.value.dbClient?.uid;
   return uid ? { uid } : { problem: APP_PROBLEM };

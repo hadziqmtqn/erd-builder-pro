@@ -9,13 +9,13 @@ const read = (text: string) => {
 describe('a pasted connection URL', () => {
   it('is taken apart', () => {
     expect(read('postgres://ani:s3cret@db.example.com:6543/shop?sslmode=require')).toEqual(['postgresql', 'db.example.com', '6543', 'ani', 's3cret', 'shop', 'require']);
-    expect(read('mysql://root@localhost/shop')).toEqual(['mysql', 'localhost', '', 'root', '', 'shop', 'disable']);
-    expect(read('mariadb://db.example.com')).toEqual(['mysql', 'db.example.com', '', '', '', '', 'disable']);
+    expect(read('mysql://root@localhost/shop')).toEqual(['mysql', 'localhost', '', 'root', '', 'shop', null]);
+    expect(read('mariadb://db.example.com')).toEqual(['mysql', 'db.example.com', '', '', '', '', null]);
   });
 
   it('can be the line of a .env file or the form of another language', () => {
-    expect(read('DATABASE_URL="postgresql://ani:x@db/shop?schema=public"')).toEqual(['postgresql', 'db', '', 'ani', 'x', 'shop', 'disable']);
-    expect(read('export DB_URL=mysql+pymysql://ani:x@db/shop')).toEqual(['mysql', 'db', '', 'ani', 'x', 'shop', 'disable']);
+    expect(read('DATABASE_URL="postgresql://ani:x@db/shop?schema=public"')).toEqual(['postgresql', 'db', '', 'ani', 'x', 'shop', null]);
+    expect(read('export DB_URL=mysql+pymysql://ani:x@db/shop')).toEqual(['mysql', 'db', '', 'ani', 'x', 'shop', null]);
     expect(read('jdbc:postgresql://db:5433/shop?user=ani&password=x&ssl=true')).toEqual(['postgresql', 'db', '5433', 'ani', 'x', 'shop', 'require']);
   });
 
@@ -30,6 +30,7 @@ describe('a pasted connection URL', () => {
     expect(read('postgres://ani@[::1]:5433/shop')!.slice(1, 3)).toEqual(['::1', '5433']);
     expect(read('postgres://db/shop?sslmode=verify-full')![6]).toBe('verify-full');
     expect(read('mysql://db/shop?ssl-mode=VERIFY_CA')![6]).toBe('verify-ca');
+    expect(read('postgres://db/shop?sslmode=disable')![6]).toBe('disable');
   });
 
   it('is not every text', () => {

@@ -5,7 +5,7 @@ const storage = vi.hoisted(() => ({ getAllResources: vi.fn() }));
 vi.mock('../api', () => api);
 vi.mock('../localPersistence', () => ({ localPersistence: storage }));
 
-import { findAddableProject, findOrCreateProject, loadSelectableProjects } from '../project-lookup';
+import { findAddableProject, findOrCreateProject, loadSelectableProjects, offeredProjects } from '../project-lookup';
 
 const general = { id: 1, name: 'General' };
 
@@ -23,6 +23,12 @@ describe('BUG-134 project lookup', () => {
     expect(findAddableProject([{ id: 3, name: 'General', can_add_files: false }], 'General')).toBeUndefined();
     expect(findAddableProject([{ id: 4, name: 'General', is_deleted: true }], 'General')).toBeUndefined();
     expect(findAddableProject([general], '   ')).toBeUndefined();
+  });
+
+  it('offers the Projects of the sidebar while the selectable ones are missing', () => {
+    const shop = { id: 4, name: 'Shop' }, closed = { id: 5, name: 'Closed', can_add_files: false };
+    expect(offeredProjects([], [shop, closed, { id: 6, name: 'Gone', is_deleted: true }])).toEqual([shop]);
+    expect(offeredProjects([general, closed], [shop])).toEqual([general]);
   });
 
   it('reads the list again and returns the existing Project instead of creating a second one', async () => {

@@ -1,12 +1,13 @@
 import type { DbSslMode, DbType } from './connections';
 
-export interface ConnectionUrl { type: DbType; host: string; port: string; user: string; password: string; database: string; sslMode: DbSslMode }
+export interface ConnectionUrl { type: DbType; host: string; port: string; user: string; password: string; database: string; /** Null when the URL does not say. */ sslMode: DbSslMode | null }
 
 /** `DATABASE_URL="…"` is the whole line of a .env file, `jdbc:` and `mysql+driver:` are how Java and Python write it. */
 const START = /^\s*(?:(?:export\s+)?\w+\s*=\s*)?["']?(?:jdbc:)?(postgres(?:ql)?|mysql2?|mariadb)(?:\+\w+)?:\/\//i;
 const PLACE = /^(\[[^\]]*\]|[^:/?#,]*)(?::(\d+))?[^/?#]*(?:\/([^?#]*))?/;
 
 const SSL: Record<string, DbSslMode> = {
+  disable: 'disable', disabled: 'disable', false: 'disable', '0': 'disable',
   require: 'require', required: 'require', true: 'require', '1': 'require',
   'verify-ca': 'verify-ca', verify_ca: 'verify-ca', 'verify-full': 'verify-full', verify_identity: 'verify-full',
 };
@@ -39,6 +40,6 @@ export function readConnectionUrl(text: string): ConnectionUrl | null {
     user: decoded(colon < 0 ? account : account.slice(0, colon)) || parameters.get('user') || '',
     password: colon < 0 ? parameters.get('password') ?? '' : decoded(account.slice(colon + 1)),
     database: decoded(database),
-    sslMode: SSL[sslMode.toLowerCase()] ?? 'disable',
+    sslMode: SSL[sslMode.toLowerCase()] ?? null,
   };
 }

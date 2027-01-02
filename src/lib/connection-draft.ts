@@ -42,7 +42,7 @@ export function draftOf(connection: Connection, catalogs: Catalog[]): Connection
     ...newDraft(),
     type: connection.type,
     hasFixedType: true,
-    host: connection.host ?? '',
+    host: connection.host?.trim() || 'localhost',
     port: connection.port ? String(connection.port) : DB_TYPES[connection.type].port,
     user: connection.user ?? '',
     file: connection.type === 'sqlite' ? sqliteFiles(connection, catalogs)[0] ?? '' : '',
@@ -74,7 +74,8 @@ export function withUrlRead(draft: ConnectionDraft): ConnectionDraft {
   const { port, user } = DB_TYPES[url.type];
   return {
     ...draft, type: url.type, host: url.host || 'localhost', port: url.port || port, user: url.user || user, password: url.password,
-    sslMode: url.sslMode, isFromUrl: true, urlDatabase: url.database,
+    // A URL that says nothing about TLS must not turn it off.
+    sslMode: url.sslMode ?? draft.sslMode, isFromUrl: true, urlDatabase: url.database,
   };
 }
 
@@ -90,11 +91,14 @@ export const automaticName = ({ type, host, file }: Pick<ConnectionDraft, 'type'
 export const optionsSummary = ({ environment, safeMode, sslMode }: ConnectionDraft): string =>
   `${ENVIRONMENTS[environment]}, ${SAFE_MODES[safeMode].toLowerCase()}, TLS ${SSL_MODES[sslMode].toLowerCase().replace(' ca', ' CA')}`;
 
+/** Whether the port can be used. An empty one stands for the port of the type. */
+export const isPort = (port: string) => port.trim() === '' || (/^\d+$/.test(port.trim()) && Number(port) >= 1 && Number(port) <= 65_535);
+
 /** Whether enough is filled in to try it. */
 export function canConnect(draft: ConnectionDraft): boolean {
   if (draft.type === 'sqlite') return draft.file.trim() !== '';
-  const { host } = withUrlRead(draft);
-  return host.trim() !== '' && isHost(host);
+  const { host, port } = withUrlRead(draft);
+  return host.trim() !== '' && isHost(host) && isPort(port);
 }
 
 /** The server takes 1 to 600 seconds. */

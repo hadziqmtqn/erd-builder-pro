@@ -111,16 +111,18 @@ export function useNewDbClient({ resolveProject, onCreated, onDeleted }: NewDbCl
   const connections = lists ? byLastUse(lists.connections, lists.catalogs) : [];
   const catalogs = lists?.catalogs ?? [];
   const selected = connections.find(connection => connection.id === state.selectedId) ?? null;
-  const { view, draft, picked, busy, problem } = state;
-  const isNewFile = view === 'new' && draft.type === 'sqlite';
-  const ownName = isNewFile ? fileNameOf('sqlite', draft.file) : selected && picked ? fileNameOf(selected.type, picked.name) : '';
-  const fileName = state.typedName?.trim() || ownName;
+  const { view, draft, busy, problem } = state;
 
   const options = selected && state.databases ? databaseOptions({
     type: selected.type, databases: state.databases, added: addedDatabases(selected, catalogs), query: state.query,
-    canCreate: selected.type !== 'sqlite' && !state.isUnreachable && selected.safeMode !== 'read-only', pickedNew: picked?.isNew ? picked.name : undefined,
+    canCreate: selected.type !== 'sqlite' && !state.isUnreachable && selected.safeMode !== 'read-only', pickedNew: state.picked?.isNew ? state.picked.name : undefined,
   }) : [];
   const highlighted = Math.min(state.highlighted, Math.max(0, options.length - 1));
+  // A search can hide the one that was picked. Nobody makes a DB Client from a database that is not on the screen.
+  const picked = options.some(option => option.name === state.picked?.name) ? state.picked : null;
+  const isNewFile = view === 'new' && draft.type === 'sqlite';
+  const ownName = isNewFile ? fileNameOf('sqlite', draft.file) : selected && picked ? fileNameOf(selected.type, picked.name) : '';
+  const fileName = state.typedName?.trim() || ownName;
 
   /** The dialog can be closed while the tables are read. The file is made all the same, and a message says so. */
   const create = async (name: string, make: (projectId: string) => Promise<Made>) => {

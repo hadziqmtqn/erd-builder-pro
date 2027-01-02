@@ -114,13 +114,14 @@ export function ProjectFilesRoute() {
   };
   // A DB Client needs a database first, so it opens a dialog (ERD-014.10).
   const newDbClient = isInstalledApp() ? () => handleOpenCreateDocument('db-client') : undefined;
+  const canOpenMenu = isOnline || newDbClient !== undefined;
   const newFileMenu = (trigger: ReactElement) =>
-    <NewFileMenu projectName={projectName ?? 'this project'} isCreating={isCreating} locked={locked} onCreate={fileType => void create(fileType)} onNewDbClient={newDbClient} trigger={trigger} />;
+    <NewFileMenu projectName={projectName ?? 'this project'} isCreating={isCreating} canCreate={isOnline} locked={locked} onCreate={fileType => void create(fileType)} onNewDbClient={newDbClient} trigger={trigger} />;
   // The server refuses a new file from a Viewer, and from a creator that a Manager limited (BUG-056).
   const isLimited = isLimitedCreator(project, user?.id, isGuest);
   const canAdd = !isUnassigned && project !== null && role !== 'viewer' && !isLimited;
   const newFileButton = (className: string) => newFileMenu(
-    <Button size="lg" disabled={!isOnline} className={cn('text-sm', className)}>
+    <Button size="lg" disabled={!canOpenMenu} className={cn('text-sm', className)}>
       {isCreating ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}New file<ChevronDown className="size-4" aria-hidden="true" />
     </Button>);
 
@@ -135,8 +136,8 @@ export function ProjectFilesRoute() {
 
   const emptyAction = () => {
     if (!canAdd) return null;
-    if (type === 'db-client') return <Button disabled={!isOnline} onClick={newDbClient}><Plus aria-hidden="true" />New DB Client</Button>;
-    return type === 'all' ? newFileMenu(<Button disabled={!isOnline}><Plus aria-hidden="true" />New file</Button>)
+    if (type === 'db-client') return <Button onClick={newDbClient}><Plus aria-hidden="true" />New DB Client</Button>;
+    return type === 'all' ? newFileMenu(<Button disabled={!canOpenMenu}><Plus aria-hidden="true" />New file</Button>)
       : <Button disabled={!isOnline || isCreating} onClick={() => void create(type)}><Plus aria-hidden="true" />New {FILES_OF_TYPE[type].one}</Button>;
   };
   const content = () => {

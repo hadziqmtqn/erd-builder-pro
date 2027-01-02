@@ -42,11 +42,12 @@ export function NewDbClientForm({ stays, onClose, onCreated, onDeleted, ...proje
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
-    if (!focus) return;
+    // `ConnectionOptions` has to open before its TLS field can take the focus.
+    if (!focus || focus.field === 'tls') return;
     // On a touch screen the keyboard would cover the list.
     if (focus.field === 'search' && window.matchMedia('(pointer: coarse)').matches) return;
     const field = form.current?.querySelector<HTMLElement>(`[data-field="${focus.field}"]`);
-    field?.focus({ preventScroll: focus.field !== 'tls' });
+    field?.focus({ preventScroll: true });
     if (field instanceof HTMLInputElement) field.select();
   }, [focus]);
 
@@ -104,7 +105,7 @@ export function NewDbClientForm({ stays, onClose, onCreated, onDeleted, ...proje
                   {view === 'edit' ? <p className="truncate font-medium">Edit {selected?.name}</p> : <DatabaseType draft={draft} onChange={dialog.change} />}
                   {draft.type === 'sqlite'
                     ? <SqliteFields draft={draft} onChange={dialog.change} problemField={problem?.field} isEdited={view === 'edit'} />
-                    : <ServerFields key={selected?.id ?? 'new'} draft={draft} onChange={dialog.change} problemField={problem?.field} savedPassword={view === 'edit' && Boolean(selected?.password)} />}
+                    : <ServerFields key={selected?.id ?? 'new'} draft={draft} onChange={dialog.change} problemField={problem?.field} savedPassword={view === 'edit' && Boolean(selected?.password)} focus={focus} />}
                 </div>
               )}
               {view === 'delete' && selected && <DeleteConnection connection={selected} catalogs={dialog.catalogs} />}

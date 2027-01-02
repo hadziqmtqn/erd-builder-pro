@@ -153,6 +153,38 @@ describe('a new DB Client', () => {
     expect(opened.onCreated).toHaveBeenCalledOnce();
   });
 
+  it('is not made from a database that a search has hidden', async () => {
+    const opened = await open();
+    await step(() => opened.dialog.pick(opened.dialog.options[1]));
+    await step(() => opened.dialog.search('crm'));
+    expect(opened.dialog).toMatchObject({ picked: null, fileName: '', canSubmit: false });
+    await step(() => opened.dialog.search('sto'));
+    expect(opened.dialog).toMatchObject({ picked: { name: 'stock' }, canSubmit: true });
+  });
+
+  it.each([[0, true], [1, false]])('leaves no database behind when it fails, unless another window used it (%i DB Clients)', async (dbClients, isRemoved) => {
+    answers['POST /api/catalogs'] = { id: 8 };
+    answers['POST /api/catalogs/8/import'] = refuse(500, { reason: 'other', detail: 'no access' });
+    answers['DELETE /api/catalogs/8'] = { success: true };
+    const opened = await open();
+    await step(() => opened.dialog.pick(opened.dialog.options[1]));
+    answers['POST /api/catalogs'] = () => {
+      answers['GET /api/catalogs'] = [shop, { id: 8, accountId: 1, databaseName: 'stock', _count: { dbClients } }];
+      return { id: 8 };
+    };
+    await submit(opened);
+    expect(opened.dialog.problem?.title).toBe('The tables of stock could not be read');
+    expect(requests().includes('DELETE /api/catalogs/8')).toBe(isRemoved);
+  });
+
+  it('keeps a database that was there before when it fails', async () => {
+    answers['POST /api/catalogs/7/import'] = refuse(500, { reason: 'other', detail: 'no access' });
+    const opened = await open();
+    await step(() => opened.dialog.pick(opened.dialog.options[0]));
+    await submit(opened);
+    expect(requests().some(key => key.startsWith('DELETE'))).toBe(false);
+  });
+
   it('is not made without a Project', async () => {
     const opened = await open(CLI, { resolveProject: vi.fn(async () => null) });
     await step(() => opened.dialog.pick(opened.dialog.options[0]));

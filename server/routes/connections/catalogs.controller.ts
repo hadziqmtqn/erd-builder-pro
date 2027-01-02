@@ -115,7 +115,6 @@ export async function importSchema(req: ExpressRequest, res: ExpressResponse) {
   const userId = (req as any).user.id;
   const { id } = req.params;
   const { name, project_id } = req.body;
-  let type = "";
 
   if (!name?.trim()) {
     return res.status(400).json({ error: "Diagram name is required" });
@@ -124,11 +123,17 @@ export async function importSchema(req: ExpressRequest, res: ExpressResponse) {
   try {
     const catalog = await catalogsService.findCatalogById(id, userId);
     if (!catalog) return res.status(404).json({ error: "Catalog not found" });
-    type = catalog.account.type;
     const projectId = await resolveNewFileProjectId(prisma as any, userId, project_id);
 
     // 1. Fetch schema from the database
-    const tables = await fetchSchema(buildCatalogConnectionInfo(catalog));
+    const info = buildCatalogConnectionInfo(catalog);
+    let tables: Awaited<ReturnType<typeof fetchSchema>>;
+    try {
+      tables = await fetchSchema(info);
+    } catch (err: any) {
+      logger.error({ err }, "Error reading the tables of a database");
+      return res.status(500).json({ error: `Failed to import schema: ${err.message}`, ...connectionProblem(err, info.type) });
+    }
 
     // 2. Build positions (auto-layout) + data JSON
     const positions: Record<string, any> = {};
@@ -170,7 +175,8 @@ export async function importSchema(req: ExpressRequest, res: ExpressResponse) {
     });
   } catch (err: any) {
     if (err?.status === 400 || err?.status === 404) return res.status(err.status).json({ error: err.message });
+    // No reason and no detail: this is about the app's own database, not about the one that was picked.
     logger.error({ err }, "Error importing schema");
-    res.status(500).json({ error: `Failed to import schema: ${err.message}`, ...connectionProblem(err, type) });
+    res.status(500).json({ error: "Failed to create DB Client" });
   }
 }

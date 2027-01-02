@@ -44,6 +44,7 @@ export const listDatabases = (id: number) => request<{ databases: { name: string
 export const createDatabase = (id: number, name: string) => request<object>('POST', `/api/accounts/${id}/databases/create`, { name });
 
 export const addCatalog = (accountId: number, databaseName: string) => request<Catalog>('POST', '/api/catalogs', { accountId, databaseName });
+export const deleteCatalog = (id: number) => request<object>('DELETE', `/api/catalogs/${id}`);
 /** Reads the tables of the database and makes the DB Client in a Project. */
 export const createDbClient = (catalogId: number, name: string, projectId: string) =>
   request<{ dbClient?: { uid?: string } }>('POST', `/api/catalogs/${catalogId}/import`, { name, project_id: projectId });

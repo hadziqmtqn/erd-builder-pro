@@ -47,7 +47,7 @@ import {
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { apiFetch, isInstalledApp } from '@/lib/api';
 import { searchGuestFiles } from '@/lib/guest-files';
-import { findOrCreateProject, loadSelectableProjects } from '@/lib/project-lookup';
+import { findOrCreateProject, loadSelectableProjects, offeredProjects } from '@/lib/project-lookup';
 import { useAuth } from '@/hooks/useAuth';
 import { useTeams, type TeamSummary } from '@/hooks/useTeams';
 
@@ -737,7 +737,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
           <NewDbClientDialog
             open={isNewDbClientOpen}
             onOpenChange={setCreateDialogOpen}
-            projects={selectableProjects.filter((project) => project.can_add_files !== false)}
+            projects={offeredProjects(selectableProjects, projects)}
             defaultProjectId={renameProjectId !== 'none' ? renameProjectId
               : projects.find((project: any) => project.uid === selectedWorkspaceUid)?.id?.toString() ?? null}
             onProjectCreate={addProject}

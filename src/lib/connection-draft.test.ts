@@ -49,6 +49,12 @@ describe('a connection URL in the host', () => {
     expect(canConnect(draft)).toBe(false);
   });
 
+  it('leaves the TLS of a saved connection alone unless it says something about it', () => {
+    const draft = draftOf(office, []);
+    expect(withHost(draft, 'postgres://ani:x@new-db/shop')).toMatchObject({ host: 'new-db', sslMode: 'verify-ca' });
+    expect(withHost(draft, 'postgres://ani:x@new-db/shop?sslmode=disable').sslMode).toBe('disable');
+  });
+
   it('never ends up in a name, also when nothing can read it', () => {
     const draft = { ...newDraft(), host: 'mongodb://ani:s3cret@db' };
     expect(automaticName(draft)).toBe('PostgreSQL, localhost');
@@ -71,6 +77,13 @@ describe('what is saved', () => {
     expect(accountOf({ ...draft, removesPassword: true, password: 'new' }).password).toBe('new');
   });
 
+  it('needs a port that is one, or none for the port of the type', () => {
+    const connects = (port: string) => canConnect({ ...newDraft(), port });
+    expect(['5433', ' 5433 ', '1', '65535', ''].every(connects)).toBe(true);
+    expect(['5433a', '54x2', '0', '65536', '-1', '5.5', '1e3'].some(connects)).toBe(false);
+    expect(accountOf({ ...newDraft(), port: '' }).port).toBe(5432);
+  });
+
   it('has a query timeout that the server takes', () => {
     const timeoutOf = (timeout: string) => accountOf({ ...newDraft(), timeout }).queryTimeoutMs;
     expect([timeoutOf('30'), timeoutOf('1.5'), timeoutOf(''), timeoutOf('abc'), timeoutOf('0.1'), timeoutOf('9999')]).toEqual([30_000, 1_500, 30_000, 30_000, 1_000, 600_000]);
@@ -81,6 +94,12 @@ describe('an edited connection', () => {
   it('shows what is saved', () => {
     expect(draftOf(office, [])).toMatchObject({ host: 'db.office', port: '5433', user: 'ani', environment: 'production', sslCa: '/ca.pem', timeout: '45' });
     expect(optionsSummary(draftOf(office, []))).toBe('Production, read-only, TLS verify CA');
+  });
+
+  it('can be edited when it was saved without a host', () => {
+    const draft = draftOf({ ...office, name: 'Old', host: '' }, []);
+    expect(draft.host).toBe('localhost');
+    expect(canConnect(draft)).toBe(true);
   });
 
   it('goes on following its host until it gets a name of its own', () => {
