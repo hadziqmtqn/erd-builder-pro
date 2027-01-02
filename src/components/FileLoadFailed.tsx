@@ -2,7 +2,7 @@ import { CloudOff, Database, FileQuestion, GitBranch, Image } from 'lucide-react
 import { Button } from '@/components/ui/button';
 import type { FileLoadFailure } from '@/lib/file-load';
 
-const ICONS = { diagram: Database, note: FileQuestion, drawing: Image, flowchart: GitBranch };
+const ICONS = { diagram: Database, note: FileQuestion, drawing: Image, flowchart: GitBranch, 'DB Client': Database };
 type FileKind = keyof typeof ICONS;
 
 export function FileNotFound({ kind }: { kind: FileKind }) {

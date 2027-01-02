@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { ReactFlowProvider, useEdgesState, useNodesState, useReactFlow, type Edge, type Node } from '@xyflow/react';
-import { Database } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, getAuthToken } from '@/lib/api';
 import { autoLayoutERD } from '@/lib/autoLayoutERD';
 import { alignErdHandles } from '@/lib/erd-geometry';
+import { loadFile, type FileLoadFailure } from '@/lib/file-load';
 import { canvasLayout, dbSchemaToCanvas } from '@/lib/db-client-schema';
 import { saveDbClientLayout } from '@/lib/db-client-layout';
 import { getSchemaCache, setSchemaCache } from '@/hooks/useDataViewerHelpers';
 import { useImageExporter } from '@/hooks/useImageExporter';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { ERDView } from '@/components/views/ERDView';
+import { FileLoadFailed } from '@/components/FileLoadFailed';
 import { RelationshipPropertiesModal } from '@/components/modals/RelationshipPropertiesModal';
 import { ProjectFileTabs } from '@/components/ProjectFileTabs';
 import { DataViewer } from '@/components/db-connect/DataViewer';
@@ -28,6 +29,7 @@ function DbClientEditor({ id }: { id?: string }) {
   const [params, setParams] = useSearchParams();
   const [client, setClient] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<FileLoadFailure['reason'] | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [dbType, setDbType] = useState<string | null>(null);
   const [queryInitialTable, setQueryInitialTable] = useState<string | null>(null);
@@ -46,6 +48,7 @@ function DbClientEditor({ id }: { id?: string }) {
   const { setViewport, getViewport, getNodes, fitView } = useReactFlow<Node<Entity>>();
   const { handleExportImage } = useImageExporter();
   const { setBreadcrumbLabel, user } = useWorkspace();
+  const { loadDbClientAgain } = useOutletContext<{ loadDbClientAgain: () => void }>();
   const requestedMode = params.get('tab');
   const mode: DataViewerMode = requestedMode === 'erd' || requestedMode === 'query' ? requestedMode : 'data';
   const modeRef = useRef(mode);
@@ -75,22 +78,17 @@ function DbClientEditor({ id }: { id?: string }) {
     loadAbortRef.current = controller;
     const stale = () => loadIdRef.current !== loadId || controller.signal.aborted || getAuthToken() !== token;
     setLoading(true);
-    try {
-      // Cached document data is not an authorization decision, including after a logout/login.
-      const clientResponse = await apiFetch(`/api/db-clients/${encodeURIComponent(id)}`, { signal: controller.signal });
-      const nextClient = await clientResponse.json();
-      if (stale()) return;
-      if (!clientResponse.ok) throw new Error(nextClient.error || 'Failed to load DB Client');
-      setClient(nextClient);
-      setBreadcrumbLabel(nextClient.name);
-      const nextCatalogId = Number(nextClient.catalog_id);
-      if (!nextCatalogId) {
-        setNodes([]);
-        setEdges([]);
-        return;
-      }
-    } finally {
-      if (!stale()) setLoading(false);
+    const { file, failure: reason } = await loadFile<any>('db-clients', encodeURIComponent(id), { signal: controller.signal });
+    if (stale()) return;
+    // The DB Client on screen is not an authorization decision: after a logout/login a failed load closes it.
+    setClient(file ?? null);
+    setFailure(reason ?? null);
+    setLoading(false);
+    if (!file) return;
+    setBreadcrumbLabel(file.name);
+    if (!Number(file.catalog_id)) {
+      setNodes([]);
+      setEdges([]);
     }
   }, [id, user?.id, setBreadcrumbLabel, setEdges, setNodes, setViewport]);
 
@@ -133,10 +131,7 @@ function DbClientEditor({ id }: { id?: string }) {
   }, [loading, mode, catalogId, user?.id, setEdges, setNodes, setViewport]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const loadId = loadIdRef.current + 1;
-      void load().catch(() => { if (loadIdRef.current === loadId) setClient(null); });
-    });
+    const timer = setTimeout(() => { void load(); });
     return () => { clearTimeout(timer); loadAbortRef.current?.abort(); loadIdRef.current += 1; setBreadcrumbLabel(null); };
   }, [load, setBreadcrumbLabel]);
 
@@ -220,11 +215,7 @@ function DbClientEditor({ id }: { id?: string }) {
   }, [edges, getNodes, saveLayout, setEdges]);
 
   if (loading) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading DB Client…</div>;
-  if (!client) return (
-    <div className="flex flex-1 flex-col items-center justify-center text-muted-foreground">
-      <Database className="mb-3 size-10 opacity-40" />DB Client not found
-    </div>
-  );
+  if (!client) return <FileLoadFailed kind="DB Client" reason={failure ?? 'failed'} onRetry={() => { void load(); loadDbClientAgain(); }} />;
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">

@@ -6,7 +6,7 @@ import { resolveNewFileProjectId, resolveOwnedProjectId } from "../../lib/securi
 import { prisma } from "../../lib/prisma.js";
 import * as fcService from "./service.js";
 import { fileAccessRole } from "../../lib/project-access.js";
-import { isShareOwner } from "../../lib/share-access.js";
+import { isPubliclyShared, isShareOwner, publicFileNotFound } from "../../lib/share-access.js";
 
 export async function list(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
@@ -112,17 +112,7 @@ export async function permanentDelete(req: ExpressRequest, res: ExpressResponse)
 export async function getPublic(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
     const flowchart = await fcService.getPublicFlowchart(req.params.uid);
-    if (!flowchart) { res.status(404).json({ error: "Flowchart not found" }); return; }
-
-    if (flowchart.project?.isDeleted) {
-      res.status(404).json({ error: "Flowchart not found (associated project deleted)" }); return;
-    }
-    if (flowchart.isDeleted) {
-      res.status(404).json({ error: "Flowchart not found" }); return;
-    }
-    if (!flowchart.isPublic) {
-      res.status(403).json({ error: "This document is private" }); return;
-    }
+    if (!isPubliclyShared(flowchart)) { publicFileNotFound(res); return; }
 
     if (!(await isShareOwner(req, flowchart))) {
       if (flowchart.expiryDate && new Date(flowchart.expiryDate) < new Date()) {

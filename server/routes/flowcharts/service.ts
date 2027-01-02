@@ -7,6 +7,7 @@ import { versionedWhere, writeOnVersion } from "../../lib/versioned-write.js";
 import { lastSave, versionAndLastSave, type SaveId } from "../../lib/last-save.js";
 import { ownFileIdentifierWhere, editableFileIdentifierWhere, fileIdentifierWhere, fileScopeWhere, projectScopeWhere } from "../../lib/team-scope.js";
 import { isForeignProjectMove } from "../../lib/project-access.js";
+import { PUBLICLY_SHARED } from "../../lib/share-access.js";
 
 // Helper: build uid-or-id where clause that works with both UUIDs and numeric IDs
 // Prisma's @prisma/adapter-pg throws "Argument id is missing" when id is NaN
@@ -205,7 +206,7 @@ export async function permanentDeleteFlowchart(uid: string, userId: string) {
 
 export async function getPublicFlowchart(uid: string) {
   return prisma?.flowchart.findFirst({
-    where: { uid },
+    where: { uid, ...PUBLICLY_SHARED },
     include: { project: { select: { name: true, isDeleted: true } } },
   });
 }
