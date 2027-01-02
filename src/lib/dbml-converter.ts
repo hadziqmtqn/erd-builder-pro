@@ -7,7 +7,7 @@ import { parseSQLToERD } from './sqlParser.js';
 import { autoLayoutERD } from './autoLayoutERD.js';
 import { alignErdHandles } from './erd-geometry.js';
 import { blankDBMLChecks, readDBMLChecks } from './dbml-checks.js';
-import { hideDBMLLineBreaks, restoreDBMLLineBreaks, writtenDBMLLineNumber } from './dbml-line-breaks.js';
+import { hideDBMLLineBreaks, restoreDBMLLineBreaks, writtenDBMLLineNumbers } from './dbml-line-breaks.js';
 import { fitTableDetails } from './table-details.js';
 import { canRelateTypes } from './relation-types.js';
 import {
@@ -22,6 +22,7 @@ import {
   readDBMLEnumNames,
   recommendedDBMLEnumName,
   restoreDefaultBackticks,
+  restoreNoteBackticks,
 } from './dbml-utils.js';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(t => t.toUpperCase()));
@@ -53,7 +54,8 @@ function normalizeGeneratedEnumName(tableName: string, columnName: string): stri
 }
 
 function parseColumnLine(line: string): { prefix: string; columnName: string; typeName: string; suffix: string } | null {
-  const match = line.match(/^(\s*(?:"([^"]+)"|(\w+))\s+)(.+)$/);
+  // A comment in the line can have any line break, such as the one of Windows.
+  const match = line.match(/^(\s*(?:"([^"]+)"|(\w+))\s+)([\s\S]+)$/);
   if (!match) return null;
 
   const rest = match[4];
@@ -312,9 +314,9 @@ function readDBMLModelMetadata(model: any, sourceText = '') {
       });
     }
     tables.set(String(table.name).toLowerCase(), {
-      comment: table.note || null,
+      comment: restoreNoteBackticks(table.note || '') || null,
       fields: new Map(tableFields.map((field: any) => [String(field.name).toLowerCase(), {
-        comment: field.note || '',
+        comment: restoreNoteBackticks(field.note || ''),
         default_value: dbmlValue(field.dbdefault),
         is_unique: Boolean(field.unique),
       }])),
@@ -345,6 +347,7 @@ function readDBMLRefMetadata(model: any) {
 function findTypeErrors(text: string): string[] {
   const errors: string[] = [];
   const lines = text.split('\n');
+  const lineNumbers = writtenDBMLLineNumbers(lines);
   const enumNames = readDBMLEnumNames(lines);
   let currentTable = '';
   let inTable = false;
@@ -387,7 +390,7 @@ function findTypeErrors(text: string): string[] {
         const normalizedTypeName = normalizeDBMLTypeName(typeName);
         if (normalizedTypeName && !VALID_TYPES.has(normalizedTypeName.toUpperCase()) && !enumNames.has(normalizedTypeName.toLowerCase())) {
           errors.push(
-            `Line ${writtenDBMLLineNumber(lines, i)}: Invalid type "${typeName}" in table "${currentTable}" column "${colName}"`,
+            `Line ${lineNumbers[i]}: Invalid type "${typeName}" in table "${currentTable}" column "${colName}"`,
           );
         }
       }
@@ -473,9 +476,9 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
   // ── Pre-scan: find type errors ──
   const typeErrors = findTypeErrors(normalizedDBML);
   const refTypeErrors = findRefTypeErrors(normalizedDBML);
-  const normalizedLines = normalizedDBML.split('\n');
+  const lineNumbers = writtenDBMLLineNumbers(normalizedDBML.split('\n'));
   const enumNameErrors = findEnumNamingErrors(normalizedDBML).map(error =>
-    `Line ${writtenDBMLLineNumber(normalizedLines, error.line - 1)}: Enum type "${error.actual}" in "${error.table}.${error.column}" must be named "${error.expected}"`,
+    `Line ${lineNumbers[error.line - 1]}: Enum type "${error.actual}" in "${error.table}.${error.column}" must be named "${error.expected}"`,
   );
 
   // ── DBML → SQL via @dbml/core ──

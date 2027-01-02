@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadDbmlCore } from '@/lib/dbml-core';
+import { blankDBMLChecks } from '../dbml-checks';
 import { dbmlToERD, erdToDBML } from '../dbml-converter';
 import { hideDBMLLineBreaks } from '../dbml-line-breaks';
 
@@ -59,6 +60,7 @@ const COMMENTS = [
   'Price\nEnum status {\npaid\n}',
   'Price\nIndexes {\n}\nend',
   'Price\nChecks {\nend',
+  'default: `a\\`b`, see docs',
 ];
 
 // The parser takes the spaces in front of such a comment away, so none starts with one.
@@ -101,6 +103,15 @@ describe('DBML values with a line break', () => {
 
   it('keeps a default', () => {
     expect(roundTrip({ defaultValue: "'first line\nsecond line here'" }).columns[1].default_value).toBe("'first line\nsecond line here'");
+  });
+
+  it('reads a column as before when its comment has the line break of Windows', () => {
+    const { nodes } = dbmlToERD("Table products {\r\n  price DECIMAL(10,2) [default: 0.00, note: 'In cents\r\nbefore tax']\r\n  state ENUM('paid', 'open') [note: 'first\r\nsecond']\r\n}");
+
+    expect(nodes[0].data.columns).toMatchObject([
+      { name: 'price', default_value: '0.00', numeric_precision: 10, numeric_scale: 2, comment: 'In cents\r\nbefore tax' },
+      { name: 'state', type: 'ENUM', enum_values: 'paid, open', comment: 'first\r\nsecond' },
+    ]);
   });
 
   it('reads hand-written notes and comments the way DBML defines them', () => {
@@ -187,6 +198,14 @@ ${comment}`;
     const { nodes } = dbmlToERD(withCheck("`id > 0 [name: 'chk_id']"));
 
     expect(nodes.map(node => node.data.name).sort()).toEqual(['orders', 'products']);
+  });
+
+  it('does not search the whole text again at every value in a Checks block', () => {
+    const dbml = `Table products {\n  Checks {\n${"'a\nb' ".repeat(8_000)}\n  }\n}`;
+    const startedAt = performance.now();
+
+    blankDBMLChecks(dbml);
+    expect(performance.now() - startedAt).toBeLessThan(2_000);
   });
 
   it.each([

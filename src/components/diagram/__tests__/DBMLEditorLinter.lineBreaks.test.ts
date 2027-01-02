@@ -53,6 +53,10 @@ Enum product_state {
   });
 });
 
+it('marks braces in the wrong order', async () => {
+  expect(await underlined('Table products }\n  id BIGINT [pk]\n{')).not.toEqual([]);
+});
+
 it('marks an error after an empty Indexes block where it is', async () => {
   expect(await underlined(`Table products {
   id BIGINT [pk]

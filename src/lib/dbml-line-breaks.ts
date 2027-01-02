@@ -27,7 +27,12 @@ export function restoreDBMLLineBreaks(text: string): string {
   return text.replaceAll(HIDDEN_LINE_BREAK, '\n');
 }
 
-/** The number that a line of hidden text has in the written text. */
-export function writtenDBMLLineNumber(lines: string[], index: number): number {
-  return index + lines.slice(0, index).join('').split(HIDDEN_LINE_BREAK).length;
+/** The number that each line of hidden text has in the written text. */
+export function writtenDBMLLineNumbers(lines: string[]): number[] {
+  let next = 1;
+  return lines.map(line => {
+    const number = next;
+    next += line.split(HIDDEN_LINE_BREAK).length;
+    return number;
+  });
 }

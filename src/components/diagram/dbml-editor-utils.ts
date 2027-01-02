@@ -39,8 +39,9 @@ export function canvasFingerprint(nodes: Node<Entity>[], edges: Edge[]): string 
 const QUOTE_OR_COMMENT_RE = /'''[\s\S]*?'''|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\`|[^`\n])*`|\/\/.*|\/\*[\s\S]*?\*\//g;
 
 /**
- * Whether the braces pair up, without those in strings, quoted names, expressions and comments. Either reading will do: line
- * by line, where a quote left open ends with its line, or as the parser reads it, where a comment can have line breaks.
+ * Whether as many braces close as open, so the parser can judge the text. Those in strings, quoted names, expressions and
+ * comments do not count. Either reading will do: line by line, where a quote left open ends with its line, or as the parser
+ * reads it, where a comment can have line breaks.
  */
 export function isStructurallyComplete(text: string): boolean {
   return /\bTable\b/i.test(text)
@@ -52,7 +53,6 @@ function hasBalancedBraces(tokens: Iterable<string>): boolean {
   for (const token of tokens) {
     if (token === '{') depth += 1;
     if (token === '}') depth -= 1;
-    if (depth < 0) return false;
   }
   return depth === 0;
 }
