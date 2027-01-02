@@ -28,6 +28,7 @@ vi.mock('../lib/api', () => ({ apiFetch: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import { apiFetch } from '../lib/api';
+import { deleteGuestItems, listGuestTrash, restoreGuestItems, undoGuestRestore } from '../lib/guest-trash';
 import { useDiagrams } from './useDiagrams';
 import { useFlowcharts } from './useFlowcharts';
 import { useNotes } from './useNotes';
@@ -86,9 +87,9 @@ describe('Guest files after a reload (ERD-012.1)', () => {
   });
 
   it.each([
-    ['note', 'n-uid', 'notes/n-uid', () => render.notes().updateNote('n-uid', 'Renamed'), () => render.notes().moveNoteToProject('n-uid', 'p1'), () => render.notes().deleteNote('n-uid'), () => render.notes().deleteNotePermanent('n-uid')],
-    ['flowchart', 'f1', 'flowchart/f-uid', () => render.flowchart().updateFlowchart('f-uid', 'Renamed'), () => render.flowchart().moveFlowchartToProject('f-uid', 'p1'), () => render.flowchart().deleteFlowchart('f-uid'), () => render.flowchart().deleteFlowchartPermanent('f-uid')],
-    ['diagram', 'e1', 'erd/e-uid', () => render.erd().updateDiagram('e-uid', 'Renamed'), () => render.erd().moveDiagramToProject('e-uid', 'p1'), () => render.erd().deleteDiagram('e-uid'), () => render.erd().deleteDiagramPermanent('e-uid')],
+    ['note', 'n-uid', 'notes/n-uid', () => render.notes().updateNote('n-uid', 'Renamed'), () => render.notes().moveNoteToProject('n-uid', 'p1'), () => render.notes().deleteNote('n-uid'), () => deleteGuestItems([{ type: 'notes', id: 'n-uid' }])],
+    ['flowchart', 'f1', 'flowchart/f-uid', () => render.flowchart().updateFlowchart('f-uid', 'Renamed'), () => render.flowchart().moveFlowchartToProject('f-uid', 'p1'), () => render.flowchart().deleteFlowchart('f-uid'), () => deleteGuestItems([{ type: 'flowchart', id: 'f1' }])],
+    ['diagram', 'e1', 'erd/e-uid', () => render.erd().updateDiagram('e-uid', 'Renamed'), () => render.erd().moveDiagramToProject('e-uid', 'p1'), () => render.erd().deleteDiagram('e-uid'), () => deleteGuestItems([{ type: 'erd', id: 'e1' }])],
   ])('renames, moves, trashes and deletes a %s by its uid', async (_type, id, draft, rename, move, trash, remove) => {
     await rename();
     expect(store.files.get(id).title ?? store.files.get(id).name).toBe('Renamed');
@@ -106,8 +107,7 @@ describe('Guest files after a reload (ERD-012.1)', () => {
     for (const id of ['n-uid', 'f1', 'e1']) Object.assign(store.files.get(id), { project_id: 'p1', is_deleted: true });
     store.files.set('d1', { type: 'drawings', id: 'd1', title: 'Sketch', project_id: 'p1', is_deleted: true });
     store.files.set('n2', { type: 'notes', id: 'n2', uid: 'n2', title: 'Elsewhere', project_id: 'p2' });
-    hooks.cursor = 0;
-    await useProjects(true).deleteProjectPermanent('p1');
+    await deleteGuestItems([{ type: 'project', id: 'p1' }]);
     expect([...store.files.keys()]).toEqual(['n2']);
     expect(store.cleared.sort()).toEqual(['drawings/d1', 'erd/e-uid', 'flowchart/f-uid', 'notes/n-uid']);
   });
@@ -121,12 +121,56 @@ describe('Guest files after a reload (ERD-012.1)', () => {
   });
 });
 
+describe('The Trash of a Guest after a reload (ERD-014.22)', () => {
+  const state = () => Object.fromEntries([...store.files.values()].map(file => [file.id, file.is_deleted ? file.deleted_at : null]));
+  const names = async () => (await listGuestTrash()).items.map(item => [item.name, ...(item.files ?? []).map(file => file.name)]);
+  const earlier = '2026-12-20T03:00:00.000Z';
+
+  beforeEach(async () => {
+    store.files.set('p1', { type: 'project', id: 'p1', name: 'Shop project' });
+    for (const id of ['n-uid', 'f1', 'e1']) store.files.get(id).project_id = 'p1';
+    Object.assign(store.files.get('e1'), { is_deleted: true, deleted_at: earlier });
+    hooks.cursor = 0;
+    await useProjects(true).deleteProject('p1');
+  });
+
+  it('shows a Project as one item with the files that went with it', async () => {
+    expect(await names()).toEqual([['Shop project', 'Checkout', 'Plan'], ['Shop']]);
+    expect((await listGuestTrash()).items).toMatchObject([{ type: 'project', all_file_count: 3 }, { type: 'erd', is_project_in_trash: true, project_name: 'Shop project', deleted_at: earlier }]);
+  });
+
+  it('restores only those, and Undo puts back the same ones', async () => {
+    const before = state();
+    const { undo, failed } = await restoreGuestItems([{ type: 'project', id: 'p1' }], false);
+    expect(failed).toEqual([]);
+    expect(state()).toEqual({ p1: null, 'n-uid': null, f1: null, e1: earlier });
+    expect(await undoGuestRestore(undo)).toBe(true);
+    expect(state()).toEqual(before);
+    expect(await undoGuestRestore(undo)).toBe(false);
+  });
+
+  it('asks before a file brings its Project back, and leaves the other files', async () => {
+    const before = state();
+    expect(await restoreGuestItems([{ type: 'notes', id: 'n-uid' }], false)).toMatchObject({ restored: [], undo: [], failed: [{ reason: 'project_in_trash' }] });
+    expect(state()).toEqual(before);
+    await restoreGuestItems([{ type: 'notes', id: 'n-uid' }], true);
+    expect(state()).toEqual({ ...before, p1: null, 'n-uid': null });
+    expect(await names()).toEqual([['Checkout'], ['Shop']]);
+  });
+
+  it('never deletes what is not in the Trash', async () => {
+    await restoreGuestItems([{ type: 'project', id: 'p1' }], false);
+    const answer = await deleteGuestItems([{ type: 'project', id: 'p1' }, { type: 'notes', id: 'n-uid' }, { type: 'erd', id: 'e1' }]);
+    expect(answer).toMatchObject({ deleted: [{ id: 'e1' }], failed: [{ id: 'p1', reason: 'not_found' }, { id: 'n-uid', reason: 'not_found' }] });
+    expect([...store.files.keys()].sort()).toEqual(['f1', 'n-uid', 'p1']);
+  });
+});
+
 describe('Moving a flowchart to the Trash', () => {
   const two = [{ id: 'f1', uid: 'f-uid', title: 'Checkout' }, { id: 'f2', uid: 'f2-uid', title: 'Refund' }] as any[];
 
   it.each([
-    ['deleteFlowchart', true], ['deleteFlowchartPermanent', true],
-    ['deleteFlowchart', false], ['deleteFlowchartPermanent', false],
+    ['deleteFlowchart', true], ['deleteFlowchart', false],
   ] as const)('%s keeps the other flowcharts in the list (guest: %s)', async (action, isGuest) => {
     vi.mocked(apiFetch).mockResolvedValue({ ok: true } as Response);
     render.flowchart(isGuest).setFlowcharts(two);

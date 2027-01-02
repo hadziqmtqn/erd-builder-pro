@@ -298,53 +298,6 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
     }
   }, [isGuest]);
 
-  const restoreFlowchart = async (uid: string) => {
-    if (isGuest) {
-      const flowchart = await findGuestFile('flowchart', uid);
-      if (flowchart) {
-        flowchart.is_deleted = false;
-        flowchart.deleted_at = undefined;
-        await localPersistence.saveResource(flowchart);
-        setFlowcharts(prev => prev.map(f => matchesFlowchartId(f, uid) ? { ...f, is_deleted: false } : f));
-        toast.success('Flowchart restored locally');
-      }
-      return;
-    }
-
-    try {
-      const flowchart = flowchartsRef.current.find(f => matchesFlowchartId(f, uid));
-      const identifier = flowchart?.uid || uid;
-      const res = await apiFetch(`/api/flowcharts/${identifier}/restore`, { method: 'POST' });
-      if (res.ok) {
-        setFlowcharts(prev => prev.map(f => matchesFlowchartId(f, uid) ? { ...f, is_deleted: false } : f));
-        toast.success('Flowchart restored successfully');
-      }
-    } catch (err) {}
-  };
-
-  const deleteFlowchartPermanent = async (uid: string) => {
-    if (isGuest) {
-      const flowchart = await findGuestFile('flowchart', uid);
-      const resourceId = flowchart?.id || uid;
-      const draftId = flowchart?.uid || uid;
-      await localPersistence.deleteResource(resourceId);
-      await localPersistence.clearDraft(DraftType.FLOWCHART, draftId);
-      setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
-      return true;
-    }
-
-    try {
-      const flowchart = flowchartsRef.current.find(f => matchesFlowchartId(f, uid));
-      const identifier = flowchart?.uid || uid;
-      const res = await apiFetch(`/api/flowcharts/${identifier}/permanent`, { method: 'DELETE' });
-      if (res.ok) {
-        setFlowcharts(prev => prev.filter(f => !matchesFlowchartId(f, uid)));
-        return true;
-      }
-    } catch { /* The dialog says that nothing was deleted. */ }
-    return false;
-  };
-
   /** False when it did not open the file: another one was opened meanwhile, or `flowchartLoadFailure` says why. */
   const selectFlowchart = async (uid: string, options?: { silent?: boolean; fallbackFlowchart?: any; isStale?: () => boolean }) => {
     if (!options?.silent) {
@@ -472,8 +425,6 @@ export function useFlowcharts(isGuest: boolean = false, shownDocuments?: ShownDo
     deleteFlowchart,
     moveFlowchartToProject,
     saveFlowchart,
-    restoreFlowchart,
-    deleteFlowchartPermanent,
     hasMoreFlowcharts,
     flowchartsTotal,
     isLoading,

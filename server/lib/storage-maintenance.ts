@@ -37,6 +37,15 @@ function retentionDays(variable: string): number {
 }
 
 export const trashRetentionDays = () => retentionDays("TRASH_RETENTION_DAYS");
+/**
+ * When purgeExpiredTrash may delete an item at the earliest, or null when nothing is purged. A Team that became active
+ * again keeps its old Trash for the extra days, so the date is the later of the two (ERD-014.22).
+ */
+export function trashPurgeDate(deletedAt: Date | null, teamUpdatedAt: Date | null): Date | null {
+  const days = trashRetentionDays();
+  if (!days || !deletedAt || !storageTrackingEnabled()) return null;
+  return new Date(Math.max(deletedAt.getTime() + days * DAY_MS, teamUpdatedAt ? teamUpdatedAt.getTime() + REACTIVATION_GRACE_DAYS * DAY_MS : 0));
+}
 export const revisionRetentionDays = () => retentionDays("REVISION_RETENTION_DAYS");
 
 const FILE_SCOPE = (alias: string) => `CASE WHEN p."team_id" IS NOT NULL THEN 'team' ELSE 'user' END AS scope_type,

@@ -12,8 +12,8 @@ export function markTrashed(key: string, isTrashed: boolean): void {
   change();
 }
 
-/** After something came back from the Trash page: the lists load again and show what is there. */
-export function forgetTrashed(): void {
+/** Something went to the Trash, came back or was deleted for good: every list loads again and shows what is there. */
+export function trashChanged(): void {
   trashed.clear();
   change();
 }

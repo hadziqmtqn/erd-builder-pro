@@ -318,56 +318,6 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
     }
   };
 
-  const restoreDiagram = async (id: number | string) => {
-    if (isGuestCheck()) {
-      const diagram = await findGuestFile('erd', id);
-      if (diagram) {
-        diagram.is_deleted = false;
-        diagram.deleted_at = undefined;
-        await localPersistence.saveResource(diagram);
-        setDiagrams(prev => prev.map(d => String(d.id) === String(id) || String(d.uid) === String(id) ? { ...d, is_deleted: false } : d));
-        toast.success('Diagram restored locally');
-      }
-      return;
-    }
-
-    try {
-      const diagram = diagramsRef.current.find(d => String(d.id) === String(id) || String(d.uid) === String(id));
-      const identifier = diagram?.uid || id;
-      const res = await apiFetch(`/api/diagrams/${identifier}/restore`, { method: 'POST' });
-      if (res.ok) {
-        // Optimistically update the state instead of full fetch to avoid losing other project data
-        setDiagrams(prev => prev.map(d => String(d.id) === String(id) ? { ...d, is_deleted: false } : d));
-        toast.success('Diagram restored successfully');
-      } else {
-        toast.error('Failed to restore diagram');
-      }
-    } catch (err) {
-      toast.error('Error restoring diagram');
-    }
-  };
-
-  const deleteDiagramPermanent = async (id: number | string) => {
-    if (isGuestCheck()) {
-      const diagram = await findGuestFile('erd', id);
-      await localPersistence.deleteResource(diagram?.id ?? id);
-      await localPersistence.clearDraft(DraftType.ERD, diagram?.uid ?? id); // ERD drafts are kept under the uid
-      setDiagrams(prev => prev.filter(f => String(f.id) !== String(id) && String(f.uid) !== String(id)));
-      return true;
-    }
-
-    try {
-      const diagram = diagramsRef.current.find(d => String(d.id) === String(id) || String(d.uid) === String(id));
-      const identifier = diagram?.uid || id;
-      const res = await apiFetch(`/api/diagrams/${identifier}/permanent`, { method: 'DELETE' });
-      if (res.ok) {
-        setDiagrams(prev => prev.filter(f => String(f.id) !== String(id) && String(f.uid) !== String(id)));
-        return true;
-      }
-    } catch { /* The dialog says that nothing was deleted. */ }
-    return false;
-  };
-
   const moveDiagramToProject = async (diagramId: number | string, projectId: number | string | null, options?: { silent?: boolean }) => {
     const effectiveProjectId = (projectId === 'none' || projectId === 'uncategorized') ? null : projectId;
 
@@ -571,8 +521,6 @@ export function useDiagrams(isAuthenticated: boolean | null, view: 'erd' | 'diag
     createDiagram,
     updateDiagram,
     deleteDiagram,
-    restoreDiagram,
-    deleteDiagramPermanent,
     moveDiagramToProject,
     saveDiagram,
     showDbmlSource,

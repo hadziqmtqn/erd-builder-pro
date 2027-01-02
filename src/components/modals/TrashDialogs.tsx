@@ -27,33 +27,3 @@ export function MoveProjectToTrashDialog({ project, onMove, onClose }: {
       }} />
   );
 }
-
-const KIND: Record<string, string> = { erd: 'this ERD', notes: 'this note', drawings: 'this drawing', flowchart: 'this flowchart', 'db-client': 'this DB Client', project: 'this project' };
-
-/** Only the Trash deletes forever. */
-export function DeleteForeverDialog({ item, isOpen, isGuest, onDelete, onClose }: {
-  item: { type?: string; name?: string } | null;
-  isOpen: boolean;
-  isGuest: boolean;
-  /** True when it is gone, else the reason that it is not. */
-  onDelete: () => Promise<boolean | string>;
-  onClose: () => void;
-}) {
-  const name = item?.name ?? KIND[item?.type ?? ''] ?? 'this file';
-  // A Guest file never reached a server.
-  const where = isGuest ? 'this browser' : 'this server';
-  return (
-    <ConfirmModal isOpen={isOpen} icon={Trash2} title={`Delete ${name} forever?`}
-      message={item?.type === 'project'
-        ? `The project and every note, ERD, drawing and flowchart in it are removed from ${where} and cannot be restored.`
-        : `It is removed from ${where} and cannot be restored.`}
-      confirmText="Delete forever" runningText="Deleting…"
-      failure={{ title: 'Nothing was deleted', description: 'The server did not answer. Check that it is running, then try again.' }}
-      onCancel={onClose} onConfirm={async () => {
-        const result = await onDelete();
-        if (result !== true) return result;
-        onClose();
-        notify.success(item?.name ? named(item.name, 'deleted forever') : 'Deleted forever');
-      }} />
-  );
-}
