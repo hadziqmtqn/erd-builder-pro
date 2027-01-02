@@ -38,7 +38,7 @@ describe("findByName (ERD-014.14)", () => {
     const found = await findByName("user-1", "");
     expect(found).toHaveLength(10);
     expect(found[0]).toEqual({ id: 1, uid: "d1", type: "erd", name: "Newest", workspace: { id: 4, uid: "p4", name: "Shop" }, updatedAt: day(31) });
-    expect(mocks.asked.every(({ args }) => args.take === 10 && args.orderBy.updatedAt === "desc")).toBe(true);
+    expect(mocks.asked.every(({ args }) => args.take === 10 && args.orderBy[0].updatedAt === "desc")).toBe(true);
   });
 
   it("asks for a worse place in the name only while results are missing", async () => {

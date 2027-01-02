@@ -44,6 +44,16 @@ describe("findByName on SQLite", () => {
     expect(await names(query)).toEqual(expected);
   });
 
+  // 60 newer names fit only because SQLite takes the sign as any letter.
+  it.each([["budget_", "budget_2026"], ["cost%", "cost%total"], ["port", "Sales port"]])("finds an older name with %s behind many that only look like it", async (query, old) => {
+    const project = await db.project.findFirst({ where: { userId: USER } });
+    const almost = query === "port" ? (i: number) => `Report ${i}` : (i: number) => `${query.slice(0, -1)}-x${i}`;
+    await db.note.create({ data: { uid: `${query}-old`, title: old, userId: USER, projectId: project.id, updatedAt: new Date(Date.UTC(2025, 0, 1)) } });
+    await db.note.createMany({ data: Array.from({ length: 60 }, (_, i) => ({ uid: `${query}${i}`, title: almost(i), userId: USER, projectId: project.id, updatedAt: new Date(Date.UTC(2025, 1, 1, 0, i)) })) });
+    expect((await names(query, "notes"))[0]).toBe(old);
+    await db.note.deleteMany({ where: { uid: { startsWith: query } } });
+  });
+
   it("counts the files of a Project", async () => {
     expect(await findByName(USER, "order p", "workspace")).toMatchObject([{ name: "Order project", type: "workspace", fileCount: 3007 }]);
   });

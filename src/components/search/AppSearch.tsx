@@ -17,8 +17,8 @@ interface AppSearchProps {
   onCreate: (type: NewFileType, name: string) => void;
 }
 
-/** Another dialog has the keyboard. */
-const hasOtherDialog = () => document.querySelector('[data-slot="dialog-content"], [data-slot="alert-dialog-content"]') !== null;
+/** Another dialog has the keyboard. One that is closing, such as Search itself after Enter, has not. */
+const hasOtherDialog = () => document.querySelector(':is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not([data-closed])') !== null;
 
 /** Search on every page, with ⌘K or Ctrl+K. Give it the workspace as its `key`: another one starts without any name of the last. */
 export function AppSearch({ isOpen, onOpenChange, isGuest, workspaceName, inUse, newIn, newTypes, onCreate }: AppSearchProps) {

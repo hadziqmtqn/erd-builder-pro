@@ -22,11 +22,12 @@ const FILES: Record<FileType, { model: string; field: "name" | "title"; capabili
 
 /** With every type together only the best few show; one type on its own fills the list. */
 const LIMIT = { files: 6, projects: 5, oneType: 20, recent: 10 } as const;
-/** SQLite reads `_` and `%` as wildcards and cannot escape them, so it gives more rows, and those that do not fit are left out here. */
+/** SQLite reads `_` and `%` as wildcards and cannot escape them, so it gives rows that do not fit too. They are left out
+ * here, and more rows are read, ten times as many each time, until enough of them fit. */
 const SQLITE_ROWS = 50;
 
 type Row = { id: number; uid?: string | null; updatedAt: Date | null; [key: string]: any };
-type Find = (args: { where: object; orderBy: object; take: number; select: object }) => Promise<Row[]>;
+type Find = (args: { where: object; orderBy: object; skip: number; take: number; select: object }) => Promise<Row[]>;
 interface Source { type: SearchType; field: "name" | "title"; scope: object; select: object; find: Find }
 
 const NOT_DELETED = { isDeleted: false };
@@ -40,23 +41,34 @@ function places(field: string, query: string): object[] {
   return [like("startsWith", query), { OR: BEFORE_A_WORD.map(before => like("contains", before + query)) }, like("contains", query)];
 }
 
+const readRows = (source: Source, where: object, skip: number, take: number) =>
+  source.find({ where, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], skip, take, select: source.select });
+
+async function readFitting(source: Source, where: object, fits: (name: string) => boolean, limit: number) {
+  const fitting: Row[] = [];
+  for (let skip = 0, take = SQLITE_ROWS; ; skip += take, take *= 10) {
+    const rows = await readRows(source, where, skip, take);
+    fitting.push(...rows.filter(row => fits(row[source.field] ?? "")));
+    if (rows.length < take || fitting.length >= limit) return fitting;
+  }
+}
+
 /** The best `limit` rows of all sources together. The database sorts and limits; a worse place is only asked for when rows are missing. */
 async function findBest(sources: Source[], query: string, limit: number) {
   const found = new Map<string, { source: Source; row: Row }>();
-  const look = async (where: (source: Source) => object, fits: (name: string) => boolean, take: number) => {
-    const lists = await Promise.all(sources.map(async source => {
-      const rows = await source.find({ where: { AND: [source.scope, where(source)] }, orderBy: { updatedAt: "desc" }, take, select: source.select });
-      return rows.filter(row => fits(row[source.field] ?? "")).map(row => ({ source, row }));
-    }));
+  const look = async (where: (source: Source) => object, read: (source: Source, where: object) => Promise<Row[]>) => {
+    const lists = await Promise.all(sources.map(async source =>
+      (await read(source, { AND: [source.scope, where(source)] })).map(row => ({ source, row }))));
     for (const item of lists.flat().sort((a, b) => latestFirst(a.row, b.row))) {
       const key = `${item.source.type}:${item.row.id}`;
       if (!found.has(key)) found.set(key, item);
     }
   };
-  if (!query) await look(() => ({}), () => true, limit);
+  const latest = (source: Source, where: object) => readRows(source, where, 0, limit);
+  if (!query) await look(() => ({}), latest);
   for (let place = 0; query && place < 3 && found.size < limit; place += 1) {
     const fits = (name: string) => { const rank = nameRank(name, query); return rank >= 0 && rank <= place; };
-    await look(source => places(source.field, query)[place], isDesktopMode() ? fits : () => true, isDesktopMode() ? SQLITE_ROWS : limit);
+    await look(source => places(source.field, query)[place], isDesktopMode() ? (source, where) => readFitting(source, where, fits, limit) : latest);
   }
   return [...found.values()].slice(0, limit);
 }
