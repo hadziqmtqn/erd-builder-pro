@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const accounts = vi.hoisted(() => ({ findAccountById: vi.fn(), findFirstCatalog: vi.fn() }));
+const accounts = vi.hoisted(() => ({ findAccountById: vi.fn(), findFirstCatalog: vi.fn(), findAllCatalogsByAccountId: vi.fn() }));
 const registry = vi.hoisted(() => ({ testConnection: vi.fn(), getConnector: vi.fn() }));
 vi.mock("./accounts.service.js", () => accounts);
 vi.mock("../../lib/db-connectors/registry.js", () => registry);
 vi.mock("../../lib/prisma.js", () => ({ prisma: null }));
+vi.mock("../../lib/logger.js", () => ({ logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
 vi.stubEnv("ERD_ENCRYPTION_KEY", "a-key-for-this-test-with-32-characters");
 
 const { encrypt } = await import("../../lib/crypto.js");
-const { testAccountConnection, testRawCredentials } = await import("./accounts.controller.js");
+const { createDatabase, listDatabases, testAccountConnection, testRawCredentials } = await import("./accounts.controller.js");
 
 type Handler = typeof testRawCredentials;
 async function answer(handler: Handler, body: Record<string, unknown>, params: Record<string, string> = {}) {
@@ -77,5 +78,54 @@ describe("BUG-221 Test Connection", () => {
     expect(asked()).toMatchObject({ database: "shop", password: "saved secret" });
     await answer(testRawCredentials, { type: "sqlite", host: "/data/shop.db", password: "" });
     expect(asked().database).toBe("/data/shop.db");
+  });
+});
+
+describe("whose failure it is (ERD-014.10)", () => {
+  const locked = new Error("Invalid `prisma.dbAccount.findFirst()` in /srv/app: database is locked");
+  const handlers: [string, Handler, Record<string, unknown>, string][] = [
+    ["test of a saved connection", testAccountConnection, {}, "Failed to test the connection"],
+    ["test of an edited connection", testRawCredentials, { ...form, password: "", accountId: 7 }, "Failed to test the connection"],
+    ["list of databases", listDatabases, {}, "Failed to list databases"],
+    ["new database", createDatabase, { name: "crm" }, "Failed to create database"],
+  ];
+  beforeEach(() => {
+    vi.resetAllMocks();
+    accounts.findFirstCatalog.mockResolvedValue(null);
+    accounts.findAllCatalogsByAccountId.mockResolvedValue([]);
+  });
+
+  it.each(handlers)("keeps what the app's own database said out of the %s", async (_name, handler, body, error) => {
+    accounts.findAccountById.mockRejectedValue(locked);
+    expect(await answer(handler, body, { id: "7" })).toEqual({ status: 500, error });
+  });
+
+  it("does so after the server has answered as well", async () => {
+    accounts.findAccountById.mockResolvedValue({ ...saved(), type: "mysql" });
+    accounts.findAllCatalogsByAccountId.mockRejectedValue(locked);
+    registry.getConnector.mockReturnValue({ connect: async () => ({ client: { execute: async () => [[{ Database: "shop" }]] }, release: vi.fn() }) });
+    expect(await answer(listDatabases, {}, { id: "7" })).toEqual({ status: 500, error: "Failed to list databases" });
+  });
+
+  it("names the reason when the chosen server failed", async () => {
+    const refused = Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+    accounts.findAccountById.mockResolvedValue(saved());
+    registry.testConnection.mockRejectedValue(refused);
+    registry.getConnector.mockReturnValue({ connect: async () => { throw refused; } });
+    expect(await answer(testAccountConnection, {}, { id: "7" })).toEqual({ status: 200, success: false, reason: "unreachable", message: "connect ECONNREFUSED" });
+    expect(await answer(listDatabases, {}, { id: "7" })).toMatchObject({ status: 500, reason: "unreachable", detail: "connect ECONNREFUSED" });
+    expect(await answer(createDatabase, { name: "crm" }, { id: "7" })).toMatchObject({ status: 500, detail: "connect ECONNREFUSED" });
+  });
+
+  it("creates a database once, and lists what is there", async () => {
+    const execute = vi.fn().mockResolvedValueOnce([[]]).mockResolvedValueOnce([{}]).mockResolvedValueOnce([[{ SCHEMA_NAME: "crm" }]]).mockResolvedValueOnce([[{ Database: "crm" }, { Database: "shop" }]]);
+    const release = vi.fn();
+    accounts.findAccountById.mockResolvedValue({ ...saved(), type: "mysql" });
+    accounts.findAllCatalogsByAccountId.mockResolvedValue([{ databaseName: "shop" }]);
+    registry.getConnector.mockReturnValue({ connect: async () => ({ client: { execute }, release }) });
+    expect(await answer(createDatabase, { name: "crm" }, { id: "7" })).toMatchObject({ status: 201, name: "crm" });
+    expect((await answer(createDatabase, { name: "crm" }, { id: "7" })).status).toBe(409);
+    expect((await answer(listDatabases, {}, { id: "7" })).databases).toEqual([{ name: "crm", isConnected: false }, { name: "shop", isConnected: true }]);
+    expect(release).toHaveBeenCalledTimes(3);
   });
 });

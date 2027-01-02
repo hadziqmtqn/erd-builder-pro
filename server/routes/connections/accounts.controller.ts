@@ -1,5 +1,6 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { testConnection, getConnector } from "../../lib/db-connectors/registry.js";
+import type { ConnectionInfo } from "../../lib/db-connectors/types.js";
 import { connectionProblem } from "../../lib/db-connectors/connection-problem.js";
 import { decrypt, encrypt } from "../../lib/crypto.js";
 import { prisma } from "../../lib/prisma.js";
@@ -140,34 +141,37 @@ function databaseToTest(type: string, host: string): string {
   return type === "mysql" ? "information_schema" : "postgres";
 }
 
-/** The answer of a test that failed: `reason` for the app, and what the driver said. */
-function notConnected(error: unknown, type: string) {
-  const { reason, detail } = connectionProblem(error, type);
-  return { success: false, message: detail, reason };
+/** The answer of a test. When it failed: `reason` for the app, and what the driver said. */
+async function answerOfTest(info: ConnectionInfo) {
+  try {
+    const result = await testConnection(info);
+    return result.startsWith("OK") ? { success: true, message: "Connection successful" } : { success: false, message: result };
+  } catch (err) {
+    const { reason, detail } = connectionProblem(err, info.type);
+    return { success: false, message: detail, reason };
+  }
+}
+
+/** The app's own database or key failed, not the chosen server, so there is no reason and no detail. */
+function failedInApp(res: ExpressResponse, err: unknown, error: string) {
+  logger.error({ err }, error);
+  res.status(500).json({ error });
 }
 
 export async function testAccountConnection(req: ExpressRequest, res: ExpressResponse) {
   const userId = (req as any).user.id;
   const { id } = req.params;
-  let type = "";
 
   try {
     const account = await accountsService.findAccountById(id, userId);
     if (!account) return res.status(404).json({ error: "Account not found" });
-    type = account.type;
 
     const firstCatalog = await accountsService.findFirstCatalog(id);
     const probeDb = firstCatalog?.databaseName || databaseToTest(account.type, account.host);
 
-    const result = await testConnection(buildAccountConnectionInfo(account, probeDb));
-
-    if (result === "OK" || result.startsWith("OK")) {
-      res.json({ success: true, message: "Connection successful" });
-    } else {
-      res.json({ success: false, message: result });
-    }
-  } catch (err: any) {
-    res.json(notConnected(err, type));
+    res.json(await answerOfTest(buildAccountConnectionInfo(account, probeDb)));
+  } catch (err) {
+    failedInApp(res, err, "Failed to test the connection");
   }
 }
 
@@ -183,14 +187,9 @@ export async function testRawCredentials(req: ExpressRequest, res: ExpressRespon
       if (!account) return res.status(404).json({ error: "Account not found" });
       password = account.password ? decrypt(account.password) : null;
     }
-    const result = await testConnection(buildTypedConnectionInfo({ type, host, port, user, password, database: databaseToTest(type, host), ...securityFields(req.body) }));
-    if (result === "OK" || result.startsWith("OK")) {
-      res.json({ success: true, message: "Connection successful" });
-    } else {
-      res.json({ success: false, message: result });
-    }
-  } catch (err: any) {
-    res.json(notConnected(err, type));
+    res.json(await answerOfTest(buildTypedConnectionInfo({ type, host, port, user, password, database: databaseToTest(type, host), ...securityFields(req.body) })));
+  } catch (err) {
+    failedInApp(res, err, "Failed to test the connection");
   }
 }
 
@@ -217,47 +216,42 @@ export async function testAccountProbe(req: ExpressRequest, res: ExpressResponse
   }
 }
 
+async function databaseNames(type: "postgresql" | "mysql", info: ConnectionInfo): Promise<string[]> {
+  // `connect` of PostgreSQL waits minutes for a host that does not answer, `test` does not.
+  if (type === "postgresql") await testConnection(info);
+  const { client, release } = await getConnector(type).connect(info);
+  try {
+    if (type === "postgresql") {
+      const result = await (client as any).query("SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname");
+      return result.rows.map((row: any) => row.datname);
+    }
+    const [rows] = await (client as any).execute("SHOW DATABASES");
+    return (rows as any[]).map((row: any) => row.Database).filter(Boolean);
+  } finally {
+    release();
+  }
+}
+
 export async function listDatabases(req: ExpressRequest, res: ExpressResponse) {
   const userId = (req as any).user.id;
   const { id } = req.params;
-  let type = "";
 
   try {
     const account = await accountsService.findAccountById(id, userId);
     if (!account) return res.status(404).json({ error: "Account not found" });
 
-    type = (account as any).type;
-    let databases: string[] = [];
-
-    if (type === "postgresql") {
-      const pgConn = getConnector("postgresql");
-      const info = buildAccountConnectionInfo(account, "postgres");
-      // `connect` waits minutes for a host that does not answer, `test` does not.
-      await testConnection(info);
-      const { client, release } = await pgConn.connect(info);
-
-      try {
-        const pgClient = client as any;
-        const result = await pgClient.query(
-          "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname"
-        );
-        databases = result.rows.map((r: any) => r.datname);
-      } finally {
-        release();
-      }
-    } else if (type === "mysql") {
-      const mysqlConn = getConnector("mysql");
-      const { client, release } = await mysqlConn.connect(buildAccountConnectionInfo(account, "information_schema"));
-
-      try {
-        const mysqlClient = client as any;
-        const [rows] = await mysqlClient.execute("SHOW DATABASES");
-        databases = (rows as any[]).map((r: any) => r.Database).filter(Boolean);
-      } finally {
-        release();
-      }
-    } else {
+    const type = (account as any).type;
+    if (type !== "postgresql" && type !== "mysql") {
       return res.status(400).json({ error: "Listing databases not supported for this type" });
+    }
+    const info = buildAccountConnectionInfo(account, databaseToTest(type, ""));
+
+    let databases: string[];
+    try {
+      databases = await databaseNames(type, info);
+    } catch (err) {
+      logger.error({ err }, "Error listing databases");
+      return res.status(500).json({ error: "Failed to list databases", ...connectionProblem(err, type) });
     }
 
     const existingNames = new Set(
@@ -270,9 +264,27 @@ export async function listDatabases(req: ExpressRequest, res: ExpressResponse) {
         isConnected: existingNames.has(name),
       })),
     });
-  } catch (err: any) {
-    logger.error({ err }, "Error listing databases");
-    res.status(500).json({ error: "Failed to list databases", ...connectionProblem(err, type) });
+  } catch (err) {
+    failedInApp(res, err, "Failed to list databases");
+  }
+}
+
+/** False: the server has a database with this name already. */
+async function addDatabase(type: "postgresql" | "mysql", info: ConnectionInfo, name: string): Promise<boolean> {
+  const { client, release } = await getConnector(type).connect(info);
+  try {
+    if (type === "postgresql") {
+      const exists = await (client as any).query("SELECT 1 FROM pg_database WHERE datname = $1", [name]);
+      if (exists.rowCount > 0) return false;
+      await (client as any).query(`CREATE DATABASE ${quoteIdentifier(type, name)}`);
+    } else {
+      const [rows] = await (client as any).execute("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [name]);
+      if ((rows as any[]).length > 0) return false;
+      await (client as any).execute(`CREATE DATABASE ${quoteIdentifier(type, name)}`);
+    }
+    return true;
+  } finally {
+    release();
   }
 }
 
@@ -293,27 +305,17 @@ export async function createDatabase(req: ExpressRequest, res: ExpressResponse) 
     if (type !== "postgresql" && type !== "mysql") {
       return res.status(400).json({ error: "Creating databases is not supported for this type" });
     }
-    assertWritable(buildAccountConnectionInfo(account, type === "postgresql" ? "postgres" : "information_schema"));
-
-    const connector = getConnector(type);
-    const { client, release } = await connector.connect(buildAccountConnectionInfo(account, type === "postgresql" ? "postgres" : "information_schema"));
+    const info = buildAccountConnectionInfo(account, databaseToTest(type, ""));
 
     try {
-      if (type === "postgresql") {
-        const exists = await (client as any).query("SELECT 1 FROM pg_database WHERE datname = $1", [name]);
-        if (exists.rowCount > 0) return res.status(409).json({ error: "Database already exists" });
-        await (client as any).query(`CREATE DATABASE ${quoteIdentifier(type, name)}`);
-      } else {
-        const [rows] = await (client as any).execute("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [name]);
-        if ((rows as any[]).length > 0) return res.status(409).json({ error: "Database already exists" });
-        await (client as any).execute(`CREATE DATABASE ${quoteIdentifier(type, name)}`);
-      }
-      res.status(201).json({ name, isConnected: false });
-    } finally {
-      release();
+      assertWritable(info);
+      if (!await addDatabase(type, info, name)) return res.status(409).json({ error: "Database already exists" });
+    } catch (err: any) {
+      logger.error({ err }, "Error creating database");
+      return res.status(/Safe Mode/.test(err.message) ? 403 : 500).json({ error: `Failed to create database: ${err.message}`, detail: connectionProblem(err, type).detail });
     }
-  } catch (err: any) {
-    logger.error({ err }, "Error creating database");
-    res.status(/Safe Mode/.test(err.message) ? 403 : 500).json({ error: `Failed to create database: ${err.message}`, detail: connectionProblem(err, "").detail });
+    res.status(201).json({ name, isConnected: false });
+  } catch (err) {
+    failedInApp(res, err, "Failed to create database");
   }
 }

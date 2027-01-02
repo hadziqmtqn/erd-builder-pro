@@ -302,6 +302,16 @@ describe('BUG-137 a new SQLite file', () => {
     expect(opened.dialog.problem?.help).toBe('The connection stock.sqlite is saved, without a DB Client.');
     expect(opened.dialog.connections).toHaveLength(3);
   });
+
+  it('uses the connection that is still there for another try', async () => {
+    const opened = await openFile();
+    answers['POST /api/catalogs/9/import'] = refuse(500, { reason: 'other', detail: 'malformed' });
+    answers['DELETE /api/accounts/3'] = refuse(500);
+    await submit(opened);
+    expect(opened.dialog).toMatchObject({ view: 'databases', selected: { id: 3 }, canSubmit: true });
+    await submit(opened);
+    expect(requests().filter(key => key === 'POST /api/accounts')).toHaveLength(1);
+  });
 });
 
 describe('editing a connection', () => {

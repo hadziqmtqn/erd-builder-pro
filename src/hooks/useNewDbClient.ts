@@ -133,8 +133,11 @@ export function useNewDbClient({ resolveProject, onCreated, onDeleted }: NewDbCl
     if ('uid' in made) return onCreated({ uid: made.uid, name }, isOpen.current);
     if (!isOpen.current) return void notify.error(named(name, 'was not created'), { description: made.problem.title });
     const { connection } = made;
-    if (connection) setLists(current => current && { ...current, connections: [...current.connections, connection] });
-    fail(made.problem);
+    if (!connection) return fail(made.problem);
+    // The connection is saved, so another try uses it and does not save the same file again.
+    setLists(current => current && { ...current, connections: [...current.connections, connection] });
+    setState({ ...START, view: 'databases', selectedId: connection.id, databases: [connection.host], picked: { name: connection.host, isNew: false }, typedName: name, problem: made.problem });
+    setFocus({ field: 'search' });
   };
 
   const createFrom = (option: { name: string; isNew: boolean }) => {
