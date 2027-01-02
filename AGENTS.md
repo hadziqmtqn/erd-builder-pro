@@ -393,6 +393,7 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 
 ## Notable Conventions
 
+- UI work: read [`docs/agents/ui.md`](./docs/agents/ui.md) before you change a screen, a component in `src/components/ui/` or a token in `src/index.css`
 - All files must be <400 lines — split on sight
 - No boolean `isX` params that alter internal flow — use separate functions
 - Business logic extracted to `src/lib/` or `src/hooks/`, not in components
