@@ -31,24 +31,24 @@ const CERTIFICATES = [['sslCa', 'CA certificate'], ['sslCert', 'Client certifica
 /** What most connections leave as it is. */
 export function ConnectionOptions({ draft, onChange, hasTlsProblem, focus }: DraftProps & { hasTlsProblem: boolean; focus: { field: DialogField } | null }) {
   const [isOpen, setIsOpen] = useState(false);
-  const content = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const answered = useRef<object | null>(null);
   // The TLS field is not there while this is closed, so it opens first and takes the focus after that, once.
   useEffect(() => {
     if (focus?.field !== 'tls' || answered.current === focus) return;
     if (!isOpen) return setIsOpen(true);
     answered.current = focus;
-    content.current?.querySelector<HTMLElement>('[data-field="tls"]')?.focus();
+    box.current?.querySelector<HTMLElement>('[data-field="tls"]')?.focus();
   }, [focus, isOpen]);
   const set = (change: Partial<ConnectionDraft>) => onChange({ ...draft, ...change });
   return (
-    <Collapsible open={isOpen} onOpenChange={setIsOpen} className="rounded-lg border">
+    <Collapsible open={isOpen} onOpenChange={setIsOpen} render={<div ref={box} />} className="rounded-lg border">
       <CollapsibleTrigger className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-left outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/45 pointer-coarse:h-11">
         <ChevronRight aria-hidden="true" className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-90')} />
         <span className="shrink-0 font-medium">More options</span>
         <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{optionsSummary(draft)}</span>
       </CollapsibleTrigger>
-      <CollapsibleContent ref={content} className="grid grid-cols-2 items-start gap-3 p-3 pt-1">
+      <CollapsibleContent className="grid grid-cols-2 items-start gap-3 p-3 pt-1">
         <ChoiceField label="Environment" choices={ENVIRONMENTS} value={draft.environment} onChange={environment => set({ environment })} />
         <ChoiceField label="Safe mode" choices={SAFE_MODES} value={draft.safeMode} onChange={safeMode => set({ safeMode })} />
         <ChoiceField label="TLS" choices={SSL_MODES} value={draft.sslMode} onChange={sslMode => set({ sslMode })} invalid={hasTlsProblem} field="tls" />
