@@ -68,8 +68,9 @@ const FlowchartNode = ({ data, id, selected, isConnectable }: { data: FlowchartN
       className={`relative group flex h-full w-full items-center justify-center cursor-pointer ${containerClasses}`}
       style={{ aspectRatio: data.shape === 'circle' ? '1 / 1' : 'auto' }}
     >
+      {/* Always a boolean: React Flow shows the frame when it gets `undefined`, as in the export preview. */}
       <NodeResizer 
-        isVisible={!data._readOnly && (selected || data._isOpen)}
+        isVisible={Boolean(!data._readOnly && (selected || data._isOpen))}
         keepAspectRatio={data.shape === 'circle'}
         minWidth={minDimensions.width}
         minHeight={minDimensions.height}
