@@ -1,8 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+// The features of a Cloud Team plan, which no other workspace lacks.
+const plan = vi.hoisted(() => ({ hasFeatures: true }));
+vi.mock("../../lib/cloud-capability.js", () => ({ hasActiveCloudCapability: async () => plan.hasFeatures }));
 
 // ERD-014.5 on a real SQLite database, as in Desktop, the CLI and Docker. Runs in `npm run test:sqlite`.
 const originalEnv = { url: process.env.DATABASE_URL, variant: process.env.DB_VARIANT, install: process.env.ERD_INSTALL_MODE };
@@ -128,6 +132,24 @@ describe("pinned files (ERD-014.5)", () => {
     const page = await listProjectFilePage("ana", { projectId: "1", type: "all", limit: 10, offset: 0, includeDbClient: true });
     expect(page.data.map(row => row.uid)).toEqual(["f1", "c1", "n1", "d1"]);
     expect(await countProjectFiles("ana")).toMatchObject({ 1: { files: page.total, updatedAt: at(9) }, null: { files: 1 } });
+  });
+
+  it("lists and counts an ERD without a source, and not the hidden ERD of a database connection", async () => {
+    await db.diagram.create({ data: { id: 9, uid: "d9", name: "Old schema", userId: "ana", projectId: 2, sourceType: null } });
+    await db.diagram.create({ data: { id: 10, uid: "d10", name: "Live", userId: "ana", projectId: 2, sourceType: "production_db" } });
+    const page = await listProjectFilePage("ana", { projectId: "2", type: "erd", limit: 10, offset: 0, includeDbClient: true });
+    expect(page.data.map(row => row.uid)).toEqual(["d9"]);
+    const files = Object.values(page.counts).reduce((sum, count) => sum + count, 0);
+    expect(await countProjectFiles("ana")).toMatchObject({ 2: { files } });
+  });
+
+  it("has an empty list when the user may open no type of file", async () => {
+    await pinFile("notes", "n1", "ana");
+    process.env.ERD_INSTALL_MODE = "docker";
+    plan.hasFeatures = false;
+    try { expect(await listPins("ana")).toEqual([]); }
+    finally { plan.hasFeatures = true; process.env.ERD_INSTALL_MODE = "desktop"; }
+    expect(await titles("ana")).toEqual(["Needs"]);
   });
 
   it("knows no DB Client outside an installed app", async () => {

@@ -47,7 +47,9 @@ describe("Project file page (COL-008)", () => {
     expect(page.data.map(row => row.uid)).toEqual(["erd-5"]);
     expect(page.total).toBe(2);
     expect(page.counts.notes).toBe(2);
-    expect(mocks.diagrams).toHaveBeenLastCalledWith("u1", expect.objectContaining({ limit: 1, offset: 1, projectId: "7", sort: "updated", sourceType: "blank" }));
+    expect(mocks.diagrams).toHaveBeenLastCalledWith("u1", expect.objectContaining({ limit: 1, offset: 1, projectId: "7", sort: "updated" }));
+    // The list service then leaves out only the hidden ERD of a database connection, as the count does.
+    expect(mocks.diagrams.mock.lastCall?.[1]).not.toHaveProperty("sourceType");
   });
 
   it("lists nothing of a feature the Cloud Team plan lacks and reports it locked", async () => {

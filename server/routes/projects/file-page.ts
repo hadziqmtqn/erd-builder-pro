@@ -42,7 +42,7 @@ export async function listProjectFilePage(userId: string, params: {
 
   const loaders: Record<ProjectFileType, () => Promise<{ data: any[]; total: number }>> = {
     notes: () => notesService.listNotes(userId, { ...page("notes"), projectId, q, sort }),
-    erd: () => diagramsService.listDiagrams(userId, { ...page("erd"), projectId, q, sort, sourceType: "blank" }),
+    erd: () => diagramsService.listDiagrams(userId, { ...page("erd"), projectId, q, sort }),
     flowchart: () => flowchartsService.listFlowcharts(userId, { ...page("flowchart"), projectId, q, sort }),
     drawings: () => drawingsService.listDrawings(userId, { ...page("drawings"), projectId, q, sort }),
     "db-client": async () => {

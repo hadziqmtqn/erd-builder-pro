@@ -57,6 +57,8 @@ export type PinnedFile = ReturnType<typeof present>;
 export async function listPins(userId: string): Promise<PinnedFile[]> {
   const allowed = await Promise.all(PIN_TYPES.map(hasKind));
   const types = PIN_TYPES.filter((_, index) => allowed[index]);
+  // Prisma refuses a query that selects nothing.
+  if (types.length === 0) return [];
   const rows: any[] = await pinStore().findMany({
     where: { userId, OR: types.map(type => ({ [KINDS[type].relation]: { AND: [fileScopeWhere(userId), ...openWhere(type)] } })) },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],

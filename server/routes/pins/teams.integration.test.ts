@@ -12,7 +12,7 @@ import { runWithTeamScope } from "../../lib/team-scope.js";
 const fixture = vi.hoisted(() => ({ db: null as any, lacks: "" }));
 vi.mock("../../lib/prisma.js", () => ({ get prisma() { return fixture.db; } }));
 vi.mock("../../lib/config.js", () => ({ isLocalPostgres: () => true, isDesktopMode: () => false, isDesktopInstall: () => false, isSsoAuthMode: () => false }));
-vi.mock("../../lib/cloud-capability.js", () => ({ hasActiveCloudCapability: async (capability: string) => capability !== fixture.lacks }));
+vi.mock("../../lib/cloud-capability.js", () => ({ hasActiveCloudCapability: async (capability: string) => fixture.lacks !== "all" && capability !== fixture.lacks }));
 vi.mock("../../lib/db-connectors/registry.js", () => ({ fetchSchema: vi.fn(), testConnection: vi.fn() }));
 
 const enabled = process.env.TEAM_ACCESS_INTEGRATION === "1";
@@ -111,6 +111,16 @@ describe.skipIf(!enabled)("ERD-014.5 pins across workspaces in an isolated Postg
     expect(titles(await inTeam(teamA, () => pins.listPins(ana)))).toEqual(["In Team A"]);
     expect(await inTeam(teamA, () => pins.pinFile("erd", "erd-a", budi))).toBeNull();
     expect(await inTeam(teamA, () => counts.countProjectFiles(ana))).toMatchObject({ 1: { files: 1 } });
+    fixture.lacks = "all";
+    expect(await inTeam(teamA, () => pins.listPins(ana))).toEqual([]);
+    expect(await inTeam(teamA, () => counts.countProjectFiles(ana))).toEqual({});
+  });
+
+  it("lists and counts an ERD without a source, and not the hidden ERD of a database connection", async () => {
+    await fixture.db.diagram.createMany({ data: [["old", null], ["live", "production_db"]].map(([uid, sourceType]) => ({ uid: String(uid), name: String(uid), projectId: 2, userId: ana, sourceType })) });
+    const page = await inTeam(teamB, () => counts.listProjectFilePage(ana, { projectId: "2", type: "all", limit: 10, offset: 0, includeDbClient: false }));
+    expect(page.data.map(row => row.uid).sort()).toEqual(["b", "old"]);
+    expect(await inTeam(teamB, () => counts.countProjectFiles(ana))).toMatchObject({ 2: { files: page.total } });
   });
 
   it("counts the files of the active workspace only", async () => {
