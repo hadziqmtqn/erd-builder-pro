@@ -1,3 +1,4 @@
+import { hasOpenDBMLQuote } from './dbml-line-breaks.js';
 import { DBML_TOKEN_RE, tableNameIn } from './dbml-text-units.js';
 
 interface DBMLCheck {
@@ -60,6 +61,8 @@ function findChecks(text: string): ChecksBlock[] {
 
   for (const { 0: token, index } of text.matchAll(DBML_TOKEN_RE)) {
     const to = index + token.length;
+    // A name without its closing quote takes in the tables after it. The parser reports it, so they are not lost.
+    if (block && /^['"][\s\S]*\n/.test(token) && hasOpenDBMLQuote(text)) break;
     if (block && token !== '\n' && token !== '}') {
       line.push(token);
     } else if (block) {

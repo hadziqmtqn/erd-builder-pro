@@ -43,12 +43,18 @@ export interface DBMLNames {
 export const DBML_COMMENT_RE = /\/\/.*|\/\*[\s\S]*?\*\//g;
 // As the parser reads them: a value can run over several lines, and a backslash escapes only its own quote. A closing
 // quote has a separator behind it. Without that rule, a quote left open would end at the start of the next value.
-const quoted = (quote: string, separators = '') =>
-  `${quote}(?:\\\\${quote}|[^${quote}])*${quote}(?=[\\s,/)}\\]${separators}]|$)|${quote}[^${quote}\\n]*${quote}`;
-const VALUE = `'''(?:\\\\[\\s\\S]|[^\\\\])*?'''|${quoted("'")}|${quoted('`')}`;
+const closed = (quote: string, separators = '') =>
+  `${quote}(?:\\\\${quote}|[^${quote}])*${quote}(?=[\\s,/)}\\]${separators}]|$)`;
+const quoted = (quote: string, separators = '') => `${closed(quote, separators)}|${quote}[^${quote}\\n]*${quote}`;
+// Here a backslash escapes any character behind it, but two or more in a row escape nothing.
+const TRIPLE_QUOTED = `'''(?:\\\\{2,}(?!\\\\)|\\\\[^\\\\]|[^\\\\])*?'''`;
+const NAME_SEPARATORS = '.:([{';
+/** A value or a name that can run over several lines, up to its closing quote. */
+export const DBML_CLOSED_VALUE = [TRIPLE_QUOTED, closed("'"), closed('`'), closed('"', NAME_SEPARATORS)].join('|');
+const VALUE = `${TRIPLE_QUOTED}|${quoted("'")}|${quoted('`')}`;
 const VALUE_RE = new RegExp(VALUE, 'g');
 // A value, a name or a comment is one token, so a brace, a `//` or a line break inside it is not read as DBML.
-export const DBML_TOKEN_RE = new RegExp(`${VALUE}|${quoted('"', '.:([{')}|${DBML_COMMENT_RE.source}|[^'"\`/\\n()[\\]{}]+|[\\s\\S]`, 'g');
+export const DBML_TOKEN_RE = new RegExp(`${VALUE}|${quoted('"', NAME_SEPARATORS)}|${DBML_COMMENT_RE.source}|[^'"\`/\\n()[\\]{}]+|[\\s\\S]`, 'g');
 const NAME = '(?:"[^"\\n]*"|\\w+)';
 export const DBML_PATH = `${NAME}(?:\\s*\\.\\s*${NAME})*`;
 const COLUMN_RE = new RegExp(`^${NAME}`);

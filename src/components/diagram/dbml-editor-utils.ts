@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { Entity } from '@/types';
+import { DBML_TOKEN_RE } from '@/lib/dbml-text-units';
 
 export function canvasFingerprint(nodes: Node<Entity>[], edges: Edge[]): string {
   const columns = nodes.map(node =>
@@ -37,17 +38,21 @@ export function canvasFingerprint(nodes: Node<Entity>[], edges: Edge[]): string 
 // Only '''…''' and /*…*/ span lines, so a quote left open does not hide the braces on the lines after it.
 const QUOTE_OR_COMMENT_RE = /'''[\s\S]*?'''|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\`|[^`\n])*`|\/\/.*|\/\*[\s\S]*?\*\//g;
 
-/** Removes strings, quoted names, expressions and comments: a brace in them does not open or close a block. */
-export function stripDBMLQuotesAndComments(text: string): string {
-  return text.replace(QUOTE_OR_COMMENT_RE, '');
+/**
+ * Whether the braces pair up, without those in strings, quoted names, expressions and comments. Either reading will do: line
+ * by line, where a quote left open ends with its line, or as the parser reads it, where a comment can have line breaks.
+ */
+export function isStructurallyComplete(text: string): boolean {
+  return /\bTable\b/i.test(text)
+    && (hasBalancedBraces(text.replace(QUOTE_OR_COMMENT_RE, '')) || hasBalancedBraces(text.match(DBML_TOKEN_RE) ?? []));
 }
 
-export function isStructurallyComplete(text: string): boolean {
+function hasBalancedBraces(tokens: Iterable<string>): boolean {
   let depth = 0;
-  for (const character of stripDBMLQuotesAndComments(text)) {
-    if (character === '{') depth += 1;
-    if (character === '}') depth -= 1;
+  for (const token of tokens) {
+    if (token === '{') depth += 1;
+    if (token === '}') depth -= 1;
     if (depth < 0) return false;
   }
-  return depth === 0 && /\bTable\b/i.test(text);
+  return depth === 0;
 }
