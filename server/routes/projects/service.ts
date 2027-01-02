@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { randomUUID } from "crypto";
 import { deleteDesktopImages } from "../../lib/desktop-images.js";
@@ -5,8 +6,9 @@ import { isDesktopMode } from "../../lib/config.js";
 import { currentTeamScope, fileScopeWhere, projectScopeWhere } from "../../lib/team-scope.js";
 import { canAddFilesRole, projectRolesFor } from "../../lib/project-access.js";
 import { deleteEntityRevisions } from "../../lib/entity-history.js";
+import { holdInTrash } from "../../lib/hold-in-trash.js";
 import { extractR2KeysFromContent } from "../notes/service.js";
-import { projectRefusal } from "./refusal.js";
+import { projectRefusal, type ProjectRefusal } from "./refusal.js";
 
 // ── List ──
 
@@ -169,8 +171,7 @@ export async function updateProject(projectId: number, userId: string, name: str
 const NOT_TRASHED = { OR: [{ isDeleted: false }, { isDeleted: null }] };
 
 /** Every table with files of a Project. DB Clients exist only in the SQLite schema and belong to one user. */
-function projectFileTables(projectId: number, userId: string): Array<{ table: any; where: Record<string, unknown>; active: Record<string, unknown> }> {
-  const db = prisma as any;
+function projectFileTables(projectId: number, userId: string, db: any = prisma): Array<{ table: any; where: Record<string, unknown>; active: Record<string, unknown> }> {
   return [
     ...[db.diagram, db.note, db.drawing, db.flowchart].map((table) => ({ table, where: { projectId }, active: NOT_TRASHED })),
     ...(isDesktopMode() ? [{ table: db.dbClient, where: { projectId, userId }, active: { isDeleted: false } }] : []),
@@ -206,38 +207,60 @@ export async function restoreProject(projectId: number, userId: string) {
   return { success: true };
 }
 
+type Outcome = { success: boolean; reason?: ProjectRefusal };
+type ProjectRows = { diagrams: number[]; drawings: number[]; flowcharts: number[]; notes: Array<{ id: number; content?: string | null }> };
+
 /** Deletes a Project with every file in it: all of it, or nothing when something fails. */
-export async function permanentDeleteProject(projectId: number, userId: string) {
+export async function permanentDeleteProject(projectId: number, userId: string): Promise<Outcome> {
   const reason = await projectRefusal(projectId, userId);
   if (reason) return { success: false, reason };
   if (!prisma) throw new Error("Database connection not available");
-  const where = { projectId };
-  const [diagrams, notes, drawings, flowcharts] = await Promise.all([
-    prisma.diagram.findMany({ where, select: { id: true } }),
-    prisma.note.findMany({ where, select: { id: true, ...(isDesktopMode() ? { content: true } : {}) } }) as Promise<Array<{ id: number; content?: string | null }>>,
-    prisma.drawing.findMany({ where, select: { id: true } }),
-    prisma.flowchart.findMany({ where, select: { id: true } }),
-  ]);
-  const ids = (rows: Array<{ id: number | bigint }> | undefined) => (rows ?? []).map((row) => Number(row.id));
-  const diagramIds = ids(diagrams);
-  const ofDiagrams = { diagramId: { in: diagramIds } };
-  await prisma.$transaction([
-    ...(diagramIds.length === 0 ? [] : [
-      prisma.relationship.deleteMany({ where: ofDiagrams }),
-      prisma.column.deleteMany({ where: { entity: ofDiagrams } }),
-      prisma.entity.deleteMany({ where: ofDiagrams }),
-    ]),
-    ...projectFileTables(projectId, userId).map(({ table, where }) => table.deleteMany({ where })),
-    prisma.project.deleteMany({ where: { id: projectId } }),
-  ]);
-  await deleteDesktopImages(userId, (notes ?? []).flatMap((note) => extractR2KeysFromContent(note.content ?? "")));
-  await Promise.all([
-    deleteEntityRevisions("diagrams", diagramIds),
-    deleteEntityRevisions("notes", ids(notes)),
-    deleteEntityRevisions("drawings", ids(drawings)),
-    deleteEntityRevisions("flowcharts", ids(flowcharts)),
-  ]);
+  await cleanUpAfter(await prisma.$transaction((tx) => deleteProjectRows(tx, projectId, userId), { timeout: 30_000 }), userId);
   return { success: true };
+}
+
+/**
+ * The same for a Project in the Trash. One that was restored meanwhile stays with its files, and gets the answer of a
+ * Project that does not exist. The files are checked again, because another member may have added one while it was back.
+ */
+export async function deleteTrashedProject(projectId: number, userId: string): Promise<Outcome> {
+  if (!prisma) throw new Error("Database connection not available");
+  const outcome = await prisma.$transaction(async (tx) => {
+    const reason = await holdInTrash(tx.project, projectId) ? await projectRefusal(projectId, userId, tx) : "not_creator";
+    return reason ? { reason } : { rows: await deleteProjectRows(tx, projectId, userId) };
+  }, { timeout: 30_000 });
+  if ("reason" in outcome) return { success: false, reason: outcome.reason };
+  await cleanUpAfter(outcome.rows, userId);
+  return { success: true };
+}
+
+async function deleteProjectRows(tx: Prisma.TransactionClient, projectId: number, userId: string): Promise<ProjectRows> {
+  const where = { projectId };
+  const ids = (rows: Array<{ id: number | bigint }>) => rows.map((row) => Number(row.id));
+  const diagrams = ids(await tx.diagram.findMany({ where, select: { id: true } }));
+  const notes: ProjectRows["notes"] = await tx.note.findMany({ where, select: { id: true, ...(isDesktopMode() ? { content: true } : {}) } });
+  const drawings = ids(await tx.drawing.findMany({ where, select: { id: true } }));
+  const flowcharts = ids(await tx.flowchart.findMany({ where, select: { id: true } }));
+  const ofDiagrams = { diagramId: { in: diagrams } };
+  if (diagrams.length > 0) {
+    await tx.relationship.deleteMany({ where: ofDiagrams });
+    await tx.column.deleteMany({ where: { entity: ofDiagrams } });
+    await tx.entity.deleteMany({ where: ofDiagrams });
+  }
+  for (const { table, where: ofProject } of projectFileTables(projectId, userId, tx)) await table.deleteMany({ where: ofProject });
+  await tx.project.deleteMany({ where: { id: projectId } });
+  return { diagrams, notes, drawings, flowcharts };
+}
+
+/** What belongs to the deleted files outside their tables. */
+async function cleanUpAfter({ diagrams, notes, drawings, flowcharts }: ProjectRows, userId: string) {
+  await deleteDesktopImages(userId, notes.flatMap((note) => extractR2KeysFromContent(note.content ?? "")));
+  await Promise.all([
+    deleteEntityRevisions("diagrams", diagrams),
+    deleteEntityRevisions("notes", notes.map((note) => Number(note.id))),
+    deleteEntityRevisions("drawings", drawings),
+    deleteEntityRevisions("flowcharts", flowcharts),
+  ]);
 }
 
 // ── Siblings (AI context) ──

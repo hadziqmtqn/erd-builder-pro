@@ -34,6 +34,7 @@ function expectNothingWritten() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  db.$transaction.mockImplementation(async (run: unknown) => (typeof run === "function" ? run(db) : run));
   db.project.findFirst.mockResolvedValue({ userId: "creator-1" });
   for (const type of FILE_TYPES) {
     db[type].findFirst.mockResolvedValue(null);

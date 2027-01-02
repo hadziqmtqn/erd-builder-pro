@@ -5,11 +5,11 @@ import { logger } from "../../lib/logger.js";
 import { prisma } from "../../lib/prisma.js";
 import { ownFilesWhere } from "../../lib/team-scope.js";
 import { deleteDbClientForever } from "../db-clients/service.js";
-import { permanentDeleteDiagram } from "../diagrams/service.js";
+import { deleteTrashedDiagram } from "../diagrams/delete-service.js";
 import { extractR2KeysFromDrawingData } from "../drawings/service.js";
 import { extractR2KeysFromContent } from "../notes/service.js";
 import { projectRefusal, refusalMessage, type ProjectRefusal } from "../projects/refusal.js";
-import { permanentDeleteProject } from "../projects/service.js";
+import { deleteTrashedProject } from "../projects/service.js";
 import { ALL_KINDS, FILE_KINDS, isFileWhere, storedKinds, tableOf, visibleKinds, type FileKind, type ItemRef, type TrashType } from "./kinds.js";
 
 /** `not_found` also stands for what belongs to somebody else, so an answer never tells that it exists. */
@@ -163,13 +163,11 @@ async function deleteFile(file: OwnFile, userId: string): Promise<boolean> {
     select: { id: true, ...(file.type === "notes" ? { content: true } : file.type === "drawings" ? { data: true } : file.type === "db-client" ? { legacyDiagramId: true } : {}) },
   });
   if (!current) return false;
-  if (file.type === "db-client") await deleteDbClientForever(current, userId);
-  else if (file.type === "erd") await permanentDeleteDiagram(file.id);
-  else {
-    if ((await tableOf(file.type).deleteMany({ where })).count === 0) return false;
-    if (history) await deleteEntityRevisions(history, [file.id]);
-    await deleteDesktopImages(userId, file.type === "notes" ? extractR2KeysFromContent(current.content ?? "") : file.type === "drawings" ? extractR2KeysFromDrawingData(current.data ?? "") : []);
-  }
+  if (file.type === "db-client") return deleteDbClientForever(current, userId);
+  if (file.type === "erd") return deleteTrashedDiagram(file.id);
+  if ((await tableOf(file.type).deleteMany({ where })).count === 0) return false;
+  if (history) await deleteEntityRevisions(history, [file.id]);
+  await deleteDesktopImages(userId, file.type === "notes" ? extractR2KeysFromContent(current.content ?? "") : file.type === "drawings" ? extractR2KeysFromDrawingData(current.data ?? "") : []);
   return true;
 }
 
@@ -195,8 +193,7 @@ export async function deleteItems(userId: string, requested: ItemRef[]) {
   }
   for (const item of items.filter((entry) => entry.type === "project")) {
     await attempt(item, async () => {
-      if (!await tableOf("project").findFirst({ where: { id: item.id, userId, isDeleted: true }, select: { id: true } })) return { ...item, reason: "not_found" };
-      const outcome = await permanentDeleteProject(item.id, userId);
+      const outcome = await deleteTrashedProject(item.id, userId);
       return outcome.success ? null : refused(item.id, "permanently delete", outcome.reason!);
     });
   }

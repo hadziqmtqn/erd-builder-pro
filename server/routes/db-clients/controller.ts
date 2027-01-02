@@ -113,8 +113,7 @@ export async function restore(req: Request, res: Response) {
 export async function permanentDelete(req: Request, res: Response) {
   try {
     const client = await owned(req.params.uid, String((req as any).user.id), true);
-    if (!client) return res.status(404).json({ error: "Deleted DB Client not found" });
-    await deleteDbClientForever(client, String((req as any).user.id));
+    if (!client || !await deleteDbClientForever(client, String((req as any).user.id))) return res.status(404).json({ error: "Deleted DB Client not found" });
     res.json({ success: true });
   } catch (error) { handleError(res, error, "Failed to permanently delete DB Client"); }
 }

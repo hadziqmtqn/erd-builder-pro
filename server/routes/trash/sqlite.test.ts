@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -69,6 +69,20 @@ describe("Trash on SQLite (ERD-014.22)", () => {
     expect(await deleteItems("budi", [{ type: "db-client", id: 1 }])).toMatchObject({ deleted: [], failed: [{ reason: "not_found" }] });
     expect(await deleteItems("ana", [{ type: "db-client", id: 1 }])).toEqual({ deleted: [{ type: "db-client", id: 1 }], failed: [] });
     expect([await db.dbClient.count(), await db.diagram.count(), await db.note.count()]).toEqual([0, 0, 3]);
+  });
+
+  it("keeps a DB Client that is restored between the lookup and the delete", async () => {
+    await db.dbClient.update({ where: { id: 1 }, data: { isDeleted: true, deletedAt: earlier } });
+    const begin = db.$transaction.bind(db);
+    const spy = vi.spyOn(db, "$transaction").mockImplementationOnce(async (...args: unknown[]) => {
+      await db.dbClient.update({ where: { id: 1 }, data: { isDeleted: false, deletedAt: null } });
+      return begin(...args);
+    });
+    const outcome = await deleteItems("ana", [{ type: "db-client", id: 1 }]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    expect(outcome).toEqual({ deleted: [], failed: [{ type: "db-client", id: 1, reason: "not_found" }] });
+    expect([await db.dbClient.count({ where: { isDeleted: false } }), await db.diagram.count()]).toEqual([1, 1]);
   });
 
   it("empties the Trash in Self-host too, and only that of the user", async () => {

@@ -232,10 +232,10 @@ export async function purgeExpiredTrash(now = new Date()): Promise<number> {
     where: { ...expired, OR: [{ teamId: null }, { team: { status: "active", updatedAt: { lt: reactivatedBefore } } }] },
     select: { id: true, userId: true, teamId: true },
   });
-  const { permanentDeleteProject } = await import("../routes/projects/service.js");
+  const { deleteTrashedProject } = await import("../routes/projects/service.js");
   for (const project of projects) {
     const scope = project.teamId ? { mode: "team" as const, teamId: project.teamId } : { mode: "personal" as const, teamId: null };
-    const outcome = await runWithTeamScope(scope, () => permanentDeleteProject(project.id, project.userId));
+    const outcome = await runWithTeamScope(scope, () => deleteTrashedProject(project.id, project.userId));
     if (outcome?.success) purged++;
   }
 
@@ -255,7 +255,7 @@ export async function purgeExpiredTrash(now = new Date()): Promise<number> {
     await deleteEntityRevisions("flowcharts", flowcharts.map((row: any) => row.id));
   }
   const diagrams = await db.diagram.findMany({ where: { ...expired, ...purgeable }, select: { id: true } });
-  const { permanentDeleteDiagram } = await import("../routes/diagrams/service.js");
+  const { permanentDeleteDiagram } = await import("../routes/diagrams/delete-service.js");
   for (const diagram of diagrams) await permanentDeleteDiagram(diagram.id);
 
   purged += notes.length + drawings.length + flowcharts.length + diagrams.length;

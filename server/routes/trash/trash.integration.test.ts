@@ -239,6 +239,37 @@ describe.skipIf(!enabled)("ERD-014.22 Trash with a Manager, a member, a stranger
     expect(ownOf((await inTeam(() => listTrash(ann))).items)).toEqual([]);
   });
 
+  /** Restores a row in a second connection that commits only when the delete has already looked the item up. */
+  const restoredMeanwhile = async <T>(table: "diagrams" | "projects", id: number, run: () => Promise<T>): Promise<T> => {
+    const other = await pool.connect();
+    try {
+      await other.query("BEGIN");
+      await other.query(`UPDATE "${schema}"."${table}" SET "is_deleted" = false, "deleted_at" = NULL WHERE "id" = $1`, [id]);
+      const answer = run();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await other.query("COMMIT");
+      return await answer;
+    } finally { other.release(); }
+  };
+
+  it("keeps an ERD with its tables when it is restored while it is being deleted", async () => {
+    const shop = await project("Shop", ann);
+    const erd = await fixture.db.diagram.create({ data: { uid: randomUUID(), name: "Schema", userId: ann, projectId: shop.id, isDeleted: true, deletedAt: earlier } });
+    await fixture.db.entity.create({ data: { id: randomUUID(), name: "orders", x: 0, y: 0, diagramId: erd.id } });
+    const item = { type: "erd" as const, id: erd.id };
+    expect(await restoredMeanwhile("diagrams", erd.id, () => inTeam(() => deleteItems(ann, [item])))).toEqual({ deleted: [], failed: [{ ...item, reason: "not_found" }] });
+    expect([await fixture.db.diagram.count({ where: { id: erd.id, isDeleted: false } }), await fixture.db.entity.count({ where: { diagramId: erd.id } })]).toEqual([1, 1]);
+  });
+
+  it("keeps a Project with its files when it is restored while it is being deleted", async () => {
+    const shop = await project("Shop", ann, teamA, { isDeleted: true, deletedAt: earlier });
+    await note("Plan", ann, shop.id, earlier);
+    const item = { type: "project" as const, id: shop.id };
+    expect(await restoredMeanwhile("projects", shop.id, () => inTeam(() => deleteItems(ann, [item])))).toEqual({ deleted: [], failed: [{ ...item, reason: "not_found" }] });
+    expect(await fixture.db.project.count({ where: { id: shop.id, isDeleted: false } })).toBe(1);
+    expect(Object.keys(await state())).toEqual(["Plan"]);
+  });
+
   it("takes the day of deletion from the server, with the extra days of a Team that became active again", async () => {
     await note("Team", ann, (await project("Shop", ann)).id, earlier);
     await note("Personal", ann, null, earlier);
