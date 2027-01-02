@@ -80,10 +80,11 @@ export function JumpToNode({ nodes, className, label = 'Symbol', iconOnly = fals
   const trigger = <DropdownMenuTrigger render={
         <Button 
           variant="outline" 
-          size={iconOnly ? 'icon-lg' : 'sm'}
+          size={iconOnly ? 'icon' : 'sm'}
           aria-label={`Jump to ${label}`}
           className={cn(
-            !iconOnly && "h-9 px-3 text-xs font-bold border-border/50 bg-muted/20 hover:bg-muted text-muted-foreground transition-all",
+            'rounded-full',
+            !iconOnly && "h-8.5 px-3 text-xs font-bold border-border bg-muted/50 hover:bg-muted text-muted-foreground transition-colors",
             className
           )}
         >
@@ -102,11 +103,11 @@ export function JumpToNode({ nodes, className, label = 'Symbol', iconOnly = fals
         <TooltipTrigger render={trigger} />
         <TooltipContent side="right">Jump to {label}</TooltipContent>
       </Tooltip> : trigger}
-      <DropdownMenuContent align="start" side={iconOnly ? 'right' : 'bottom'} className="w-[280px] p-0 shadow-2xl border-border/50 bg-background/95 backdrop-blur-xl">
+      <DropdownMenuContent align="start" side={iconOnly ? 'right' : 'bottom'} className="w-[280px] p-0 shadow-float border-border bg-popover">
         <div className="p-3 pb-2" onPointerDown={(e) => e.stopPropagation()}>
           <div className="relative">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-            <Input 
+            <Input aria-label={`Search ${label.toLowerCase()}`} 
               ref={inputRef}
               placeholder={`Search ${label.toLowerCase()}s...`} 
               className="h-8 pl-8 text-xs bg-muted/50 border-none focus-visible:ring-1 focus-visible:ring-primary/50"
@@ -117,14 +118,14 @@ export function JumpToNode({ nodes, className, label = 'Symbol', iconOnly = fals
             />
           </div>
         </div>
-        <DropdownMenuSeparator className="bg-border/50" />
+        <DropdownMenuSeparator className="bg-border" />
         <DropdownMenuGroup>
-          <DropdownMenuLabel className="px-3 pt-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">
+          <DropdownMenuLabel className="px-3 pt-1 text-xs font-bold uppercase text-muted-foreground">
             Showing {filteredNodes.length} of {nodes.length} {label.toLowerCase()}s
           </DropdownMenuLabel>
           <ScrollArea className="h-[250px] px-1 pb-1">
             {filteredNodes.length === 0 ? (
-              <div className="px-3 py-6 text-center text-[11px] text-muted-foreground italic">
+              <div className="px-3 py-6 text-center text-xs text-muted-foreground italic">
                 No matching items found
               </div>
             ) : (
@@ -137,7 +138,7 @@ export function JumpToNode({ nodes, className, label = 'Symbol', iconOnly = fals
                     onClick={() => handleJump(node)}
                     className="flex items-center gap-2.5 px-3 py-2 cursor-pointer transition-colors focus:bg-accent focus:text-accent-foreground rounded-lg mx-1"
                   >
-                    <div className="w-2 h-2 rounded-full" style={{ backgroundColor: (node.data as Record<string, any>).color || '#8b5cf6' }} />
+                    <div className="w-2 h-2 rounded-full" style={{ backgroundColor: (node.data as Record<string, any>).color || 'var(--muted-foreground)' }} />
                     <span className="text-[13px] font-medium truncate tracking-tight">{name}</span>
                   </DropdownMenuItem>
                 );

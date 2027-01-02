@@ -39,17 +39,17 @@ export function ERDTableListPanel({ nodes, search, onSearchChange, activeId, onS
         </div>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={event => onSearchChange(event.target.value)} placeholder="Search tables..." className="pl-9" autoFocus />
+          <Input aria-label="Search tables" value={search} onChange={event => onSearchChange(event.target.value)} placeholder="Search tables..." className="pl-9" autoFocus />
         </div>
-        <p className="text-[11px] text-muted-foreground">Showing {tables.length} of {nodes.length} tables</p>
+        <p className="text-xs text-muted-foreground">Showing {tables.length} of {nodes.length} tables</p>
       </div>
       <div ref={listRef} className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
         {tables.map(node => (
-          <div key={node.id} className="group flex items-center gap-1 rounded-md border border-transparent px-1 hover:border-border hover:bg-muted/50 has-[[aria-current=true]]:bg-muted has-[[aria-current=true]]:shadow-[inset_2px_0_0_var(--primary)]">
+          <div key={node.id} className="group flex items-center gap-1 rounded-md border border-transparent px-1 hover:border-border hover:bg-muted has-[[aria-current=true]]:bg-muted">
             <button type="button" onClick={() => onSelect(node.id)} aria-current={node.id === activeId ? 'true' : undefined} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2.5 text-left" title={`Jump to ${node.data.name}`}>
               <MapPin className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{node.data.name}</span>
-              <span className="text-[10px] text-muted-foreground">{node.data.columns.length}</span>
+              <span className="text-xs text-muted-foreground">{node.data.columns.length}</span>
             </button>
             {onEdit && <Button type="button" variant="ghost" size="icon-sm" onClick={() => onEdit(node.id)} title={`Edit ${node.data.name} properties`} aria-label={`Edit ${node.data.name} properties`}>
               <Pencil className="size-3.5" />

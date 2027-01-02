@@ -20,6 +20,8 @@ export interface SearchableSelectProps<T> {
   getItemLabel: (item: T) => string;
   filterItem: (item: T, query: string) => boolean;
   onOpen?: () => void;
+  /** The name of the field; the chosen item is read after it. */
+  'aria-label'?: string;
 }
 
 export function SearchableSelect<T>({
@@ -35,6 +37,7 @@ export function SearchableSelect<T>({
   getItemLabel,
   filterItem,
   onOpen,
+  'aria-label': label,
 }: SearchableSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -128,21 +131,22 @@ export function SearchableSelect<T>({
         maxHeight: DROPDOWN_MAX_H,
         zIndex: 1100,
       }}
-      className="rounded-lg border bg-popover shadow-md overflow-hidden flex flex-col"
+      className="rounded-lg border bg-popover shadow-float overflow-hidden flex flex-col"
     >
-      <div className="flex items-center border-b border-border/50 px-2 shrink-0">
-        <Search className="w-3.5 h-3.5 text-muted-foreground/50 shrink-0" />
+      <div className="flex items-center border-b border-border px-2 shrink-0">
+        <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
         <Input
+          aria-label={searchPlaceholder}
           ref={inputRef}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={searchPlaceholder}
-          className="h-8 border-0 bg-transparent text-[11px] focus-visible:ring-0 focus-visible:ring-offset-0 px-2"
+          className="h-8 border-0 bg-transparent text-xs focus-visible:ring-0 focus-visible:ring-offset-0 px-2"
         />
       </div>
       <div ref={listRef} className="overflow-y-auto custom-scrollbar py-1">
         {filtered.length === 0 ? (
-          <div className="px-3 py-2 text-[11px] text-muted-foreground text-center">
+          <div className="px-3 py-2 text-xs text-muted-foreground text-center">
             {emptyMessage}
           </div>
         ) : (
@@ -155,7 +159,7 @@ export function SearchableSelect<T>({
                 onClick={() => select(item)}
                 data-selected={isSelected ? '' : undefined}
                 className={cn(
-                  "w-full text-left px-3 py-1.5 text-[11px] hover:bg-accent transition-colors",
+                  "w-full text-left px-3 py-1.5 text-xs hover:bg-accent transition-colors",
                   isSelected && "bg-accent font-semibold",
                 )}
               >
@@ -181,20 +185,23 @@ export function SearchableSelect<T>({
           return !v;
         })}
         disabled={disabled}
+        aria-label={label && `${label}: ${selectedLabel ? getItemLabel(selectedLabel) : placeholder}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         className={cn(
-          "flex h-8 w-full items-center justify-between rounded-md border border-border/50 bg-background/50 px-2 text-[11px] font-medium whitespace-nowrap transition-all outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-8 w-full items-center justify-between rounded-md border border-border bg-card px-2 text-xs font-medium whitespace-nowrap transition outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
           "focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary/20",
           "hover:border-border",
-          !value && "text-muted-foreground/50",
+          !value && "text-muted-foreground",
           className,
         )}
       >
-        <span className={cn('min-w-0 flex-1 truncate text-left', !value && 'text-muted-foreground/50')}>
+        <span className={cn('min-w-0 flex-1 truncate text-left', !value && 'text-muted-foreground')}>
           {selectedLabel ? getItemLabel(selectedLabel) : placeholder}
         </span>
         {open && above
-          ? <ChevronUp className="size-3 text-muted-foreground/60" />
-          : <ChevronDown className="size-3 text-muted-foreground/60" />
+          ? <ChevronUp className="size-3 text-muted-foreground" />
+          : <ChevronDown className="size-3 text-muted-foreground" />
         }
       </button>
       {createPortal(dropdown, document.body)}

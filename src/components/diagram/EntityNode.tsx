@@ -41,18 +41,19 @@ export const NOTES_COMPANION_ENTITY_EDIT_EVENT = 'erdbpro:notes-companion-edit-e
 interface ColumnRowProps {
   col: any;
   borderColor: string;
-  typeColor: string;
   hideHandles?: boolean;
   onDoubleClick?: (event: React.MouseEvent) => void;
 }
 
 // ERD-007.3: connection points show faintly on the whole table under the cursor (or selected) so they can be found,
 // and fully on the hovered row; they are big enough to grab.
-const handleBaseClass = '!w-3 !h-3 !border-2 !border-background cursor-crosshair opacity-0 transition-opacity duration-150 group-hover/table:!opacity-50 in-[.selected]:!opacity-50 group-hover:!opacity-100 group-focus-within:!opacity-100';
+const handleBaseClass = '!w-3 !h-3 !border-2 !border-card cursor-crosshair opacity-0 transition-opacity duration-150 group-hover/table:!opacity-50 in-[.selected]:!opacity-50 group-hover:!opacity-100 group-focus-within:!opacity-100';
+
+const DIFF_BORDER = { new: 'border-success', deleted: 'border-destructive', modified: 'border-warning' };
 
 const HANDLE_HINT = 'Drag to a column of another table to link them';
 
-const EntityColumnRow = memo(({ col, borderColor, typeColor, hideHandles, onDoubleClick }: ColumnRowProps) => {
+const EntityColumnRow = memo(({ col, borderColor, hideHandles, onDoubleClick }: ColumnRowProps) => {
   const isFk = col._is_fk;
   const diffState = col.diffState as 'new' | 'deleted' | undefined;
 
@@ -65,14 +66,14 @@ const EntityColumnRow = memo(({ col, borderColor, typeColor, hideHandles, onDoub
   }), [borderColor]);
 
   const rowBgClass = useMemo(() => {
-    if (diffState === 'new') return 'bg-emerald-500/10 hover:bg-emerald-500/15 border-b border-emerald-500/20';
-    if (diffState === 'deleted') return 'bg-red-500/10 hover:bg-red-500/15 line-through opacity-50 border-b border-red-500/20';
-    return 'border-border/50 hover:bg-muted';
+    if (diffState === 'new') return 'bg-success/10 hover:bg-success/15 border-b border-success/30';
+    if (diffState === 'deleted') return 'bg-destructive/10 hover:bg-destructive/15 line-through opacity-50 border-b border-destructive/30';
+    return 'border-border hover:bg-muted';
   }, [diffState]);
 
   return (
     <div
-      className={cn("erd-column-row group relative px-3 py-2 flex items-center justify-between transition-colors border-b last:border-b-0", rowBgClass)}
+      className={cn("erd-column-row group relative px-3 py-2 flex items-center justify-between transition-colors border-b last:rounded-b-tile last:border-b-0", rowBgClass)}
       title={col.comment || undefined}
       onDoubleClick={onDoubleClick}
     >
@@ -96,8 +97,8 @@ const EntityColumnRow = memo(({ col, borderColor, typeColor, hideHandles, onDoub
         <span className={cn(
           "text-sm font-medium", 
           col.is_pk ? "text-foreground" : "text-foreground/80",
-          diffState === 'new' && "text-emerald-400 font-semibold",
-          diffState === 'deleted' && "text-red-400/80 line-through"
+          diffState === 'new' && "text-success font-semibold",
+          diffState === 'deleted' && "text-destructive line-through"
         )}>
           {diffState === 'new' ? `+ ${col.name}` : diffState === 'deleted' ? `- ${col.name}` : col.name}
         </span>
@@ -105,19 +106,19 @@ const EntityColumnRow = memo(({ col, borderColor, typeColor, hideHandles, onDoub
 
       <div className="flex flex-col items-end gap-0.5 max-w-35">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-mono font-semibold" style={{ color: diffState === 'new' ? '#10b981' : diffState === 'deleted' ? '#ef4444' : typeColor }}>
+          <span className={cn("text-xs font-mono", diffState === 'new' ? "text-success" : diffState === 'deleted' ? "text-destructive" : "text-muted-foreground")}>
             {formatColumnType(col.type, col.max_length, col.numeric_precision, col.numeric_scale).toLowerCase()}
           </span>
           {col.comment && <MessageSquare className="w-3 h-3 text-muted-foreground" />}
           {(col.is_pk || isFk) && (
             <div className="flex items-center gap-1">
-              {col.is_pk && <span className="text-[10px] font-bold text-foreground/40 uppercase tracking-tighter">pk</span>}
-              {isFk && <span className="text-[10px] font-bold text-foreground/40 uppercase tracking-tighter">fk</span>}
+              {col.is_pk && <span className="text-xs font-bold text-muted-foreground uppercase">pk</span>}
+              {isFk && <span className="text-xs font-bold text-muted-foreground uppercase">fk</span>}
             </div>
           )}
         </div>
         {col.type.toUpperCase() === 'ENUM' && col.enum_values && (
-          <span className="font-mono italic text-right leading-tight wrap-break-word max-w-full text-[8.5px] text-muted-foreground">
+          <span className="font-mono italic text-right leading-tight wrap-break-word max-w-full text-xs text-muted-foreground">
             ({col.enum_values})
           </span>
         )}
@@ -190,41 +191,36 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
 
   const diffState = data.diffState as 'new' | 'deleted' | 'modified' | undefined;
 
-  const { borderColor, headerBg, typeColor } = useMemo(() => {
+  const { borderColor, headerBg } = useMemo(() => {
     if (diffState === 'new') {
       return {
-        borderColor: '#10b981',
-        headerBg: 'rgba(16, 185, 129, 0.15)',
-        typeColor: '#10b981',
+        borderColor: 'var(--success)',
+        headerBg: 'color-mix(in oklab, var(--success) 15%, transparent)',
       };
     }
     if (diffState === 'deleted') {
       return {
-        borderColor: '#ef4444',
-        headerBg: 'rgba(239, 68, 68, 0.15)',
-        typeColor: '#ef4444',
+        borderColor: 'var(--destructive)',
+        headerBg: 'color-mix(in oklab, var(--destructive) 15%, transparent)',
       };
     }
     if (diffState === 'modified') {
       return {
-        borderColor: '#f59e0b',
-        headerBg: 'rgba(245, 158, 11, 0.15)',
-        typeColor: '#f59e0b',
+        borderColor: 'var(--warning)',
+        headerBg: 'color-mix(in oklab, var(--warning) 15%, transparent)',
       };
     }
     return {
       borderColor: data.color,
       headerBg: `${data.color}20`,
-      typeColor: data.color,
     };
   }, [data.color, diffState]);
 
   const containerClasses = useMemo(() => cn(
-    "group/table bg-card text-foreground rounded-lg border-2 min-w-[220px] erd-node-container",
-    selected && "ring-2 ring-primary/50",
-    diffState === 'new' && "shadow-[0_0_20px_rgba(16,185,129,0.35)] border-emerald-500/50",
-    diffState === 'deleted' && "opacity-40 shadow-[0_0_15px_rgba(239,68,68,0.25)] border-red-500/50",
-    diffState === 'modified' && "shadow-[0_0_20px_rgba(245,158,11,0.3)] border-amber-500/50"
+    "group/table bg-card text-foreground rounded-tile border min-w-[220px] erd-node-container",
+    diffState ? DIFF_BORDER[diffState] : "border-node-line",
+    selected && "border-info ring-1 ring-info",
+    diffState === 'deleted' && "opacity-40"
   ), [selected, diffState]);
 
   const sortedColumns = useMemo(() => 
@@ -240,11 +236,11 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
       {!data.isDiffMode && <div className="absolute -right-1 -top-1 z-20"><CommentMarker anchor={{ type: 'table', id }} /></div>}
       <div
         className={containerClasses}
-        style={{ borderColor: borderColor, overflow: 'visible' }}
+        style={{ overflow: 'visible' }}
       >
         <div 
-          className="px-3 py-2 flex items-center justify-between border-b-2 cursor-pointer group/header"
-          style={{ backgroundColor: headerBg, borderColor: borderColor }}
+          className="px-3 py-2 flex items-center justify-between rounded-t-tile border-b border-node-line cursor-pointer group/header"
+          style={{ backgroundColor: headerBg }}
           onDoubleClick={isReadOnly ? undefined : handleEdit}
           title={editHint}
         >
@@ -252,24 +248,24 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
             <Database className="w-4 h-4 transition-transform group-hover/header:rotate-12" style={{ color: borderColor }} />
             <span className={cn(
               "font-bold text-sm",
-              diffState === 'deleted' && "line-through text-red-400"
+              diffState === 'deleted' && "line-through text-destructive"
             )}>
               {data.name}
             </span>
             {diffState === 'new' && (
-              <span className="px-1 py-0.5 text-[8px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded uppercase tracking-wider">NEW</span>
+              <span className="px-1 py-0.5 text-xs font-bold bg-success/10 text-success border border-success/30 rounded-sm uppercase">NEW</span>
             )}
             {diffState === 'deleted' && (
-              <span className="px-1 py-0.5 text-[8px] font-bold bg-red-500/20 text-red-400 border border-red-500/30 rounded uppercase tracking-wider">DEL</span>
+              <span className="px-1 py-0.5 text-xs font-bold bg-destructive/10 text-destructive border border-destructive/30 rounded-sm uppercase">DEL</span>
             )}
             {diffState === 'modified' && (
-              <span className="px-1 py-0.5 text-[8px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded uppercase tracking-wider">MOD</span>
+              <span className="px-1 py-0.5 text-xs font-bold bg-warning/10 text-warning border border-warning/30 rounded-sm uppercase">MOD</span>
             )}
           </div>
           
           {!isNotesCompanion && (!isReadOnly || (isViewOnly && Boolean(comments) && !data.isDiffMode && !isProductionDb)) && (
             <DropdownMenu>
-              <DropdownMenuTrigger 
+              <DropdownMenuTrigger aria-label={`Actions for table ${data.name}`} 
                 className="nodrag nopan p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors focus:outline-none"
                 onPointerDown={(e) => e.stopPropagation()}
                 onPointerUp={(e) => e.stopPropagation()}
@@ -327,7 +323,6 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
               key={col.id}
               col={col}
               borderColor={borderColor}
-              typeColor={typeColor}
               hideHandles={isProductionDb}
               onDoubleClick={isReadOnly ? undefined : handleEdit}
             />

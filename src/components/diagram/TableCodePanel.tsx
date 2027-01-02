@@ -5,7 +5,7 @@ import { sql as sqlLang } from '@codemirror/lang-sql';
 import { php } from '@codemirror/lang-php';
 import { javascript } from '@codemirror/lang-javascript';
 import { go } from '@codemirror/lang-go';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { codeEditorTheme } from '@/lib/codemirror-theme';
 import { Check, Copy, Download, FileCode } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Entity } from '@/types';
@@ -22,7 +22,6 @@ import {
   generateTypeScript,
   generateZod,
 } from '@/lib/sql-generator';
-import { goHighlightExtensions } from '@/lib/codemirror-go-highlight';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { cn } from '@/lib/utils';
 
@@ -105,12 +104,12 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
     switch (currentLanguage) {
       case 'sql': return [sqlLang()];
       case 'php': return [php()];
-      case 'go': return [go(), ...goHighlightExtensions(resolvedTheme)];
+      case 'go': return [go()];
       case 'typescript':
       case 'prisma': return [javascript({ typescript: true })];
       default: return [];
     }
-  }, [currentLanguage, mode, resolvedTheme]);
+  }, [currentLanguage, mode]);
 
   const copyCode = async () => {
     await navigator.clipboard.writeText(mode === 'dbml' ? generatedDbml : currentCode);
@@ -180,22 +179,22 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
             editable={!dbmlReadOnly}
             readOnly={dbmlReadOnly}
             extensions={extensions}
-            theme={resolvedTheme === 'dark' ? oneDark : undefined}
+            theme={codeEditorTheme(resolvedTheme)}
             height="100%"
             basicSetup={{ lineNumbers: true, foldGutter: false }}
             className="h-full text-[13px] text-foreground/90"
           />
         </div>
         {dbmlReadOnly ? (
-          <div className="flex shrink-0 justify-end border-t border-border bg-muted/20 p-3">
+          <div className="flex shrink-0 justify-end border-t border-border bg-muted/50 p-3">
             <Button variant="outline" onClick={copyCode}>
-              {copied ? <Check className="mr-2 size-3.5 text-green-500" /> : <Copy className="mr-2 size-3.5" />}
+              {copied ? <Check className="mr-2 size-3.5 text-success" /> : <Copy className="mr-2 size-3.5" />}
               {copied ? 'Copied' : 'Copy'}
             </Button>
           </div>
         ) : <>
           <div className="min-h-8 px-4 py-2 text-xs text-destructive">{dbmlValidation.error}</div>
-          <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-muted/20 p-3">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-muted/50 p-3">
             <Button variant="outline" onClick={() => setDbmlValue(generatedDbml)}>Reset</Button>
             <Button onClick={applyDbml} disabled={!!dbmlValidation.error || !hasChanges}>Apply DBML</Button>
           </div>
@@ -217,7 +216,7 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
                 setActiveFormat(category.formats[0].id);
               }}
               className={cn(
-                'rounded-md px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap',
+                'rounded-md px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap',
                 activeCategory === category.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -233,7 +232,7 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
               onClick={() => setActiveFormat(format.id)}
               className={cn(
                 'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap',
-                activeFormat === format.id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                activeFormat === format.id ? 'bg-card text-foreground shadow-segment' : 'text-muted-foreground hover:text-foreground',
               )}
             >
               <FileCode className="size-3.5" />
@@ -246,17 +245,17 @@ export default function TableCodePanel({ entity, mode, onUpdateEntity, dbmlReadO
         <CodeMirror
           value={currentCode}
           extensions={extensions}
-          theme={resolvedTheme === 'dark' ? oneDark : undefined}
+          theme={codeEditorTheme(resolvedTheme)}
           readOnly
           height="100%"
           basicSetup={{ lineNumbers: true, foldGutter: false, highlightActiveLine: false }}
           className="h-full text-[13px] text-foreground/90"
         />
       </div>
-      <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-muted/20 p-3">
+      <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-muted/50 p-3">
         <Button variant="outline" onClick={downloadCode}><Download className="mr-2 size-3.5" />Download</Button>
         <Button variant="outline" onClick={copyCode}>
-          {copied ? <Check className="mr-2 size-3.5 text-green-500" /> : <Copy className="mr-2 size-3.5" />}
+          {copied ? <Check className="mr-2 size-3.5 text-success" /> : <Copy className="mr-2 size-3.5" />}
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>

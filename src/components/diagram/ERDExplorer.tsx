@@ -61,7 +61,7 @@ export function ERDExplorer({ nodes, edges, state, onChange, editing, onHighligh
     <aside
       aria-label="Explorer"
       className={cn(
-        'nowheel absolute left-[4.5rem] top-3 bottom-3 z-20 flex w-[300px] max-w-[calc(100%-5.5rem)] flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-2xl',
+        'nowheel absolute left-[4.5rem] top-3 bottom-3 z-20 flex w-[300px] max-w-[calc(100%-5.5rem)] flex-col overflow-hidden rounded-2xl border bg-popover text-popover-foreground shadow-float',
         // Phones: the toolbar runs along the top, so the Explorer sits below it across the canvas.
         'max-md:left-2 max-md:right-2 max-md:top-20 max-md:w-auto max-md:max-w-none',
       )}
@@ -96,7 +96,7 @@ export function ERDExplorer({ nodes, edges, state, onChange, editing, onHighligh
                 <button type="button" onClick={() => onChange({ editingEdgeId: null })} className="flex shrink-0 items-center gap-1 font-medium text-muted-foreground hover:text-foreground">
                   <ArrowLeft className="size-3.5" /> Relationships
                 </button>
-                <span className="text-muted-foreground/50">/</span>
+                <span className="text-muted-foreground">/</span>
                 <span className="truncate font-mono font-medium text-foreground" title={editingRow ? relationshipLabel(editingRow) : undefined}>
                   {editingRow ? relationshipLabel(editingRow) : 'Relationship'}
                 </span>
@@ -119,7 +119,7 @@ export function ERDExplorer({ nodes, edges, state, onChange, editing, onHighligh
             onEdit={editing ? id => { onChange({ activeRelationshipId: id, editingEdgeId: id }); onHighlight({ type: 'relationship', id }); } : undefined} />
         )}
       </div>
-      <p className="shrink-0 border-t px-3 py-2 text-[11px] text-muted-foreground">
+      <p className="shrink-0 border-t px-3 py-2 text-xs text-muted-foreground">
         {editing ? 'Click a row to highlight it on the canvas · ✎ to edit' : 'Click a row to highlight it on the canvas'}
       </p>
     </aside>

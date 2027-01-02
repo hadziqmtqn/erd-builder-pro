@@ -424,7 +424,7 @@ export function ERDCommentsProvider({ config, children }: { config: ERDCommentsC
       }}>
         <PopoverContent anchor={anchorElement} side="right" align="start" sideOffset={12} className="z-200 flex max-h-[min(380px,70vh)] w-[min(300px,calc(100vw-24px))] flex-col gap-0 overflow-hidden p-0" aria-label="Comments">
           {activeThread && <div className="absolute right-1.5 top-1.5 z-10"><DropdownMenu>
-              <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="size-5" aria-label="Comment thread actions"><MoreHorizontal aria-hidden="true" className="size-3.5" /></Button>} />
+              <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="size-7" aria-label="Comment thread actions"><MoreHorizontal aria-hidden="true" className="size-3.5" /></Button>} />
               <DropdownMenuContent align="end" className="w-48" positionerClassName="z-[210]">
                 <DropdownMenuItem onClick={() => void changeStatus()} disabled={sending}>
                   {activeThread.status === 'open' ? <CheckCircle2 aria-hidden="true" /> : <RotateCcw aria-hidden="true" />}
@@ -451,18 +451,18 @@ export function ERDCommentsProvider({ config, children }: { config: ERDCommentsC
                   </div>}
                   <div className="space-y-2.5">
               {messages.map((message, index) => <div key={message.id} className="flex gap-2">
-                <CommentAvatar name={message.authorName} className="size-5 text-[10px]" />
+                <CommentAvatar name={message.authorName} className="size-5 text-xs" />
                 <div className="min-w-0 flex-1">
                   <div className={`flex min-w-0 items-baseline gap-2${index === 0 && activeThread ? ' pr-6' : ''}`}>
                     <span className="truncate text-xs font-semibold">{message.authorName}</span>
-                    <time className="shrink-0 text-[11px] text-muted-foreground" dateTime={message.createdAt} title={messageTime(message.createdAt)}>{shortCommentTime(message.createdAt)}</time>
-                    {message.authorId === config.userId && editingMessageId !== message.id && <button type="button" className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground hover:underline" onClick={() => startEditing(message)}>Edit</button>}
+                    <time className="shrink-0 text-xs text-muted-foreground" dateTime={message.createdAt} title={messageTime(message.createdAt)}>{shortCommentTime(message.createdAt)}</time>
+                    {message.authorId === config.userId && editingMessageId !== message.id && <button type="button" className="shrink-0 text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => startEditing(message)}>Edit</button>}
                   </div>
                   {editingMessageId === message.id ? (
-                    <form onSubmit={saveEdit} className="mt-1 flex items-end gap-1 rounded-md border bg-background px-2 py-1 focus-within:border-ring">
+                    <form onSubmit={saveEdit} className="mt-1 flex items-end gap-1 rounded-md border bg-card px-2 py-1 focus-within:border-ring">
                       <textarea data-comment-draft ref={editTextarea} rows={1} maxLength={4000} value={editDraft} onChange={(event) => { setEditDraft(event.target.value); resizeTextarea(event.target); }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} className="min-w-0 max-h-[120px] min-h-5 flex-1 resize-none bg-transparent text-xs outline-none" aria-label="Edit comment" />
-                      <button type="button" aria-label="Cancel edit" disabled={sending} onClick={() => { setEditingMessageId(null); setEditDraft(''); }} className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground disabled:opacity-40"><X aria-hidden="true" className="size-3" /></button>
-                      <button type="submit" aria-label="Save comment" disabled={!editDraft.trim() || sending} className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white disabled:opacity-40"><Check aria-hidden="true" className="size-3" /></button>
+                      <button type="button" aria-label="Cancel edit" disabled={sending} onClick={() => { setEditingMessageId(null); setEditDraft(''); }} className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground disabled:opacity-40"><X aria-hidden="true" className="size-3" /></button>
+                      <button type="submit" aria-label="Save comment" disabled={!editDraft.trim() || sending} className="flex size-7 shrink-0 items-center justify-center rounded-full bg-info text-background disabled:opacity-40"><Check aria-hidden="true" className="size-3" /></button>
                     </form>
                   ) : <p className="whitespace-pre-wrap wrap-break-word text-xs leading-snug">{message.body}</p>}
                 </div>
@@ -472,13 +472,13 @@ export function ERDCommentsProvider({ config, children }: { config: ERDCommentsC
               </MessageScrollerViewport>
             </MessageScroller>
           </MessageScrollerProvider>}
-          <form onSubmit={submit} className={`mx-2 mb-2 flex shrink-0 items-end gap-1.5 rounded-md border bg-background px-2 py-1 focus-within:border-ring ${loading || messages.length > 0 ? 'mt-0' : 'mt-2'}`}>
+          <form onSubmit={submit} className={`mx-2 mb-2 flex shrink-0 items-end gap-1.5 rounded-md border bg-card px-2 py-1 focus-within:border-ring ${loading || messages.length > 0 ? 'mt-0' : 'mt-2'}`}>
             <label className="sr-only" htmlFor={replyId}>Write a comment</label>
             <textarea data-comment-draft ref={textarea} id={replyId} rows={1} maxLength={4000} value={draft} disabled={loading || threadResolved || sending} onChange={(event) => {
               setDraft(event.target.value);
               resizeTextarea(event.target);
             }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={threadResolved ? 'Reopen thread to comment…' : messages.length ? 'Reply…' : 'Add a comment…'} className="min-w-0 max-h-[120px] min-h-5 flex-1 resize-none bg-transparent text-xs outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60" />
-            <button type="submit" aria-label="Send comment" disabled={!draft.trim() || loading || threadResolved || sending} className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white disabled:opacity-40"><ArrowUp aria-hidden="true" className="size-3" /></button>
+            <button type="submit" aria-label="Send comment" disabled={!draft.trim() || loading || threadResolved || sending} className="flex size-7 shrink-0 items-center justify-center rounded-full bg-info text-background disabled:opacity-40"><ArrowUp aria-hidden="true" className="size-3" /></button>
           </form>
           {error ? <p role="alert" className="px-3 pb-2 text-xs text-destructive">{error}</p> : null}
         </PopoverContent>
@@ -546,20 +546,20 @@ export function CommentMarker({ anchor }: { anchor: CommentAnchor }) {
   const resolved = marker?.status === 'resolved';
   return <HoverCard openDelay={180} closeDelay={100}>
     <HoverCardTrigger asChild>
-      <button ref={element} type="button" className={`nodrag nopan flex h-4 min-w-4 items-center justify-center rounded-full border-0 px-1 text-[9px] font-bold leading-none shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 ${resolved ? 'bg-foreground text-background hover:opacity-80 focus-visible:outline-foreground' : 'bg-sky-500 text-white hover:bg-sky-600 focus-visible:outline-sky-500 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300'}`} aria-label={`${ANCHOR_LABEL[anchor.type]} comments${resolved ? ', resolved' : count ? `, ${count} unread` : ''}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); comments.open(anchor); }}>
-        {resolved ? <Check aria-hidden="true" className="size-2.5 stroke-[3]" /> : count > 0 ? (count > 3 ? '3+' : count) : <span className="sr-only">Comments</span>}
+      <button ref={element} type="button" className={`nodrag nopan flex h-5 min-w-4 items-center justify-center rounded-full border-0 px-1 text-xs font-bold leading-none focus-visible:outline-2 focus-visible:outline-offset-2 ${resolved ? 'bg-foreground text-background hover:opacity-80 focus-visible:outline-foreground' : 'bg-info text-background hover:bg-info/85 focus-visible:outline-info'}`} aria-label={`${ANCHOR_LABEL[anchor.type]} comments${resolved ? ', resolved' : count ? `, ${count} unread` : ''}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); comments.open(anchor); }}>
+        {resolved ? <Check aria-hidden="true" className="size-2.5" /> : count > 0 ? (count > 3 ? '3+' : count) : <span className="sr-only">Comments</span>}
       </button>
     </HoverCardTrigger>
     {!active && marker?.rootMessage && <HoverCardPortal><HoverCardContent side="right" sideOffset={8} className="w-[min(18rem,calc(100vw-1rem))] p-2.5" aria-label="Comment preview">
       <div className="flex gap-2">
-        <CommentAvatar name={marker.rootMessage.authorName} className="size-5 text-[10px]" />
+        <CommentAvatar name={marker.rootMessage.authorName} className="size-5 text-xs" />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
             <span className="truncate text-xs font-semibold">{marker.rootMessage.authorName}</span>
-            {marker.rootMessage.createdAt ? <time className="shrink-0 text-[11px] text-muted-foreground" dateTime={marker.rootMessage.createdAt} title={messageTime(marker.rootMessage.createdAt)}>{shortCommentTime(marker.rootMessage.createdAt)}</time> : null}
+            {marker.rootMessage.createdAt ? <time className="shrink-0 text-xs text-muted-foreground" dateTime={marker.rootMessage.createdAt} title={messageTime(marker.rootMessage.createdAt)}>{shortCommentTime(marker.rootMessage.createdAt)}</time> : null}
           </div>
           <p className="line-clamp-3 break-words text-xs leading-snug">{marker.rootMessage.body}</p>
-          {marker.replyCount > 0 ? <p className="mt-1 text-[11px] text-muted-foreground">{marker.replyCount} {marker.replyCount === 1 ? 'reply' : 'replies'}</p> : null}
+          {marker.replyCount > 0 ? <p className="mt-1 text-xs text-muted-foreground">{marker.replyCount} {marker.replyCount === 1 ? 'reply' : 'replies'}</p> : null}
         </div>
       </div>
     </HoverCardContent></HoverCardPortal>}

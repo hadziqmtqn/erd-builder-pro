@@ -121,7 +121,7 @@ export function DiagramEditorRoute() {
   if (!isPublicView && !activeDiagramId) {
     if (id && (!processedUrlRef.current || isERDItemLoading)) {
       return (
-        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+        <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
           <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading diagram...</p>
         </div>
@@ -131,7 +131,7 @@ export function DiagramEditorRoute() {
       return <FileLoadFailed kind="diagram" reason={diagramLoadFailure.reason} onRetry={() => void handleDiagramSelect(id)} />;
     }
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
         <p className="text-sm font-medium text-muted-foreground">Select a diagram to view</p>
       </div>
     );
@@ -153,7 +153,7 @@ export function DiagramEditorRoute() {
 
   if (!show && !isPublicView) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/10">
+      <div className="flex-1 flex flex-col items-center justify-center border rounded-xl bg-muted/50">
         <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
         <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Loading diagram...</p>
       </div>

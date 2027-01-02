@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Check, CheckCircle2, Database, FileText, MessageCircle, MessageSquareText, MoreHorizontal, Network, PenTool, Pencil, Plus, RotateCcw, Send, Trash2, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, MessageCircle, MessageSquareText, MoreHorizontal, Pencil, Plus, RotateCcw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +17,7 @@ import { ReplyBox } from "@/components/comments/ReplyBox";
 import { apiFetch } from "@/lib/api";
 import { fetchWithRetry } from "@/hooks/aiChat/fetchWithRetry";
 import { cn } from "@/lib/utils";
+import { FILE_TYPE_LOOK } from "@/lib/file-type-look";
 import { useFileSession } from '@/contexts/FileSessionContext';
 import { DRAWING_COMMENTS_ENABLED } from "@/lib/fileComments";
 
@@ -116,13 +117,13 @@ function DiscussionComposer({
           value={value}
           onChange={onChange}
           placeholder={placeholder}
-          className="min-h-11! max-h-36 resize-none overflow-y-auto rounded-2xl bg-muted/40 px-3 py-2 pr-12 shadow-none"
+          className="min-h-11! max-h-36 resize-none overflow-y-auto rounded-bubble bg-muted px-3 py-2 pr-12 shadow-none"
           required
         />
         <Button
           type="submit"
           size="icon"
-          className="absolute right-1 bottom-1 size-9 rounded-full"
+          className="absolute right-1 bottom-1 size-8.5 rounded-full"
           aria-label={submitLabel}
           disabled={!value.trim() || disabled}
         >
@@ -176,7 +177,7 @@ function DiscussionMessage({ message, canEdit, canDelete = canEdit, editing, edi
 }) {
   const changedElsewhere = message.body !== editOriginalBody;
   return (
-    <div className="group/message relative flex gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-muted/40 focus-within:bg-muted/40">
+    <div className="group/message relative flex gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-muted focus-within:bg-muted/50">
       <CommentAvatar name={message.authorName} className="mt-0.5 size-7" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
@@ -185,7 +186,7 @@ function DiscussionMessage({ message, canEdit, canDelete = canEdit, editing, edi
         </div>
         {editing && canEdit ? (
           <form onSubmit={onSaveEdit} className="mt-1 flex flex-col gap-1.5">
-            <div className="flex items-end gap-1.5 rounded-lg border border-primary/60 bg-background px-2.5 py-1.5 ring-2 ring-primary/20">
+            <div className="flex items-end gap-1.5 rounded-lg border border-primary/60 bg-card px-2.5 py-1.5 ring-2 ring-primary/20">
               <DiscussionTextarea
                 autoFocus
                 onFocus={(event) => { const end = event.currentTarget.value.length; event.currentTarget.setSelectionRange(end, end); }}
@@ -209,7 +210,7 @@ function DiscussionMessage({ message, canEdit, canDelete = canEdit, editing, edi
         )}
       </div>
       {canEdit && !editing && (
-        <div className="absolute -top-3 right-1 z-10 hidden rounded-md border bg-popover shadow-sm group-hover/message:flex group-focus-within/message:flex [@media(hover:none)]:flex">
+        <div className="absolute -top-3 right-1 z-10 hidden rounded-md border bg-popover shadow-pane group-hover/message:flex group-focus-within/message:flex [@media(hover:none)]:flex">
           <Tooltip>
             <TooltipTrigger render={
               <Button type="button" variant="ghost" size="icon-xs" aria-label="Edit message" onClick={onEdit}><Pencil aria-hidden="true" className="size-3.5" /></Button>
@@ -218,7 +219,7 @@ function DiscussionMessage({ message, canEdit, canDelete = canEdit, editing, edi
           </Tooltip>
           {canDelete && <Tooltip>
             <TooltipTrigger render={
-              <Button type="button" variant="ghost" size="icon-xs" className="text-destructive hover:text-destructive" aria-label="Delete message" onClick={onDelete}><Trash2 aria-hidden="true" className="size-3.5" /></Button>
+              <Button type="button" variant="ghost" size="icon-xs" className="text-destructive" aria-label="Delete message" onClick={onDelete}><Trash2 aria-hidden="true" className="size-3.5" /></Button>
             } />
             <TooltipContent side="top">Delete</TooltipContent>
           </Tooltip>}
@@ -451,13 +452,6 @@ function relativeMessageTime(value: string | null): string {
 function featureLabel(value: CollaborationFeatureType | null): string {
   return value === "diagram" ? "ERD" : value === "note" ? "Notes" : value === "drawing" ? "Drawing" : value === "flowchart" ? "Flowchart" : "File";
 }
-
-const featureVisuals: Record<CollaborationFeatureType, { Icon: LucideIcon; className: string }> = {
-  diagram: { Icon: Database, className: "bg-feature-erd/10 text-feature-erd" },
-  note: { Icon: FileText, className: "bg-feature-notes/10 text-feature-notes" },
-  drawing: { Icon: PenTool, className: "bg-feature-drawing/10 text-feature-drawing" },
-  flowchart: { Icon: Network, className: "bg-feature-flowchart/10 text-feature-flowchart" },
-};
 
 const commentAnchors: Record<CollaborationFeatureType, ReadonlySet<DiscussionAnchor["type"]>> = {
   diagram: new Set(["table", "relationship"]),
@@ -1167,7 +1161,7 @@ export function DiscussionsPanel({
             title={isCommentRail ? "Comments" : "Discussions"}
           >
             {isCommentRail ? <MessageCircle aria-hidden="true" /> : <MessageSquareText aria-hidden="true" />}
-            {unreadCount > 0 && <Badge variant="default" className="absolute -right-1 -top-1 h-4 min-w-4 px-1 text-[10px] leading-none">{unreadCount}</Badge>}
+            {unreadCount > 0 && <Badge variant="default" className="absolute -right-1 -top-1 h-5 min-w-4 px-1 text-xs leading-none">{unreadCount}</Badge>}
           </Button>
         }
       />
@@ -1220,7 +1214,7 @@ export function DiscussionsPanel({
           </div>
         </div>
 
-        <div className="shrink-0 border-b border-border/70 px-3 py-2">
+        <div className="shrink-0 border-b border-border px-3 py-2">
           <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
             <TabsList className="mx-auto">
               <TabsTrigger value="discussions">Discussions</TabsTrigger>
@@ -1232,7 +1226,7 @@ export function DiscussionsPanel({
         {screen === "list" && (
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             {activeTab === "discussions" ? (
-              <div className="shrink-0 border-b border-border/70 px-3 py-2">
+              <div className="shrink-0 border-b border-border px-3 py-2">
                 <Tabs value={discussionScope} onValueChange={(value) => setDiscussionScope(value as "file" | "project")} className="w-full">
                   <TabsList className="mx-auto">
                     <TabsTrigger value="file">This File</TabsTrigger>
@@ -1241,11 +1235,11 @@ export function DiscussionsPanel({
                 </Tabs>
               </div>
             ) : isCommentRail ? (
-              <div className="shrink-0 border-b border-border/70 px-3 py-1.5 text-[11px] text-muted-foreground">
+              <div className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
                 Latest messages. Open a card for the full history.
               </div>
             ) : (
-              <div className="shrink-0 border-b border-border/70 px-4 py-2 text-xs text-muted-foreground">
+              <div className="shrink-0 border-b border-border px-4 py-2 text-xs text-muted-foreground">
                 {anchorContext ? `Selected ${anchorContext.type}` : "Select a table or relationship to add a comment."}
               </div>
             )}
@@ -1272,7 +1266,7 @@ export function DiscussionsPanel({
                   <button
                     type="button"
                     key={group.key}
-                    className={cn("w-full border-b border-border/70 px-3 py-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", thread.unread && "bg-primary/5")}
+                    className={cn("w-full border-b border-border px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", thread.unread && "bg-primary/5")}
                     onClick={() => void openCommentGroup(group)}
                   >
                     <span className="flex items-center gap-2">
@@ -1281,31 +1275,31 @@ export function DiscussionsPanel({
                         {thread.unread && <span role="img" aria-label="New activity" className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-primary ring-2 ring-popover" />}
                       </span>
                       <span className="min-w-0 truncate text-xs font-semibold">{authorName}</span>
-                      {thread.status === "resolved" && <CheckCircle2 role="img" aria-label="Resolved" className="size-3.5 shrink-0 text-emerald-500" />}
-                      <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{shortCommentTime(thread.lastMessageAt ?? "")}</span>
+                      {thread.status === "resolved" && <CheckCircle2 role="img" aria-label="Resolved" className="size-3.5 shrink-0 text-success" />}
+                      <span className="ml-auto shrink-0 text-xs text-muted-foreground">{shortCommentTime(thread.lastMessageAt ?? "")}</span>
                     </span>
                     <span className="mt-1 block space-y-0.5 pl-8">
                       {quoted
-                        ? <span className="line-clamp-2 border-l-2 border-yellow-500/70 pl-2 text-xs leading-snug text-muted-foreground">{quoted.length > 50 ? `${quoted.slice(0, 50).trimEnd()}…` : quoted}</span>
-                        : <span className="block truncate text-[11px] text-muted-foreground">{quoted === null ? "Deleted block" : thread.anchorLabel || "Comment"}</span>}
+                        ? <span className="line-clamp-2 border-l-2 border-warning/70 pl-2 text-xs leading-snug text-muted-foreground">{quoted.length > 50 ? `${quoted.slice(0, 50).trimEnd()}…` : quoted}</span>
+                        : <span className="block truncate text-xs text-muted-foreground">{quoted === null ? "Deleted block" : thread.anchorLabel || "Comment"}</span>}
                       {latest && <span className="block truncate text-xs">{latest.body}</span>}
                     </span>
                   </button>
                 );
               })}
               {!loadError && !isCommentRail && threads.map((thread) => {
-                const visual = thread.featureType ? featureVisuals[thread.featureType] : null;
-                const FileIcon = visual?.Icon ?? MessageSquareText;
+                const visual = thread.featureType ? FILE_TYPE_LOOK[thread.featureType] : null;
+                const FileIcon = visual?.icon ?? MessageSquareText;
                 const fileName = thread.contexts[0]?.fileName
                   || (thread.fileId === fileContext.fileId ? fileContext.label : "Project discussion");
                 return (
                   <button
                     type="button"
                     key={thread.id}
-                    className={cn("flex min-h-18 w-full items-center gap-3 border-b border-border/70 px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", thread.unread && "bg-primary/5")}
+                    className={cn("flex min-h-18 w-full items-center gap-3 border-b border-border px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", thread.unread && "bg-primary/5")}
                     onClick={() => void openThread(thread)}
                   >
-                    <span aria-hidden="true" className={cn("relative flex size-10 shrink-0 items-center justify-center rounded-full", visual?.className ?? "bg-muted text-muted-foreground")}>
+                    <span aria-hidden="true" className={cn("relative flex size-10 shrink-0 items-center justify-center rounded-full", visual?.tile ?? "bg-muted text-muted-foreground")}>
                       <FileIcon />
                       {thread.unread && <span aria-hidden="true" className="absolute right-0.5 top-0.5 size-2 rounded-full bg-primary ring-2 ring-popover" />}
                     </span>
@@ -1327,7 +1321,7 @@ export function DiscussionsPanel({
             </div>
             {canStartThread(activeTab, fileContext.featureType, readOnly) && (<TooltipProvider delay={250}>
               <Tooltip>
-                <TooltipTrigger render={<Button type="button" size="icon-lg" className="absolute bottom-4 right-4 z-10 min-h-11 min-w-11 rounded-full shadow-lg" aria-label={activeTab === "comments" ? "Add a comment" : "Start a discussion"} onClick={startCompose}><Plus aria-hidden="true" /></Button>} />
+                <TooltipTrigger render={<Button type="button" size="icon-lg" className="absolute bottom-4 right-4 z-10 min-h-11 min-w-11 rounded-full shadow-float" aria-label={activeTab === "comments" ? "Add a comment" : "Start a discussion"} onClick={startCompose}><Plus aria-hidden="true" /></Button>} />
                 <TooltipContent side="left">{activeTab === "comments" ? "Add a comment" : "Start a discussion"}</TooltipContent>
               </Tooltip>
             </TooltipProvider>)}
@@ -1337,7 +1331,7 @@ export function DiscussionsPanel({
         {screen === "compose" && (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <div className="flex flex-1 flex-col gap-4 p-4">
-              {activeTab === "comments" && <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+              {activeTab === "comments" && <div className="rounded-lg border border-border bg-muted/50 p-3 text-sm">
                 <span className="text-xs uppercase tracking-wide text-muted-foreground">Context</span>
                 <p className="mt-1 font-medium">{`${composeAnchor?.type || "node"} · ${fileContext.label}`}</p>
               </div>}
@@ -1356,7 +1350,7 @@ export function DiscussionsPanel({
                     const quoted = activeThread.anchorId && (isCommentRail || activeThread.fileId === fileContext.fileId) ? anchorPreview?.(activeThread.anchorId) : undefined;
                     if (quoted === null) return <span className="block truncate text-xs text-muted-foreground">Deleted block · {featureLabel(activeThread.featureType ?? "note")}</span>;
                     return quoted
-                      ? <p className="line-clamp-2 border-l-2 border-yellow-500/70 pl-2 text-xs leading-snug text-muted-foreground">{quoted}</p>
+                      ? <p className="line-clamp-2 border-l-2 border-warning/70 pl-2 text-xs leading-snug text-muted-foreground">{quoted}</p>
                       : <span className="block truncate text-xs text-muted-foreground">{activeThread.anchorType === "general" ? "General" : activeThread.anchorType}{activeThread.featureType && ` · ${featureLabel(activeThread.featureType)}`}</span>;
                   })()}
                 </div>
@@ -1371,7 +1365,7 @@ export function DiscussionsPanel({
                   </Tooltip>
                   {activeThread.canDelete && <Tooltip>
                     <TooltipTrigger render={
-                      <Button type="button" variant="ghost" size="icon-xs" className="shrink-0 text-destructive hover:text-destructive" aria-label="Delete thread" onClick={() => setPendingDelete({ type: "thread", threadId: activeThread.id })} disabled={sending}>
+                      <Button type="button" variant="ghost" size="icon-xs" className="shrink-0 text-destructive" aria-label="Delete thread" onClick={() => setPendingDelete({ type: "thread", threadId: activeThread.id })} disabled={sending}>
                         <Trash2 aria-hidden="true" className="size-4" />
                       </Button>
                     } />

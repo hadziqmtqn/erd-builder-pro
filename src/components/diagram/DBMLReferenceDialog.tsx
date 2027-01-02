@@ -1,6 +1,6 @@
 import CodeMirror from '@uiw/react-codemirror';
 import { sql as sqlLang } from '@codemirror/lang-sql';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { codeEditorTheme } from '@/lib/codemirror-theme';
 import {
   Dialog,
   DialogBody,
@@ -83,11 +83,11 @@ export function DBMLReferenceDialog({ open, onOpenChange, resolvedTheme }: DBMLR
               A <code>Ref</code> line keeps the foreign-key column on the left and supports optional delete and update actions.
             </p>
           </div>
-          <div className="rounded-lg overflow-hidden border border-border/50">
+          <div className="rounded-lg overflow-hidden border border-border">
             <CodeMirror
               value={DBML_REFERENCE}
               height="420px"
-              theme={resolvedTheme === 'dark' ? oneDark : undefined}
+              theme={codeEditorTheme(resolvedTheme)}
               extensions={[sqlLang()]}
               editable={false}
               basicSetup={{

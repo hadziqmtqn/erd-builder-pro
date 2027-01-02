@@ -20,7 +20,7 @@ interface ERDTablePopoverProps {
  * (Desktop on macOS, Safari) sometimes dropped its painting while tables under the cursor animated their hover
  * state, so the tables behind showed through the editor (BUG-112).
  */
-export const FLOATING_TABLE_EDITOR_CLASS = 'absolute z-30 h-[min(36rem,calc(100%-1.5rem))] w-96 rounded-xl shadow-2xl transform-gpu';
+export const FLOATING_TABLE_EDITOR_CLASS = 'absolute z-30 h-[min(36rem,calc(100%-1.5rem))] w-96 rounded-2xl shadow-float transform-gpu';
 
 /** Table editor that opens next to its table, or docked beside the canvas when pinned or the pane is wide (ERD-004). */
 export function ERDTablePopover({ entity, floating, onTogglePin, onClose, onBackToExplorer }: ERDTablePopoverProps) {
@@ -36,7 +36,7 @@ export function ERDTablePopover({ entity, floating, onTogglePin, onClose, onBack
         'nowheel nodrag flex flex-col overflow-hidden border bg-popover text-popover-foreground',
         floating
           ? FLOATING_TABLE_EDITOR_CLASS
-          : 'w-85 shrink-0 rounded-xl max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-[min(21.25rem,100%)] max-md:shadow-xl',
+          : 'w-85 shrink-0 rounded-2xl max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-[min(21.25rem,100%)] max-md:shadow-float',
       )}
     >
       <PropertiesPanel

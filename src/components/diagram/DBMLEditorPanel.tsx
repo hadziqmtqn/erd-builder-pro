@@ -5,7 +5,7 @@ import { syncDBMLWithCanvas } from '@/lib/dbml-canvas-sync';
 import { dbmlToERD } from '@/lib/dbml-converter';
 import CodeMirror from '@uiw/react-codemirror';
 import { sql as sqlLang } from '@codemirror/lang-sql';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { codeEditorTheme } from '@/lib/codemirror-theme';
 import { search, openSearchPanel } from '@codemirror/search';
 import { foldService } from '@codemirror/language';
 import { dbmlFoldRange } from './dbml-editor-folding';
@@ -289,13 +289,14 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
 
   return (
     <div className="h-full flex flex-col">
-      <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b bg-muted/20">
+      <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b bg-muted/50">
         <div className="flex items-center gap-2">
           <Database className="size-4 text-primary" />
           <h3 className="text-sm font-semibold tracking-tight">Diagram as text <span className="font-normal text-muted-foreground">(DBML)</span></h3>
         </div>
         <div className="flex items-center gap-1">
           <Button
+            aria-label="DBML Reference"
             variant="ghost"
             size="icon"
             className="size-8"
@@ -312,7 +313,7 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
         <CodeMirror
           value={value}
           height="100%"
-          theme={resolvedTheme === 'dark' ? oneDark : undefined}
+          theme={codeEditorTheme(resolvedTheme)}
           extensions={extensions}
           placeholder={`// DBML (Database Markup Language)\n// Type your schema — live preview on canvas\n\nTable users {\n  id integer [pk]\n  name varchar\n}\n`}
           className="h-full text-sm"
@@ -326,7 +327,7 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
             role="listbox"
             aria-label="DBML suggestions"
             style={{ top: suggestionPosition.top, left: suggestionPosition.left }}
-            className="absolute z-20 max-h-44 w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-lg"
+            className="absolute z-20 max-h-44 w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-float"
           >
             {suggestions.map((suggestion, index) => (
               <button
@@ -335,8 +336,8 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
                 role="option"
                 aria-selected={index === selectedSuggestion}
                 className={cn(
-                  'flex w-full items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-xs',
-                  index === selectedSuggestion ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
+                  'flex w-full items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-left text-xs',
+                  index === selectedSuggestion ? 'bg-accent text-accent-foreground' : 'hover:bg-accent',
                 )}
                 onMouseDown={event => {
                   event.preventDefault();
@@ -344,7 +345,7 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
                 }}
               >
                 <span className="truncate font-mono">{suggestion.label}</span>
-                <span className="shrink-0 text-[10px] text-muted-foreground">{suggestion.detail || suggestion.type}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{suggestion.detail || suggestion.type}</span>
               </button>
             ))}
           </div>
