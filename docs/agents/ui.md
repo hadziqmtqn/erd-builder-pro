@@ -58,6 +58,14 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - `useSidebarLists` keeps the pinned files and the file count of each Project up to date. After a change to a file that no page load follows, call `reportFileEdit()`.
 - A list of a user or a Team goes through `ScopedLoader`, so it never shows the files of the workspace that was open before.
 
+## Connections and New DB Client (ERD-014.10)
+
+- `NewDbClientDialog` (`src/components/db-connect/`) is the only place where a connection is chosen, added, edited and deleted. Open it with `handleOpenCreateDocument('db-client')`, only where `isInstalledApp()` is true: no other server has DB Client, so nothing may ask for connections there (BUG-226).
+- The interface says "connection" for a saved server or SQLite file. "Account" is only its name in the code, the API and the database.
+- `useNewDbClient` holds the steps. A connection is saved only after it connected, and an answer counts only while nothing else was asked for and the dialog is open. Use `begin()` for a new request, or a late answer changes what is on screen now.
+- The text of a problem comes from `connection-problems.ts`, chosen with the `reason` of the server (`server/lib/db-connectors/connection-problem.ts`). What the driver said is only the small last line, without the user and password of an address.
+- A new SQLite file becomes a connection and a DB Client in one step, and the connection goes again when that fails (BUG-137). A database that was added for a DB Client that could not be made goes again too, unless something else uses it. Deleting a connection also deletes its DB Clients, the ones in the Trash too, so the dialog names each of them first (BUG-223).
+
 ## Screens before the app opens (ERD-014.23)
 
 - Login, Cloud sign-in, linking, the required password change, the MCP consent and a failed start are one card: `EntryPage`, `EntryCard` and `EntryForm` in `src/components/entry/`, with `EntryField`, `PasswordField` and `EntrySubmit`. Use the same parts for Setup (ERD-014.4).

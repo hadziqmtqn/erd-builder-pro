@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, ChevronDown, Loader2, Lock, Plus } from 'lucide-react';
 
-import { DBConnectPanel } from '@/components/db-connect/DBConnectPanel';
 import { NewFileMenu } from '@/components/file-tabs/NewFileMenu';
 import { NEW_FILE_NAME, type NewFileType } from '@/components/file-tabs/types';
 import { EditFileDialog } from '@/components/modals/EditFileDialog';
@@ -41,7 +40,7 @@ export function ProjectFilesRoute() {
   const { user, isGuest } = useAuth();
   const {
     projects, isProjectsLoading, isOnline, setBreadcrumbLabel,
-    handleSidebarNoteCreate, handleSidebarDiagramCreate, handleSidebarFlowchartCreate, handleSidebarDrawingCreate,
+    handleSidebarNoteCreate, handleSidebarDiagramCreate, handleSidebarFlowchartCreate, handleSidebarDrawingCreate, handleOpenCreateDocument,
   } = useWorkspace();
   const isPhone = useIsMobile();
   const [view, setView] = useFilesView();
@@ -69,7 +68,6 @@ export function ProjectFilesRoute() {
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<ListedFile | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [isDbPanelOpen, setIsDbPanelOpen] = useState(false);
   const actionsOf = useListedFileActions(setEditing);
 
   const { data, total, counts, locked, isFirstLoad, hasFailed } = useProjectFilePage({ projectId, type, page, perPage, q }, `${attempt}:${trashVersion}:${fileEdits}`);
@@ -114,13 +112,16 @@ export function ProjectFilesRoute() {
     const createFile = { notes: handleSidebarNoteCreate, erd: handleSidebarDiagramCreate, flowchart: handleSidebarFlowchartCreate, drawings: handleSidebarDrawingCreate }[fileType];
     try { await createFile(NEW_FILE_NAME[fileType], projectId); } finally { setIsCreating(false); }
   };
+  // A DB Client needs a database first, so it opens a dialog (ERD-014.10).
+  const newDbClient = isInstalledApp() ? () => handleOpenCreateDocument('db-client') : undefined;
+  const canOpenMenu = isOnline || newDbClient !== undefined;
   const newFileMenu = (trigger: ReactElement) =>
-    <NewFileMenu projectName={projectName ?? 'this project'} isCreating={isCreating} locked={locked} onCreate={fileType => void create(fileType)} trigger={trigger} />;
+    <NewFileMenu projectName={projectName ?? 'this project'} isCreating={isCreating} canCreate={isOnline} locked={locked} onCreate={fileType => void create(fileType)} onNewDbClient={newDbClient} trigger={trigger} />;
   // The server refuses a new file from a Viewer, and from a creator that a Manager limited (BUG-056).
   const isLimited = isLimitedCreator(project, user?.id, isGuest);
   const canAdd = !isUnassigned && project !== null && role !== 'viewer' && !isLimited;
   const newFileButton = (className: string) => newFileMenu(
-    <Button size="lg" disabled={!isOnline} className={cn('text-sm', className)}>
+    <Button size="lg" disabled={!canOpenMenu} className={cn('text-sm', className)}>
       {isCreating ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}New file<ChevronDown className="size-4" aria-hidden="true" />
     </Button>);
 
@@ -131,20 +132,21 @@ export function ProjectFilesRoute() {
   ];
   const isTypeLocked = type !== 'all' && locked.includes(type);
   const ssoPortalUrl = user?.isSso ? (user.ssoPortalUrl ?? user.sso_portal_url) : null;
-  const openConnections = isInstalledApp() && !isUnassigned ? () => setIsDbPanelOpen(true) : undefined;
   const list = { files, isLoading: isFirstLoad || isPastEnd, actionsOf, onOpen: (file: ListedFile) => navigate(filePath(file)) };
 
   const emptyAction = () => {
-    if (type === 'db-client') return openConnections && <Button onClick={openConnections}>Database connections</Button>;
     if (!canAdd) return null;
-    return type === 'all' ? newFileMenu(<Button disabled={!isOnline}><Plus aria-hidden="true" />New file</Button>)
+    if (type === 'db-client') return <Button onClick={newDbClient}><Plus aria-hidden="true" />New DB Client</Button>;
+    return type === 'all' ? newFileMenu(<Button disabled={!canOpenMenu}><Plus aria-hidden="true" />New file</Button>)
       : <Button disabled={!isOnline || isCreating} onClick={() => void create(type)}><Plus aria-hidden="true" />New {FILES_OF_TYPE[type].one}</Button>;
   };
   const content = () => {
     if (hasFailed) return <FilesFailed onRetry={() => setAttempt(count => count + 1)} />;
     if (!isFirstLoad && files.length === 0) {
       if (q) return <NoFilesFound />;
-      if (total === 0) return <NoFiles title={`No ${FILES_OF_TYPE[type].many} ${isUnassigned ? 'without a project' : 'in this project yet'}`} action={emptyAction()} />;
+      if (total === 0) return <NoFiles title={`No ${FILES_OF_TYPE[type].many} ${isUnassigned ? 'without a project' : 'in this project yet'}`} action={emptyAction()}>
+        {type === 'db-client' && !isUnassigned && 'Open a PostgreSQL, MySQL, or SQLite database to see its tables and data.'}
+      </NoFiles>;
     }
     if (view === 'cards') return <ProjectFileCards {...list} />;
     return isPhone ? <ProjectFileLines {...list} /> : <ProjectFilesTable {...list} columns={shownColumns} />;
@@ -175,7 +177,7 @@ export function ProjectFilesRoute() {
             Files of this type stay saved and come back after an upgrade.
           </NoFiles>
         ) : <>
-          <ProjectFilesToolbar search={search} onSearch={setSearch} view={view} onView={setView} onOpenConnections={openConnections}
+          <ProjectFilesToolbar search={search} onSearch={setSearch} view={view} onView={setView}
             columns={view === 'list' && !isPhone ? { all: columns, shown: shownColumns, onToggle: id => toggle(id) } : null} />
           {isFirstLoad && <p role="status" className="sr-only">Loading the files</p>}
           {content()}
@@ -186,8 +188,6 @@ export function ProjectFilesRoute() {
       {canAdd && isPhone && <div data-bottom-bar className="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20">{newFileButton('shadow-float')}</div>}
 
       <EditFileDialog file={editing} onClose={() => setEditing(null)} />
-      {openConnections && <DBConnectPanel open={isDbPanelOpen} onOpenChange={setIsDbPanelOpen} projects={projects} defaultProjectId={project ? String(project.id) : null}
-        onImportComplete={uid => navigate(`/db-client/${uid}`)} />}
     </div>
   );
 }

@@ -69,8 +69,6 @@ interface RenameDocumentDialogProps {
   fileTypes?: CreateFileType[];
   onViewChange?: (view: string) => void;
   onViewPlans?: () => void;
-  /** DB Client files start from a database connection, managed in its drawer. */
-  onOpenDbConnections?: () => void;
 }
 
 const viewLabel = (v: string) =>
@@ -105,12 +103,10 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
   fileTypes,
   onViewChange,
   onViewPlans,
-  onOpenDbConnections,
 }) => {
   const isCreate = mode === 'create';
   const selectedType = fileTypes?.find((type) => type.value === view);
   const isLockedType = isCreate && Boolean(selectedType?.locked);
-  const isDbClientCreate = isCreate && view === 'db-client';
   const currentProjectId = activeDocument?.project_id ?? activeDocument?.projectId;
   // BUG-056: a Project that takes no new files from this user is not offered, except the one an existing file is in.
   // The API sends response keys in snake_case, so the flag arrives as `can_add_files`.
@@ -166,7 +162,7 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
   }, [isOpen]);
 
   const handleSave = async () => {
-    if (isAddingProject || isCreatingProject || isSubmitting || !newName.trim() || isProjectMissing || isLockedType || isDbClientCreate) return;
+    if (isAddingProject || isCreatingProject || isSubmitting || !newName.trim() || isProjectMissing || isLockedType) return;
 
     if (isCreate) {
       // Keep the dialog and the typed name when creation is refused, e.g. by a file quota (BUG-029).
@@ -295,16 +291,6 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
                   </Button>
                 )}
               </div>
-            ) : isDbClientCreate ? (
-              <div className="rounded-lg border border-border px-3.5 py-3 text-sm">
-                <p className="font-medium">DB Client files start from a database connection</p>
-                <p className="mt-1 text-xs text-muted-foreground">Pick a connection and a database, then choose the project for the new DB Client.</p>
-                {onOpenDbConnections && (
-                  <Button type="button" size="sm" className="mt-3" onClick={() => { handleOpenChange(false); onOpenDbConnections(); }}>
-                    Open database connections
-                  </Button>
-                )}
-              </div>
             ) : (<>
             <Field>
               <FieldLabel htmlFor="rename-input" className="text-xs font-bold uppercase text-muted-foreground px-1">
@@ -423,7 +409,7 @@ export const RenameDocumentDialog: React.FC<RenameDocumentDialogProps> = ({
           <DialogClose render={<Button variant="outline" className="h-8.5" />}>
             Cancel
           </DialogClose>
-          {!isLockedType && !isDbClientCreate && (
+          {!isLockedType && (
             <Button
               disabled={isAddingProject || isCreatingProject || isSubmitting || !newName.trim() || isProjectMissing}
               onClick={handleSave}

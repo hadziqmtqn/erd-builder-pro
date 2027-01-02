@@ -47,7 +47,7 @@ import {
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { apiFetch, isInstalledApp } from '@/lib/api';
 import { searchGuestFiles } from '@/lib/guest-files';
-import { findOrCreateProject, loadSelectableProjects } from '@/lib/project-lookup';
+import { findOrCreateProject, loadSelectableProjects, offeredProjects } from '@/lib/project-lookup';
 import { useAuth } from '@/hooks/useAuth';
 import { useTeams, type TeamSummary } from '@/hooks/useTeams';
 
@@ -79,7 +79,7 @@ import { isFileCreator } from '@/lib/fileOwnership';
 import { useSettledERDCanvas } from '@/contexts/ERDCanvasContext';
 import { getAppPageTitle } from '@/lib/app-page-title';
 import { FILE_TYPES, UNASSIGNED_PROJECT, cloudFeatureLock, openCloudPricing, setCloudPricingPortal } from '@/lib/file-types';
-import { DBConnectPanel } from '@/components/db-connect/DBConnectPanel';
+import { NewDbClientDialog } from '@/components/db-connect/NewDbClientDialog';
 
 // ── Inner component that uses AIAction context ──
 
@@ -205,7 +205,8 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     void refreshTeamScope();
   }, [flushPendingSaves, refreshTeamScope, setRightPanelMode]);
   const teamState = useTeams(isGuest, Boolean(user?.isSso), clearUnavailableTeamScope);
-  const [isDbConnectOpen, setIsDbConnectOpen] = useState(false);
+  // A DB Client starts from a database, so it has its own dialog (ERD-014.10).
+  const isNewDbClientOpen = createDialogOpen && createDialogView === 'db-client' && isInstalledApp();
   const isCloudFeatureLocked = cloudFeatureLock(user, teamState.activeTeam, teamState.activeTeamId, teamState.isAvailable);
   const createFileTypes = FILE_TYPES
     .filter((type) => type.value !== 'db-client' || isInstalledApp())
@@ -216,6 +217,21 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     void loadSelectableProjects(isGuest).then(list => { if (!cancelled) setSelectableProjects(list ?? []); });
     return () => { cancelled = true; };
   }, [createDialogOpen, isGuest, isRenameDialogOpen, teamState.activeTeamId]);
+  /** The Project of this name, made when there is none (BUG-134). */
+  const addProject = async (name: string) => {
+    const { project } = await findOrCreateProject(name, {
+      load: () => loadSelectableProjects(isGuest),
+      fallback: selectableProjects,
+      create: handleSidebarProjectCreate,
+    });
+    if (project) {
+      setSelectableProjects((current) => [
+        project,
+        ...current.filter((item) => String(item.id) !== String(project.id)),
+      ]);
+    }
+    return project;
+  };
   const teamSwitchInProgressRef = useRef(false);
   const handleTeamSelect = useCallback(async (teamId: string | null) => {
     if (teamSwitchInProgressRef.current || teamId === teamState.activeTeamId) return;
@@ -686,7 +702,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
 
         {!isPublicView && (
           <RenameDocumentDialog
-            isOpen={createDialogOpen}
+            isOpen={createDialogOpen && !isNewDbClientOpen}
             onOpenChange={(open) => { setCreateDialogOpen(open); }}
             mode="create"
             view={createDialogView}
@@ -698,24 +714,10 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
             defaultProjectName="General"
             selectedProjectId={renameProjectId}
             setSelectedProjectId={setRenameProjectId}
-            onProjectCreate={async (name) => {
-              const { project } = await findOrCreateProject(name, {
-                load: () => loadSelectableProjects(isGuest),
-                fallback: selectableProjects,
-                create: handleSidebarProjectCreate,
-              });
-              if (project) {
-                setSelectableProjects((current) => [
-                  project,
-                  ...current.filter((item) => String(item.id) !== String(project.id)),
-                ]);
-              }
-              return project;
-            }}
+            onProjectCreate={addProject}
             fileTypes={createFileTypes}
             onViewChange={setCreateDialogView}
             onViewPlans={() => openCloudPricing(ssoPortalUrl)}
-            onOpenDbConnections={() => setIsDbConnectOpen(true)}
             onCreate={(title, projectId) => {
               const viewCb = createDialogView;
               return createInFilePane(projectId, async options => {
@@ -732,12 +734,13 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
         )}
 
         {isInstalledApp() && (
-          <DBConnectPanel
-            open={isDbConnectOpen}
-            onOpenChange={setIsDbConnectOpen}
-            projects={projects}
-            defaultProjectId={projects.find((project: any) => project.uid === selectedWorkspaceUid)?.id?.toString() ?? null}
-            onImportComplete={(uid) => navigate(`/db-client/${uid}`)}
+          <NewDbClientDialog
+            open={isNewDbClientOpen}
+            onOpenChange={setCreateDialogOpen}
+            projects={offeredProjects(selectableProjects, projects)}
+            defaultProjectId={renameProjectId !== 'none' ? renameProjectId
+              : projects.find((project: any) => project.uid === selectedWorkspaceUid)?.id?.toString() ?? null}
+            onProjectCreate={addProject}
           />
         )}
 
