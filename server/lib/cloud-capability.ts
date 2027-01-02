@@ -61,13 +61,17 @@ export function requireCloudCapability(capability: string) {
   };
 }
 
-/** Same rule as requireCloudCapability, for handlers that read several features at once. */
-export async function hasActiveCloudCapability(capability: string): Promise<boolean> {
+/** Same rule as requireCloudCapability, for handlers that read several features at once: it asks for the plan only once. */
+export async function activeCloudCapabilities(): Promise<(capability: string) => boolean> {
   const scope = currentTeamScope();
-  if (!isSsoAuthMode() || scope?.mode !== "team" || !scope.teamId) return true;
+  if (!isSsoAuthMode() || scope?.mode !== "team" || !scope.teamId) return () => true;
   const team = await prisma?.team.findUnique({
     where: { id: scope.teamId },
     select: { status: true, cloudEntitlement: true },
   });
-  return Boolean(team && team.status === "active" && hasCloudCapability(team.cloudEntitlement, team.status, capability));
+  return capability => Boolean(team && team.status === "active" && hasCloudCapability(team.cloudEntitlement, team.status, capability));
+}
+
+export async function hasActiveCloudCapability(capability: string): Promise<boolean> {
+  return (await activeCloudCapabilities())(capability);
 }
