@@ -4,6 +4,7 @@ import { getSsoConfig, isSsoAuthMode } from "../../lib/config.js";
 import { createSession, hashPassword, verifyPassword } from "../../lib/desktop-auth.js";
 import { logger } from "../../lib/logger.js";
 import { prisma } from "../../lib/prisma.js";
+import { retryOnConflict } from "../../lib/transaction-conflict.js";
 import { parseSsoWorkspaces, syncSsoWorkspaces, type SsoWorkspace } from "./sso-workspaces.js";
 
 const STATE_COOKIE = "erdbpro_sso_state";
@@ -293,7 +294,8 @@ export async function linkSsoAccount(req: Request, res: Response): Promise<void>
       return;
     }
 
-    const linked = await users.$transaction(async (db: any) => {
+    // Serializable, so the temporary account is never deleted together with data it got after the check.
+    const linked = await retryOnConflict<any>(() => users.$transaction(async (db: any) => {
       const target = await db.user.findUnique({ where: { id: user.id } });
       const subjectOwner = await db.user.findUnique({ where: { ssoSubject: remote.id } });
       if (!target || !verifyPassword(req.body.password, target.password || "")) {
@@ -315,7 +317,7 @@ export async function linkSsoAccount(req: Request, res: Response): Promise<void>
         where: { id: target.id },
         data: { ssoSubject: remote.id, ssoEmail: remote.email },
       });
-    }, { isolationLevel: "Serializable" });
+    }, { isolationLevel: "Serializable" }));
 
     await syncSsoWorkspaces(users, linked.id, remote.workspaces);
     clearLinkCookie(res);
