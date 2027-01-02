@@ -266,7 +266,7 @@ export default function PropertiesPanel({
       <div className="custom-scrollbar grid min-h-0 flex-1 grid-cols-1 content-start gap-3.5 overflow-y-auto px-3 pt-0.5 pb-3.5 max-md:px-4">
         <div className="grid gap-3.5 @min-[30rem]/panel:grid-cols-[minmax(0,1fr)_auto] @min-[30rem]/panel:items-center">
           {/* On a phone the field takes the place of the title. */}
-          <div className={cn('grid gap-1.75', renderHeader && 'max-md:absolute max-md:top-3 max-md:right-26 max-md:left-14')}>
+          <div className={cn('grid gap-1.75', renderHeader && 'max-md:absolute max-md:top-1 max-md:right-26 max-md:left-14')}>
             <Label htmlFor={`table-${editingEntity.id}-name`} className={cn('leading-tight @min-[30rem]/panel:sr-only', renderHeader && 'max-md:sr-only')}>Table name</Label>
             <Input
               id={`table-${editingEntity.id}-name`}
@@ -291,7 +291,7 @@ export default function PropertiesPanel({
                   title={name}
                   aria-pressed={isOn}
                   onClick={() => syncWithParent({ ...editingEntity, color: value }, true)}
-                  className="group/swatch grid size-6 shrink-0 place-items-center rounded-full outline-none pointer-coarse:h-11 pointer-coarse:w-9"
+                  className="group/swatch grid size-6 shrink-0 place-items-center rounded-full outline-none pointer-coarse:h-11 pointer-coarse:w-9 pointer-coarse:@min-[30rem]/panel:w-11"
                 >
                   <span
                     className={cn('size-6 rounded-full ring-offset-2 ring-offset-pane group-focus-visible/swatch:ring-3 group-focus-visible/swatch:ring-ring/55', isOn && 'ring-2 ring-(--swatch)')}

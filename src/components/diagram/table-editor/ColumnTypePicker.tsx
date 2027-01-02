@@ -14,7 +14,7 @@ export function ColumnTypePicker({ id, label, value, onValueChange }: { id?: str
   // An imported table can have a type that is not in the list.
   const types = useMemo(() => TYPES.includes(value) ? TYPES : [value, ...TYPES], [value]);
   return (
-    <Combobox.Root items={types} value={value} itemToStringLabel={searchText} onValueChange={type => { if (type && type !== value) onValueChange(type); }}>
+    <Combobox.Root items={types} value={value} autoHighlight itemToStringLabel={searchText} onValueChange={type => { if (type && type !== value) onValueChange(type); }}>
       <Combobox.Trigger
         id={id}
         aria-label={label}
