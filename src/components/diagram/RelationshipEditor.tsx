@@ -144,7 +144,7 @@ function RelationshipForm({ edge, child, parent, actions, onOpenTable }: { edge:
       </div>
 
       {column && (
-        <Field label={<span className="flex min-w-0 gap-1"><span className="shrink-0">Column in</span><CutName name={childName} /></span>} htmlFor={`${fieldId}-column`}>
+        <Field label={<span className="flex min-w-0 whitespace-pre"><span className="shrink-0">Column in </span><CutName name={childName} /></span>} htmlFor={`${fieldId}-column`}>
           <Input
             id={`${fieldId}-column`}
             autoComplete="off"
@@ -177,7 +177,7 @@ function RelationshipForm({ edge, child, parent, actions, onOpenTable }: { edge:
           </TabsList>
         </Tabs>
       </Field>
-      {actionSelect('on_delete', <span className="flex min-w-0 gap-1"><span className="shrink-0">When a row in</span><CutName name={parentName} /><span className="shrink-0">is deleted</span></span>, onDelete)}
+      {actionSelect('on_delete', <span className="flex min-w-0 whitespace-pre"><span className="shrink-0">When a row in </span><CutName name={parentName} /><span className="shrink-0"> is deleted</span></span>, onDelete)}
 
       <Collapsible className="col-span-full">
         <CollapsibleTrigger render={<Button type="button" variant="ghost" size="sm" className="group/more text-muted-foreground pointer-coarse:h-11" />}>

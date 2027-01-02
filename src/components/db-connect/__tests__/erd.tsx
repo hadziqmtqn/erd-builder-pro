@@ -27,7 +27,7 @@ window.fetch = async (input, init) => {
 };
 const initial = dbSchemaToCanvas(schema, null);
 const noop = () => {};
-const readOnlyContext = { isReadOnly: true, sourceType: 'production_db', duplicateEntity: noop, setSelectedNodeId: noop };
+const readOnlyContext = { isReadOnly: true, sourceType: 'production_db', setSelectedNodeId: noop };
 function Acceptance() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);

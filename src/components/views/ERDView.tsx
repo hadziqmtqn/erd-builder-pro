@@ -121,7 +121,7 @@ interface ERDViewProps {
 
 import { ERDToolbar } from '@/components/diagram/ERDToolbar';
 import { useEditorActive } from '@/contexts/FileSessionContext';
-import { ActiveColumnsContext, EditERDTableContext } from '@/contexts/ERDPanelContext';
+import { ActiveColumnsContext, ERDTableActionsContext } from '@/contexts/ERDPanelContext';
 import { useFilePanes } from '@/contexts/FilePanesContext';
 import { ERDPanelContent } from '@/components/diagram/ERDPanelContent';
 import { ERDOpenPanel } from '@/components/diagram/ERDOpenPanel';
@@ -339,7 +339,7 @@ const ERDViewComponent = ({
     nodes, edges, canEdit, isActive, shortcutEnabled: !isProductionDb, diffPending: pendingDiff !== null,
     startsOpen: !isSplit && !isPhone, isPhone, onEdit: () => setRightPanelMode('closed'),
   });
-  const { isOpen: isPanelOpen, selection, deselect, pointAt, openRelationship, editTable, openTable, setOpenColumnId, onNodeClick: panelsNodeClick, onNodeDoubleClick: panelsNodeDoubleClick } = panels;
+  const { isOpen: isPanelOpen, selection, deselect, pointAt, openRelationship, editTable, openTable, openTableEditor, setOpenColumnId, onNodeClick: panelsNodeClick, onNodeDoubleClick: panelsNodeDoubleClick } = panels;
   const place = useERDPanelPlace({ isOpen: isPanelOpen, isPhone, isSplit });
   const [area, setArea] = useState<HTMLElement | null>(null);
   const { setArea: setPlaceArea } = place;
@@ -373,16 +373,19 @@ const ERDViewComponent = ({
     onEdgeClick?.({} as React.MouseEvent, edge);
     reveal([edge.source, edge.target], coveredHeight());
   };
-  const duplicateRef = React.useRef(duplicateEntity);
-  duplicateRef.current = duplicateEntity;
+  const copyRef = React.useRef(duplicateEntity);
+  copyRef.current = duplicateEntity;
   const duplicateTable = async (id: string) => {
     // The copy has to have what was just changed or typed too.
     await waitingTableEditRef.current?.();
     requestAnimationFrame(() => {
-      const copy = duplicateRef.current(id);
+      const copy = copyRef.current(id);
       if (copy) requestAnimationFrame(() => openTable(copy));
     });
   };
+  const duplicateTableRef = React.useRef(duplicateTable);
+  duplicateTableRef.current = duplicateTable;
+  const tableActions = React.useMemo(() => ({ edit: openTableEditor, duplicate: (id: string) => void duplicateTableRef.current(id) }), [openTableEditor]);
 
   // A new table opens its editor with the name selected, so typing names it straight away (ERD-007.3).
   const addTable = useCallback(() => {
@@ -994,7 +997,7 @@ const ERDViewComponent = ({
   const activeEdgeId = hoveredEdgeId ?? edges.find(edge => edge.selected)?.id ?? null;
   const routedContent = <ERDRoutingContext.Provider value={obstacles}>
     <ERDEdgeLabels nodes={settledCanvas.nodes} edges={pendingDiff ? styledDiffEdges : settledCanvas.edges} tables={obstacles} activeId={activeEdgeId}>
-      <EditERDTableContext.Provider value={panels.openTableEditor}>
+      <ERDTableActionsContext.Provider value={tableActions}>
         <ActiveColumnsContext.Provider value={panels.activeColumns}>
           <div ref={areaRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={place.beside ? { paddingRight: place.beside } : undefined}>
             {content}
@@ -1010,7 +1013,7 @@ const ERDViewComponent = ({
             />}
           </div>
         </ActiveColumnsContext.Provider>
-      </EditERDTableContext.Provider>
+      </ERDTableActionsContext.Provider>
     </ERDEdgeLabels>
   </ERDRoutingContext.Provider>;
   return comments ? <ERDCommentsProvider config={comments}>{routedContent}</ERDCommentsProvider> : routedContent;

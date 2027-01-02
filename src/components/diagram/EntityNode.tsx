@@ -21,7 +21,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useEntityNodeContext } from '@/contexts/EntityNodeContext';
-import { useActiveColumns, useEditERDTable } from '@/contexts/ERDPanelContext';
+import { useActiveColumns, useERDTableActions } from '@/contexts/ERDPanelContext';
 import { columnIcon } from './column-icon';
 import { CommentMarker, OPEN_COMMENT_EVENT, useERDComments } from './ERDComments';
 
@@ -91,8 +91,8 @@ const stop = (event: React.SyntheticEvent) => event.stopPropagation();
 const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
   const comments = useERDComments();
   const activeColumns = useActiveColumns(id, data.columns).split(' ');
-  const { isReadOnly: isViewOnly, duplicateEntity, sourceType, setSelectedNodeId } = useEntityNodeContext();
-  const editTable = useEditERDTable();
+  const { isReadOnly: isViewOnly, sourceType, setSelectedNodeId } = useEntityNodeContext();
+  const actions = useERDTableActions();
   const isNotesCompanion = Boolean((data as any)._notesCompanion);
   const isProductionDb = !isNotesCompanion && (sourceType === 'production_db' || !!(data as any).isReadOnly);
   const isReadOnly = isViewOnly || !!data.isDiffMode || isProductionDb;
@@ -118,8 +118,8 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
       return;
     }
     setSelectedNodeId(id);
-    editTable?.(id);
-  }, [isReadOnly, isNotesCompanion, id, setSelectedNodeId, editTable]);
+    actions?.edit(id);
+  }, [isReadOnly, isNotesCompanion, id, setSelectedNodeId, actions]);
 
   // ERD-007.3: a single click on a table opens its editor (owner's call A, 11 December 2026). The Notes companion
   // pane keeps double-click, so its hint stays.
@@ -136,8 +136,8 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
     e.preventDefault();
     e.stopPropagation();
     if (isReadOnly) return;
-    duplicateEntity(id);
-  }, [isReadOnly, duplicateEntity, id]);
+    actions?.duplicate(id);
+  }, [isReadOnly, actions, id]);
 
   const handleComment = (e: React.MouseEvent) => {
     e.preventDefault();

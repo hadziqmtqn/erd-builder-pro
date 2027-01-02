@@ -1379,9 +1379,8 @@ export function WorkspaceProvider({
   const entityNodeContext = useMemo(() => ({
     isReadOnly: isActiveDiagramReadOnly,
     sourceType: activeSourceType,
-    duplicateEntity: stableHandlers.duplicateEntity,
     setSelectedNodeId,
-  }), [isActiveDiagramReadOnly, activeSourceType, stableHandlers.duplicateEntity, setSelectedNodeId]);
+  }), [isActiveDiagramReadOnly, activeSourceType, setSelectedNodeId]);
   const erdCanvas = useMemo(() => ({ nodes, edges }), [nodes, edges]);
   const settledErdCanvas = useSettledERDCanvasSnapshot(erdCanvas);
 

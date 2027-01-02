@@ -239,8 +239,6 @@ export const ERDDBMLDrawer = memo(function ERDDBMLDrawer({ open, onClose }: { op
           nodes={nodes}
           edges={edges}
           onSelectTable={(name) => {
-            // The closed drawer also reads its text, and nothing is active when a file opens.
-            if (!open) return;
             const node = nodes.find(n => n.data.name.toLowerCase() === name.toLowerCase());
             if (node) setSelectedNodeId(node.id);
           }}
