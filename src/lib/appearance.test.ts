@@ -60,4 +60,11 @@ describe('ERD-014.17 Appearance', () => {
     setAppearance({ reduceEffects: true });
     expect([reducesMotion(), scrollBehavior()]).toEqual([true, 'auto']);
   });
+
+  it('applies a choice that the browser cannot store', async () => {
+    const { getAppearance, setAppearance } = await load();
+    vi.stubGlobal('localStorage', { ...localStorage, setItem: () => { throw new Error('QuotaExceededError'); } });
+    expect(() => setAppearance({ accent: 'blue' })).toThrow('QuotaExceededError');
+    expect([root.dataset.accent, getAppearance().accent]).toEqual(['blue', 'blue']);
+  });
 });

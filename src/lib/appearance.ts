@@ -22,14 +22,15 @@ export const getAppearance = (): Appearance => current ??= read();
 
 export function setAppearance(change: Partial<Appearance>) {
   current = { ...getAppearance(), ...change };
-  localStorage.setItem(ACCENT_KEY, current.accent);
-  localStorage.setItem(FONT_KEY, current.font);
-  localStorage.setItem(EFFECTS_KEY, current.reduceEffects ? 'reduce' : 'full');
   const { dataset } = document.documentElement;
   dataset.accent = current.accent;
   dataset.font = current.font;
   dataset.effects = current.reduceEffects ? 'reduce' : 'full';
   listeners.forEach(listener => listener());
+  // Last, because a full storage throws: the choice then counts until the page is closed.
+  localStorage.setItem(ACCENT_KEY, current.accent);
+  localStorage.setItem(FONT_KEY, current.font);
+  localStorage.setItem(EFFECTS_KEY, current.reduceEffects ? 'reduce' : 'full');
 }
 
 export const useAppearance = () => useSyncExternalStore(subscribe, getAppearance);

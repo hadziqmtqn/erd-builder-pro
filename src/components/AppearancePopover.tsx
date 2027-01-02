@@ -22,20 +22,21 @@ export function AppearanceButton() {
   const [open, setOpen] = useState(false);
   const capsuleRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
-  if (isMobile) return (
-    <Capsule>
-      <CapsuleButton size="bar-icon" aria-label="Appearance" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><SunMoon /></CapsuleButton>
-      <BottomSheet open={open} onOpenChange={setOpen} title="Appearance"><AppearanceFields className="gap-5 px-2 pt-1 pb-2" /></BottomSheet>
-    </Capsule>
-  );
   return (
-    // The button belongs to the window: in split view its panel must not open inside the file in use.
+    // The button belongs to the window: its panel must not open inside the file in use.
     <FileSessionContext.Provider value={null}>
       <Capsule ref={capsuleRef}>
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger render={<CapsuleButton size="bar-icon" aria-label="Appearance" title="Appearance" />}><SunMoon /></PopoverTrigger>
-          <PopoverContent anchor={capsuleRef} align="end" sideOffset={6} aria-label="Appearance" className="w-73 p-4.25"><AppearanceFields className="gap-4" /></PopoverContent>
-        </Popover>
+        {isMobile ? (
+          <>
+            <CapsuleButton size="bar-icon" aria-label="Appearance" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><SunMoon /></CapsuleButton>
+            <BottomSheet open={open} onOpenChange={setOpen} title="Appearance"><AppearanceFields className="gap-5 px-2 pt-1 pb-2" /></BottomSheet>
+          </>
+        ) : (
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger render={<CapsuleButton size="bar-icon" aria-label="Appearance" title="Appearance" />}><SunMoon /></PopoverTrigger>
+            <PopoverContent anchor={capsuleRef} align="end" sideOffset={6} aria-label="Appearance" className="w-73 p-4.25"><AppearanceFields className="gap-4" /></PopoverContent>
+          </Popover>
+        )}
       </Capsule>
     </FileSessionContext.Provider>
   );
