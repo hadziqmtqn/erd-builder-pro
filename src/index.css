@@ -632,7 +632,7 @@ code:not(pre code) {
   --accent: rgba(255, 255, 255, 0.08);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.72 0.18 22);
-  --destructive-strong: var(--destructive);
+  --destructive-strong: color-mix(in oklab, var(--destructive) 82%, white);
   --destructive-foreground: oklch(0.17 0 0);
   --success: #4ade80;
   --warning: #fbbf24;

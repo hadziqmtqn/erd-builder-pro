@@ -3,6 +3,7 @@
  * after a reload they are empty and anything that looks a Guest file up has to read it here (ERD-012.1).
  */
 import { DraftType } from '../types';
+import { nameRank } from '../../shared/name-match';
 import { localPersistence } from './localPersistence';
 
 export type GuestFileType = 'erd' | 'notes' | 'drawings' | 'flowchart';
@@ -14,7 +15,8 @@ const DRAFT_TYPE = {
 } as const;
 const FILE_TYPES = Object.keys(SUMMARY_KEY) as GuestFileType[];
 const RECENT_LIMIT = 10;
-const SEARCH_LIMIT = 20;
+/** As many as `/api/search` gives: a few of everything, or a list of one type. */
+const SEARCH_LIMIT = { files: 6, projects: 5, oneType: 20 } as const;
 
 export type GuestProjectSummary = Record<(typeof SUMMARY_KEY)[GuestFileType], number>;
 
@@ -81,19 +83,30 @@ export async function loadGuestDashboard() {
   return { recent, summaries };
 }
 
-/** Projects first, then files whose name contains `query`, shaped like `/api/search`. */
-export async function searchGuestFiles(query: string) {
-  const term = query.trim().toLowerCase();
-  const matches = (item: { name?: string }) => Boolean(term) && String(item.name ?? '').toLowerCase().includes(term);
-  const { projects, files } = await readGuestWorkspace();
-  return [
-    ...projects.filter(matches).map((project) => ({ ...project, type: 'workspace' })),
-    ...files.filter(matches).map((file) => ({ ...file, workspace: file.project })),
-  ].slice(0, SEARCH_LIMIT);
-}
-
 /** A file in a Project that is in the Trash cannot be opened. */
 const isReachable = (file: { project_id: unknown; project: unknown }) => file.project_id === null || file.project !== null;
+
+/** Shaped and sorted like `/api/search`: what fits best first, or without a query what changed last. */
+export async function searchGuestFiles(query: string, type?: GuestFileType | 'workspace') {
+  const { projects, files } = await readGuestWorkspace();
+  const reachable = files.filter(isReachable);
+  const best = <T extends { name?: string }>(items: T[], limit: number) => (query
+    ? items.map((item) => ({ item, rank: nameRank(String(item.name ?? ''), query) })).filter(({ rank }) => rank >= 0)
+      .sort((a, b) => a.rank - b.rank).map(({ item }) => item)
+    : items).slice(0, limit);
+  const changedAt = (item: any) => new Date(item.updated_at ?? item.created_at ?? 0).getTime();
+  const foundFiles = type === 'workspace' ? []
+    : best(reachable.filter((file) => !type || file.type === type), !query ? RECENT_LIMIT : type ? SEARCH_LIMIT.oneType : SEARCH_LIMIT.files);
+  const foundProjects = type === 'workspace' || (!type && query)
+    ? best([...projects].sort((a, b) => changedAt(b) - changedAt(a)), type ? SEARCH_LIMIT.oneType : SEARCH_LIMIT.projects) : [];
+  return [
+    ...foundFiles.map((file) => ({ ...file, workspace: file.project })),
+    ...foundProjects.map((project) => ({
+      id: project.id, uid: project.uid, name: project.name, type: 'workspace', updated_at: project.updated_at,
+      file_count: reachable.filter((file) => String(file.project_id) === String(project.id)).length,
+    })),
+  ];
+}
 
 /** How many files each Project has and when the last one changed, with "null" for the files without a Project. */
 export async function countGuestFiles(): Promise<Record<string, { files: number; updatedAt: string | null }>> {

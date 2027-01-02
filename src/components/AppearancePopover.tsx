@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { Radio } from '@base-ui/react/radio';
 import { Monitor, Moon, Sun, SunMoon } from 'lucide-react';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { FileSessionContext } from '@/contexts/FileSessionContext';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { setAppearance, useAppearance, type Appearance } from '@/lib/appearance';
+import { setAppearance, useAppearance, useOpenAppearance, type Appearance } from '@/lib/appearance';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/providers/WorkspaceContext';
 
@@ -22,6 +22,7 @@ export function AppearanceButton() {
   const [open, setOpen] = useState(false);
   const capsuleRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
+  useOpenAppearance(useCallback(() => setOpen(true), []));
   return (
     // The button belongs to the window: its panel must not open inside the file in use.
     <FileSessionContext.Provider value={null}>

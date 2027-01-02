@@ -12,6 +12,7 @@ vi.mock('@/lib/api', () => ({ apiFetch: (...args: any[]) => mock.api(...args), g
 vi.mock('@/providers/WorkspaceProvider', () => ({ useWorkspace: () => ({ user: { id: mock.userId }, setBreadcrumbLabel: mock.breadcrumb }) }));
 vi.mock('@/hooks/useImageExporter', () => ({ useImageExporter: () => ({ handleExportImage: vi.fn() }) }));
 vi.mock('@/hooks/useDataViewerHelpers', () => ({ getSchemaCache: (id: number) => mock.cache.get(id), setSchemaCache: (id: number, value: any) => mock.cache.set(id, value) }));
+vi.mock('@/lib/go-to-table', () => ({ useGoToTable: () => {} }));
 vi.mock('sonner', () => ({ toast: { error: (...args: any[]) => mock.error(...args) } }));
 vi.mock('@/components/views/ERDView', () => ({ ERDView: 'erd' }));
 vi.mock('@/components/modals/RelationshipPropertiesModal', () => ({ RelationshipPropertiesModal: 'modal' }));

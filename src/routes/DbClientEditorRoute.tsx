@@ -7,6 +7,7 @@ import { autoLayoutERD } from '@/lib/autoLayoutERD';
 import { alignErdHandles } from '@/lib/erd-geometry';
 import { readSavedViewport } from '@/lib/erd-viewport';
 import { loadFile, type FileLoadFailure } from '@/lib/file-load';
+import { useGoToTable } from '@/lib/go-to-table';
 import { canvasLayout, dbSchemaToCanvas } from '@/lib/db-client-schema';
 import { saveDbClientLayout } from '@/lib/db-client-layout';
 import { getSchemaCache, setSchemaCache } from '@/hooks/useDataViewerHelpers';
@@ -73,6 +74,8 @@ function DbClientEditor({ id }: { id?: string }) {
       return next;
     }, { replace: true });
   }, [setParams]);
+  const fileKey = client && `db-client:${client.uid}`;
+  useGoToTable(fileKey, () => setMode('data'));
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -231,7 +234,7 @@ function DbClientEditor({ id }: { id?: string }) {
       <DataViewerModeToolbar activeMode={mode} dbType={dbType} onModeChange={setMode} />
       {catalogId ? (
         <div className={mode === 'data' ? 'contents' : 'hidden'}>
-          <DataViewer connectionId={catalogId} stateKey={`${client.uid}:${catalogId}`} onDbTypeChange={setDbType} active={mode === 'data'} />
+          <DataViewer connectionId={catalogId} stateKey={`${client.uid}:${catalogId}`} fileKey={fileKey} onDbTypeChange={setDbType} active={mode === 'data'} />
         </div>
       ) : null}
       {mountedModesRef.current.has('query') && catalogId ? (

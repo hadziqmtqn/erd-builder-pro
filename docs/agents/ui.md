@@ -66,6 +66,13 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - `useSidebarLists` keeps the pinned files and the file count of each Project up to date. After a change to a file that no page load follows, call `reportFileEdit()`.
 - A list of a user or a Team goes through `ScopedLoader`, so it never shows the files of the workspace that was open before.
 
+## Search (ERD-014.14)
+
+- Search (`src/components/search/`) opens with ⌘K or Ctrl+K, from the sidebar, and on a phone from the top bar. `useSearchSources` makes its rows and `searchGroups` picks and sorts them. To let Search find a new kind of thing, add it there; a new page of Settings goes in `settingsSections` (`src/lib/settings-pages.ts`), which Settings and Search both read.
+- Names of files and Projects come from `GET /api/search`. The server decides on every request what the user may open, also for the recent files and a single letter, and limits the rows in the database query. Never filter in the browser what a user may not see. A Guest gets the same answer from `searchGuestFiles`. `nameRank` (`shared/name-match.ts`) is the one rule for what fits best.
+- A row opens a file the way a link does, so the leave guard, `flushPendingSaves` and the split view stay in charge. A table of the open file goes through `goToTable`: only the view that shows that file (`useGoToTable`) moves its own canvas.
+- The field keeps the focus and names the selected row with `aria-activedescendant`. Enter that comes before the answer waits for it.
+
 ## Connections and New DB Client (ERD-014.10)
 
 - `NewDbClientDialog` (`src/components/db-connect/`) is the only place where a connection is chosen, added, edited and deleted. Open it with `handleOpenCreateDocument('db-client')`, only where `isInstalledApp()` is true: no other server has DB Client, so nothing may ask for connections there (BUG-226).
@@ -83,7 +90,7 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 
 ## Appearance (ERD-014.17)
 
-- `AppearanceButton` is the last part of every top bar (`MainHeader`, `PublicHeader`). A new top bar gets one too. There is no page for it in Settings.
+- `AppearanceButton` is the last part of every top bar (`MainHeader`, `PublicHeader`). A new top bar gets one too. There is no page for it in Settings; `openAppearance()` opens the panel from elsewhere, as its row in Search does.
 - The theme is in the workspace; accent, font and Reduce effects are in `src/lib/appearance.ts`. All of them stay in the browser. They are attributes on `<html>` that the script in `index.html` sets before the first paint: change the keys and the values in both places.
 - Accent changes `--primary` and what belongs to it. Text and icons in the accent are `text-primary`, which has its own value (`--primary-text`), because the blue of a button is too dark for text on a dark surface. The hover of a filled button is `hover:bg-primary-hover`, never an opacity: that makes blue lighter than white text allows. Measure both themes with both accents.
 - With Blue, a highlighted menu item is blue with white text and icons. Do not give an item a light background of its own.

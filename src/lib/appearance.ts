@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 /** Accent, font and effects of this browser (ERD-014.17). The theme is in the workspace, under `erd-builder-theme`. */
 export interface Appearance { accent: 'graphite' | 'blue'; font: 'geist' | 'system'; reduceEffects: boolean }
@@ -38,3 +38,14 @@ export const useAppearance = () => useSyncExternalStore(subscribe, getAppearance
 /** For motion that code starts. What CSS moves is stopped in src/index.css. */
 export const reducesMotion = () => getAppearance().reduceEffects || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const scrollBehavior = (): ScrollBehavior => reducesMotion() ? 'auto' : 'smooth';
+
+const OPEN_APPEARANCE = 'workspace:open-appearance';
+/** Opens the panel of the Appearance button in the top bar, from anywhere. */
+export const openAppearance = () => { window.dispatchEvent(new Event(OPEN_APPEARANCE)); };
+/** For that button. `open` must stay the same function. */
+export function useOpenAppearance(open: () => void): void {
+  useEffect(() => {
+    window.addEventListener(OPEN_APPEARANCE, open);
+    return () => window.removeEventListener(OPEN_APPEARANCE, open);
+  }, [open]);
+}

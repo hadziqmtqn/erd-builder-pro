@@ -7,7 +7,7 @@ import { NavUser } from "@/components/nav-user"
 import { SponsorCarousel } from "@/components/SponsorCarousel"
 import { TeamSwitcher, type SwitcherTeam } from "@/components/team-switcher"
 import type { LockedTeam } from "@/hooks/useTeams"
-import { SpotlightSearch } from "@/components/sidebar/SpotlightSearch"
+import { SearchButton } from "@/components/sidebar/SearchButton"
 import { PinnedFiles } from "@/components/sidebar/PinnedFiles"
 import { WorkspaceSidebarPanel } from "@/components/sidebar/WorkspaceSidebarPanel"
 import { AddTeamDialog } from "@/components/team/AddTeamDialog"
@@ -37,16 +37,12 @@ import type { Project, AppView } from "../types"
 
 interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   projects: Project[];
-  globalSearchResults: any[];
-  isGlobalSearchLoading: boolean;
-  onGlobalSearchResultSelect: (result: any) => void;
   onViewChange: (view: AppView, showTable?: boolean, workspaceUid?: string | null) => void;
   onProjectCreate: (name: string) => void;
   onProjectUpdate: (id: number | string, name: string) => void;
   onProjectDelete: (id: number | string) => Promise<true | string>;
   onLogout: () => void;
-  globalSearchQuery: string;
-  onGlobalSearchChange: (query: string) => void;
+  onOpenSearch: () => void;
   isProjectsLoading?: boolean;
   user: any;
   isOnline: boolean;
@@ -72,16 +68,12 @@ interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
 /** The single app sidebar: workspace, search, Dashboard and Projects (COL-008). */
 export const AppSidebar = React.memo(({
   projects,
-  globalSearchResults,
-  isGlobalSearchLoading,
-  onGlobalSearchResultSelect,
   onViewChange,
   onProjectCreate,
   onProjectUpdate,
   onProjectDelete,
   onLogout,
-  globalSearchQuery,
-  onGlobalSearchChange,
+  onOpenSearch,
   isProjectsLoading,
   user,
   isOnline,
@@ -160,15 +152,7 @@ export const AppSidebar = React.memo(({
             onManage={onTeamManage}
             onLockedSelect={(team) => onLockedTeamNoticeChange?.(team)}
           />
-          <SpotlightSearch
-            query={globalSearchQuery}
-            results={globalSearchResults}
-            isLoading={isGlobalSearchLoading}
-            isOnline={isOnline}
-            showDbClient={showDbClient}
-            onQueryChange={onGlobalSearchChange}
-            onResultSelect={onGlobalSearchResultSelect}
-          />
+          <SearchButton onOpen={onOpenSearch} />
         </SidebarHeader>
 
         <SidebarContent>
