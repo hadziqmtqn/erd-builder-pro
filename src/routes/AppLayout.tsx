@@ -359,8 +359,10 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     return project;
   };
   const createFromSearch = async (type: NewFileType, name: string) => {
-    const project = newFileProject ?? await addProject('General');
-    if (project) await createFile(fileCreators, type, name, String(project.id), session?.file.projectId ?? null, navigate);
+    const project = newFileProject ?? await addProject('General').catch(() => null);
+    // Search is closed by now, so say why no file opens.
+    if (!project) toast.error('Failed to create project');
+    else await createFile(fileCreators, type, name, String(project.id), session?.file.projectId ?? null, navigate);
   };
 
   const discussionFileContext = useMemo(() => {
