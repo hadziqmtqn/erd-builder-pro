@@ -371,6 +371,7 @@ const ERDViewComponent = ({
     const edge = edgesRef.current.find(item => item.id === id);
     if (!edge) return;
     onEdgeClick?.({} as React.MouseEvent, edge);
+    openRelationship(id);
     reveal([edge.source, edge.target], coveredHeight());
   };
   const copyRef = React.useRef(duplicateEntity);

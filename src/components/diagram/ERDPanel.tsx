@@ -22,7 +22,7 @@ export function ERDPanel({ label, place, panelRef, children }: { label: string; 
       ref={element => { panelRef.current = element; ref(element); }}
       aria-label={label}
       data-side={side}
-      className={cn('nowheel nodrag flex flex-col overflow-hidden bg-pane text-foreground', PLACES[side])}
+      className={cn('@container/panel nowheel nodrag flex flex-col overflow-hidden bg-pane text-foreground', PLACES[side])}
       style={side === 'right' ? { width: size, top: -above } : side === 'bottom' ? { height: size, marginRight: inset ? inset + PANEL_GAP : undefined } : undefined}
       {...names.props}
     >

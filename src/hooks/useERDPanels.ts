@@ -45,8 +45,8 @@ export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled,
   const [listOpen, setListOpen] = useState(startsOpen);
   const [tab, setTab] = useState<ListTab>('tables');
   const [search, setSearch] = useState('');
-  /** The table that the list points at on the canvas. */
-  const [pointedId, setPointedId] = useState<string | null>(null);
+  /** What the list points at on the canvas, without an editor. */
+  const [pointed, setPointed] = useState<PanelTarget | null>(null);
   const [selection, setSelection] = useState<PanelTarget | null>(null);
   const [openColumnId, setOpenColumnId] = useState<string | null>(null);
   const [refusedName, setRefusedName] = useState<RefusedName | null>(null);
@@ -55,13 +55,14 @@ export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled,
   latest.current = { canEdit, diffPending, isPhone, selection, onEdit };
 
   /** Every change of the content goes through here. The editor that leaves saves what was typed in it (BUG-188). */
-  const show = useCallback((target: PanelTarget | null, { refused = null, pointed = null }: { refused?: RefusedName | null; pointed?: string | null } = {}) => {
+  const show = useCallback((target: PanelTarget | null, { refused = null, pointed = null }: { refused?: RefusedName | null; pointed?: PanelTarget | null } = {}) => {
     setSelection(target);
     setRefusedName(refused);
-    setPointedId(pointed);
+    setPointed(pointed);
     setOpenColumnId(null);
     // The AI Assistant gets the table that is active here.
-    setSelectedNodeId(target?.type === 'table' ? target.id : pointed);
+    const active = target ?? pointed;
+    setSelectedNodeId(active?.type === 'table' ? active.id : null);
     if (!target) return;
     setListOpen(true);
     setDbmlOpen(false);
@@ -98,9 +99,13 @@ export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled,
   const editAgain = useCallback((refused: RefusedName) => {
     if (openTable(refused.tableId, refused)) latest.current.onEdit?.();
   }, [openTable]);
+  const pointAt = useCallback((id: string) => show(null, { pointed: { type: 'table', id } }), [show]);
+  /** Opens the editor of a relationship. In a file that cannot be changed it only points at the two tables. */
   const openRelationship = useCallback((id: string) => {
-    if (!latest.current.canEdit || latest.current.diffPending) return;
-    show({ type: 'relationship', id });
+    if (latest.current.diffPending) return;
+    const target: PanelTarget = { type: 'relationship', id };
+    if (latest.current.canEdit) show(target);
+    else show(null, { pointed: target });
     setTab('relationships');
   }, [show]);
 
@@ -108,8 +113,6 @@ export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled,
   const editTableRef = useRef(editTable);
   editTableRef.current = editTable;
   const openTableEditor = useCallback((id: string) => editTableRef.current(id), []);
-
-  const pointAt = useCallback((id: string) => show(null, { pointed: id }), [show]);
 
   const toggleDBML = useCallback(() => {
     if (latest.current.diffPending) return;
@@ -165,7 +168,9 @@ export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled,
     if (!canEdit) setDbmlOpen(false);
   }, [selection, nodes, edges, canEdit, deselect]);
 
-  const selectedEdge = selection?.type === 'relationship' ? edges.find(edge => edge.id === selection.id) ?? null : null;
+  const active = selection ?? pointed;
+  const edgeInFocus = active?.type === 'relationship' ? edges.find(edge => edge.id === active.id) ?? null : null;
+  const selectedEdge = selection ? edgeInFocus : null;
   const selectedNode = selection?.type === 'table' ? nodes.find(node => node.id === selection.id) : undefined;
   const selectedTable = useMemo(() => selectedNode
     ? selectedNode.data.id === selectedNode.id ? selectedNode.data : { ...selectedNode.data, id: selectedNode.id }
@@ -173,26 +178,26 @@ export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled,
 
   // What the panel points at: those tables get a ring and their relationship lines are emphasised. Every other table
   // stays solid (owner's call, 8 November 2026: no dimming).
-  const tableInFocus = selection?.type === 'table' ? selection.id : selection ? null : pointedId;
+  const tableInFocus = active?.type === 'table' ? active.id : null;
   const focus = useMemo(() => {
-    if (selectedEdge) return { tables: new Set([selectedEdge.source, selectedEdge.target]), edges: new Set([selectedEdge.id]) };
+    if (edgeInFocus) return { tables: new Set([edgeInFocus.source, edgeInFocus.target]), edges: new Set([edgeInFocus.id]) };
     if (!tableInFocus || !nodes.some(node => node.id === tableInFocus)) return null;
     return { tables: new Set([tableInFocus]), edges: new Set(edges.filter(edge => edge.source === tableInFocus || edge.target === tableInFocus).map(edge => edge.id)) };
-  }, [selectedEdge, tableInFocus, nodes, edges]);
+  }, [edgeInFocus, tableInFocus, nodes, edges]);
 
   const [activeColumns] = useState(createActiveColumns);
-  const edgeKey = selectedEdge && JSON.stringify([selectedEdge.source, selectedEdge.sourceHandle, selectedEdge.target, selectedEdge.targetHandle]);
+  const edgeKey = edgeInFocus && JSON.stringify([edgeInFocus.source, edgeInFocus.sourceHandle, edgeInFocus.target, edgeInFocus.targetHandle]);
   useEffect(() => {
-    if (selectedEdge) activeColumns.set([
-      { tableId: selectedEdge.source, columnId: columnIdFromHandle(selectedEdge.sourceHandle) ?? '' },
-      { tableId: selectedEdge.target, columnId: columnIdFromHandle(selectedEdge.targetHandle) ?? '' },
+    if (edgeInFocus) activeColumns.set([
+      { tableId: edgeInFocus.source, columnId: columnIdFromHandle(edgeInFocus.sourceHandle) ?? '' },
+      { tableId: edgeInFocus.target, columnId: columnIdFromHandle(edgeInFocus.targetHandle) ?? '' },
     ]);
     else activeColumns.set(tableInFocus && openColumnId ? [{ tableId: tableInFocus, columnId: openColumnId }] : []);
   }, [activeColumns, edgeKey, tableInFocus, openColumnId]);
 
   const isOpen = !diffPending && (listOpen || selection !== null);
   return {
-    panelRef, isOpen, selection, selectedTable, selectedEdge, tab, setTab, search, setSearch, pointedId, pointAt,
+    panelRef, isOpen, selection, selectedTable, selectedEdge, tab, setTab, search, setSearch, pointedId: pointed?.id ?? null, pointAt,
     openList, closePanel, deselect, listShortcut, editTable, openTableEditor, openTable, openRelationship,
     refusedName, editAgain, setOpenColumnId, activeColumns, dbmlOpen, toggleDBML, closeDBML, focus, onNodeClick, onNodeDoubleClick,
   };

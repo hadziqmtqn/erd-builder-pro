@@ -29,7 +29,7 @@ interface ERDPanelListProps {
 
 const ROW = 'flex h-9.5 items-center rounded-lg text-sm pointer-coarse:h-11';
 const ROW_BUTTON = 'flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/45 focus-visible:ring-inset';
-/** A longer name needs the place of the word "columns". */
+/** In a narrow panel a longer name needs the place of the word "columns". */
 const LONG_NAME = 20;
 
 const Count = ({ children }: { children: number }) => <span className="text-xs text-muted-foreground tabular-nums">{children}</span>;
@@ -50,7 +50,7 @@ export function ERDPanelList({ nodes, edges, tab, onTabChange, search, onSearchC
       </div>
       {tab === 'tables'
         ? <TableRows nodes={nodes} search={search} onSearchChange={onSearchChange} activeId={activeId} onShow={onShow} onEdit={onEdit} />
-        : <RelationshipRows nodes={nodes} edges={edges} onOpen={onOpenRelationship} />}
+        : <RelationshipRows nodes={nodes} edges={edges} activeId={activeId} onOpen={onOpenRelationship} />}
     </>
   );
 }
@@ -77,13 +77,14 @@ function TableRows({ nodes, search, onSearchChange, activeId, onShow, onEdit }: 
       </div>
       <div ref={listRef} data-name-tips="left" className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {tables.map(({ id, data: { name, color, columns } }) => {
-          const count = `${columns.length} ${columns.length === 1 ? 'column' : 'columns'}`;
           return (
             <div key={id} className={`${ROW} pr-1 hover:bg-foreground/4 has-[[aria-current]]:bg-muted`}>
-              <button type="button" aria-label={`${name}, ${count}`} aria-current={id === activeId || undefined} onClick={() => onShow(id)} className={ROW_BUTTON}>
+              <button type="button" aria-label={`${name}, ${columns.length} ${columns.length === 1 ? 'column' : 'columns'}`} aria-current={id === activeId || undefined} onClick={() => onShow(id)} className={ROW_BUTTON}>
                 <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
                 <CutName name={name} className="flex-1 font-medium" />
-                <span className="shrink-0 pr-1 pl-2 text-xs text-muted-foreground tabular-nums">{name.length > LONG_NAME ? columns.length : count}</span>
+                <span className="shrink-0 pr-1 pl-2 text-xs text-muted-foreground tabular-nums">
+                  {columns.length}<span className={name.length > LONG_NAME ? 'hidden @min-[30rem]/panel:inline' : undefined}> {columns.length === 1 ? 'column' : 'columns'}</span>
+                </span>
               </button>
               {onEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Edit table ${name}`} title="Edit table" onClick={() => onEdit(id)} className="size-7.5 shrink-0 rounded-full text-muted-foreground pointer-coarse:size-11"><Pencil /></Button>}
             </div>
@@ -95,7 +96,7 @@ function TableRows({ nodes, search, onSearchChange, activeId, onShow, onEdit }: 
   );
 }
 
-function RelationshipRows({ nodes, edges, onOpen }: { nodes: Node<Entity>[]; edges: Edge[]; onOpen: (edgeId: string) => void }) {
+function RelationshipRows({ nodes, edges, activeId, onOpen }: { nodes: Node<Entity>[]; edges: Edge[]; activeId: string | null; onOpen: (edgeId: string) => void }) {
   const rows = useMemo(() => buildERDRelationshipRows(nodes, edges)
     .sort((a, b) => a.toTable.localeCompare(b.toTable) || a.fromTable.localeCompare(b.fromTable) || a.fromColumn.localeCompare(b.fromColumn)), [nodes, edges]);
   return (
@@ -103,8 +104,8 @@ function RelationshipRows({ nodes, edges, onOpen }: { nodes: Node<Entity>[]; edg
       {rows.map(({ id, toTable: parent, fromTable: child, fromColumn: column, type }) => {
         const tip = `${parent} → ${child}. Linked by ${column}`;
         return (
-          <button key={id} type="button" aria-label={`${parent} to ${child}, ${type}, linked by ${column}`} title={`Linked by ${column}`} onClick={() => onOpen(id)}
-            className={`${ROW} w-full gap-2 px-1 text-left font-medium outline-none hover:bg-foreground/4 focus-visible:ring-3 focus-visible:ring-ring/45 focus-visible:ring-inset`}>
+          <button key={id} type="button" aria-label={`${parent} to ${child}, ${type}, linked by ${column}`} title={`Linked by ${column}`} aria-current={id === activeId || undefined} onClick={() => onOpen(id)}
+            className={`${ROW} w-full gap-2 px-1 text-left font-medium outline-none hover:bg-foreground/4 focus-visible:ring-3 focus-visible:ring-ring/45 focus-visible:ring-inset aria-[current]:bg-muted`}>
             <CutName name={parent} tip={tip} className="shrink basis-auto" />
             <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             <CutName name={child} tip={tip} className="shrink basis-auto" />

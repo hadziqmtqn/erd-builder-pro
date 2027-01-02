@@ -33,6 +33,8 @@ interface ColumnRowProps {
   /** The panel is about this column. */
   isActive: boolean;
   hideHandles?: boolean;
+  /** A relationship can be drawn from and to this table. */
+  isConnectable?: boolean;
   onDoubleClick?: (event: React.MouseEvent) => void;
 }
 
@@ -54,11 +56,11 @@ const DIFF_ROW = {
   deleted: 'bg-destructive/10 text-destructive line-through opacity-50 hover:bg-destructive/15',
 };
 
-const point = (type: 'source' | 'target', isLeft: boolean, id: string) => (
-  <Handle type={type} position={isLeft ? Position.Left : Position.Right} id={id} className={HANDLE_CLASS} title="Drag to a column in another table" style={isLeft ? LEFT : RIGHT} />
+const point = (type: 'source' | 'target', isLeft: boolean, id: string, isConnectable?: boolean) => (
+  <Handle type={type} isConnectable={isConnectable} position={isLeft ? Position.Left : Position.Right} id={id} className={HANDLE_CLASS} title="Drag to a column in another table" style={isLeft ? LEFT : RIGHT} />
 );
 
-const EntityColumnRow = memo(({ col, isActive, hideHandles, onDoubleClick }: ColumnRowProps) => {
+const EntityColumnRow = memo(({ col, isActive, hideHandles, isConnectable, onDoubleClick }: ColumnRowProps) => {
   const diffState = col.diffState as 'new' | 'deleted' | undefined;
   const KeyIcon = col.is_pk || col._is_fk ? columnIcon(col) : null;
   const name = diffState === 'new' ? `+ ${col.name}` : diffState === 'deleted' ? `- ${col.name}` : col.name;
@@ -71,8 +73,8 @@ const EntityColumnRow = memo(({ col, isActive, hideHandles, onDoubleClick }: Col
       title={col.comment || undefined}
       onDoubleClick={onDoubleClick}
     >
-      {(!hideHandles || col._is_ref) && <>{point('target', true, `col-${col.id}-target`)}{point('target', false, `col-${col.id}-target-r`)}</>}
-      {(!hideHandles || col._is_fk) && <>{point('source', true, `col-${col.id}-source-l`)}{point('source', false, `col-${col.id}-source`)}</>}
+      {(!hideHandles || col._is_ref) && <>{point('target', true, `col-${col.id}-target`, isConnectable)}{point('target', false, `col-${col.id}-target-r`, isConnectable)}</>}
+      {(!hideHandles || col._is_fk) && <>{point('source', true, `col-${col.id}-source-l`, isConnectable)}{point('source', false, `col-${col.id}-source`, isConnectable)}</>}
       {KeyIcon && <KeyIcon aria-label={col.is_pk ? 'Primary key' : 'Foreign key'} className="size-3.5 shrink-0 text-muted-foreground" />}
       <CutName name={name} className="flex-initial" />
       {col.comment && <StickyNote aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -88,7 +90,7 @@ const DIFF_BADGE = {
 } as const;
 const stop = (event: React.SyntheticEvent) => event.stopPropagation();
 
-const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
+const EntityNode = ({ data, id, selected, isConnectable }: EntityNodeProps) => {
   const comments = useERDComments();
   const activeColumns = useActiveColumns(id, data.columns).split(' ');
   const { isReadOnly: isViewOnly, sourceType, setSelectedNodeId } = useEntityNodeContext();
@@ -224,7 +226,7 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
         </div>
         <div className={cn('flex flex-col', !isReadOnly && 'cursor-pointer')} onDoubleClick={isReadOnly ? undefined : handleEdit} title={editHint}>
           {sortedColumns.map((col: any) => (
-            <EntityColumnRow key={col.id} col={col} isActive={activeColumns.includes(col.id)} hideHandles={isProductionDb} onDoubleClick={isReadOnly ? undefined : handleEdit} />
+            <EntityColumnRow key={col.id} col={col} isActive={activeColumns.includes(col.id)} hideHandles={isProductionDb} isConnectable={isConnectable} onDoubleClick={isReadOnly ? undefined : handleEdit} />
           ))}
         </div>
       </div>

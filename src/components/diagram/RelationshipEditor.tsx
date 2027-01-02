@@ -50,7 +50,7 @@ interface RelationshipEditorProps {
 export function RelationshipEditor({ edge, nodes, actions, onOpenTable, onBack, onClose }: RelationshipEditorProps) {
   const ends = relationshipEnds(nodes, edge);
   return (
-    <div className="@container/panel flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <PanelHeader title="Relationship" back={{ label: 'Back to relationships', onClick: onBack }} close={{ label: 'Close relationship editor', onClick: onClose }} />
       {ends && <RelationshipForm key={`${edge.id}/${ends.child.table.id}`} edge={edge} {...ends} actions={actions} onOpenTable={onOpenTable} />}
     </div>
