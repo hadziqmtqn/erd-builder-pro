@@ -48,7 +48,7 @@ export function AIActionButton({ viewType, onAction, context, iconOnly = false }
       <Button
         variant="outline"
         size="sm"
-        className="h-9 px-3 font-bold text-muted-foreground border-border/50 hover:bg-muted/50 cursor-pointer relative"
+        className="h-8.5 px-3 font-bold text-muted-foreground border-border hover:bg-muted cursor-pointer relative"
         onClick={() => setIsOpen(!isOpen)}
         onMouseEnter={() => setIsOpen(true)}
         onMouseLeave={(e) => {
@@ -68,13 +68,13 @@ export function AIActionButton({ viewType, onAction, context, iconOnly = false }
       {isOpen && (
         <div
           role="menu"
-          className="absolute top-full right-0 mt-1.5 min-w-50 bg-background/95 backdrop-blur-xl border border-border/50 rounded-xl shadow-2xl shadow-black/10 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150"
+          className="absolute top-full right-0 mt-1.5 min-w-50 bg-popover border border-border rounded-menu shadow-float overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150"
           onMouseEnter={() => setIsOpen(true)}
           onMouseLeave={() => setIsOpen(false)}
         >
           {/* Header */}
-          <div className="px-3 py-2 border-b border-border/20">
-            <p className="text-[10px] font-semibold text-muted-foreground/50 uppercase tracking-wider">
+          <div className="px-3 py-2 border-b border-border">
+            <p className="text-xs font-semibold text-muted-foreground uppercase">
               AI Actions
             </p>
           </div>
@@ -85,14 +85,14 @@ export function AIActionButton({ viewType, onAction, context, iconOnly = false }
               <button
                 key={action.id}
                 onClick={() => handleSelect(action)}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left hover:bg-muted/50 transition-colors"
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left hover:bg-muted transition-colors"
               >
-                <div className="shrink-0 size-6 rounded-md bg-muted/30 border border-border/30 flex items-center justify-center text-muted-foreground">
+                <div className="shrink-0 size-6 rounded-md bg-muted/50 border border-border flex items-center justify-center text-muted-foreground">
                   {getActionIcon(action.id)}
                 </div>
                 <div className="min-w-0">
                   <p className="font-medium text-foreground/80">{action.label}</p>
-                  <p className="text-[10px] text-muted-foreground/50 truncate">{action.description}</p>
+                  <p className="text-xs text-muted-foreground truncate">{action.description}</p>
                 </div>
               </button>
             ))}

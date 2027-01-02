@@ -145,7 +145,7 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
 
   if (providers.length === 0) {
     return (
-      <Card className="border-border/50 bg-background/50 backdrop-blur-sm">
+      <Card className="border-border bg-pane">
         <CardContent className="py-12 text-center">
           <p className="text-muted-foreground">No AI providers configured.</p>
           <Button className="mt-4" onClick={() => void onInitialize()}>Initialize AI Configuration</Button>
@@ -167,9 +167,9 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
             <button
               key={provider.code}
               onClick={() => setSelectedProviderCode(provider.code)}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${
                 selectedProviderCode === provider.code
-                  ? 'bg-background text-foreground shadow-sm'
+                  ? 'bg-card text-foreground shadow-segment'
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -179,7 +179,7 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
               {provider.code === 'anthropic' && <Bot className="w-3.5 h-3.5" />}
               {provider.name}
               {configs[provider.code]?.is_enabled && (
-                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Active" />
+                <div className="w-1.5 h-1.5 rounded-full bg-success" title="Active" />
               )}
             </button>
           ))}
@@ -187,13 +187,13 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
       </div>
 
       {selectedProvider && (
-        <Card className="border-border/60 shadow-none">
+        <Card className="border-border shadow-none">
           <CardContent className="space-y-5 p-4 md:p-5">
-            <div className="flex items-center gap-3 border-b border-border/40 pb-4">
-              {selectedProvider.code === 'openai' && <Lock className="w-6 h-6 text-purple-500" />}
-              {selectedProvider.code === 'gemini' && <Zap className="w-6 h-6 text-purple-500" />}
-              {selectedProvider.code === 'openai_compatible' && <Globe className="w-6 h-6 text-purple-500" />}
-              {selectedProvider.code === 'anthropic' && <Bot className="w-6 h-6 text-purple-500" />}
+            <div className="flex items-center gap-3 border-b border-border pb-4">
+              {selectedProvider.code === 'openai' && <Lock className="w-6 h-6 text-primary" />}
+              {selectedProvider.code === 'gemini' && <Zap className="w-6 h-6 text-primary" />}
+              {selectedProvider.code === 'openai_compatible' && <Globe className="w-6 h-6 text-primary" />}
+              {selectedProvider.code === 'anthropic' && <Bot className="w-6 h-6 text-primary" />}
               <div>
                 <h2 className="text-base font-semibold">{selectedProvider.name}</h2>
                 <p className="text-xs text-muted-foreground">Credentials, endpoint, and default model.</p>
@@ -201,11 +201,11 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
             </div>
 
             <Field>
-              <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+              <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
                 <Globe className="size-3" />
                 Base URL
               </FieldLabel>
-              <Input 
+              <Input aria-label="Base URL" 
                 placeholder={{
                   openai: 'https://api.openai.com/v1',
                   gemini: 'https://generativelanguage.googleapis.com/v1beta',
@@ -214,27 +214,27 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
                 }[selectedProvider.code] || 'https://api.openai.com/v1'}
                 value={selectedProvider.base_url || ''} 
                 onChange={(e) => onUpdateProvider(selectedProvider.code, { base_url: e.target.value })}
-                className="h-9 text-sm"
+                className="h-8.5 text-sm"
               />
             </Field>
 
             <Field>
-              <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+              <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
                 <Lock className="size-3" />
                 API Key
               </FieldLabel>
               <div className="relative">
-                <Input 
+                <Input aria-label="API key" 
                   type={showKey[selectedProvider.code] ? 'text' : 'password'}
                   placeholder={`Enter your ${selectedProvider.name} API Key`}
                   value={selectedConfig?.api_key || ''}
                   onChange={(e) => onUpdateConfig(selectedProvider.code, { api_key: e.target.value })}
-                  className="h-9 text-sm pr-10"
+                  className="h-8.5 text-sm pr-10"
                 />
-                <button 
+                <button aria-label={showKey[selectedProvider.code] ? 'Hide API key' : 'Show API key'} 
                   type="button"
                   onClick={() => toggleShowKey(selectedProvider.code)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground transition-colors"
                 >
                   {showKey[selectedProvider.code] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -242,11 +242,12 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
             </Field>
 
             <Field>
-              <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 flex items-center gap-2 px-1">
+              <FieldLabel className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-2 px-1">
                 <Bot className="size-3" />
                 Default Model
               </FieldLabel>
               <SearchableSelect
+                aria-label="Default model"
                 value={selectedConfig?.selected_model_id && combinedModels.some(m => m.id === String(selectedConfig.selected_model_id))
                   ? String(selectedConfig.selected_model_id)
                   : ""}
@@ -255,7 +256,7 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
                 placeholder={isFetchingModels ? "Fetching models..." : "Select a model"}
                 searchPlaceholder="Search models..."
                 emptyMessage={isFetchingModels ? "Fetching models..." : "No models available"}
-                className="h-9 text-sm"
+                className="h-8.5 text-sm"
                 getItemValue={(m) => m.id}
                 getItemLabel={(m) => m.display_name}
                 filterItem={(m, q) => `${m.display_name} ${m.model_identifier}`.toLowerCase().includes(q.toLowerCase())}
@@ -266,14 +267,17 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
             <div className="flex items-center gap-3 pt-2">
               <button
                 type="button"
+                role="checkbox"
+                aria-checked={Boolean(selectedConfig?.is_enabled)}
+                aria-label="Enable this provider"
                 onClick={() => onUpdateConfig(selectedProvider.code, { is_enabled: !selectedConfig?.is_enabled })}
-                className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${
+                className={`w-5 h-5 rounded-sm border-2 flex items-center justify-center transition-colors ${
                   selectedConfig?.is_enabled 
-                    ? 'bg-purple-500 border-purple-500' 
+                    ? 'bg-primary border-primary' 
                     : 'border-muted-foreground/40 hover:border-muted-foreground/60'
                 }`}
               >
-                {selectedConfig?.is_enabled && <Check className="w-3 h-3 text-white" />}
+                {selectedConfig?.is_enabled && <Check className="w-3 h-3 text-background" />}
               </button>
               <span className="text-sm font-medium cursor-pointer select-none">
                 Enable this provider
@@ -281,7 +285,7 @@ export const APISettingsTab: React.FC<APISettingsTabProps> = ({
             </div>
           </CardContent>
 
-          <CardFooter className="bg-muted/5 border-t border-border/30 p-4 md:px-6 md:py-4 flex flex-col sm:flex-row gap-3 sm:justify-end">
+          <CardFooter className="bg-muted/50 border-t border-border p-4 md:px-6 md:py-4 flex flex-col sm:flex-row gap-3 sm:justify-end">
             <Button
               variant="outline"
               onClick={() => onTest(selectedProvider.code)}

@@ -13,7 +13,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({ content, isSt
   const normalizedContent = normalizePlanMarkdown(content);
 
   return (
-    <div className="prose prose-sm dark:prose-invert max-w-none text-xs" style={{ '--tw-prose-pre-bg': 'var(--muted)', '--tw-prose-pre-code': 'var(--foreground)', '--tw-prose-code': 'var(--foreground)' } as React.CSSProperties}>
+    <div className="prose prose-sm dark:prose-invert max-w-none text-xs" style={{ '--tw-prose-pre-bg': 'transparent' } as React.CSSProperties}>
       {isStreaming && !content ? (
         <span className="inline-flex gap-1 py-1">
           <span className="size-1.5 rounded-full bg-foreground/40 animate-bounce" style={{ animationDelay: '0ms' }} />
@@ -30,7 +30,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({ content, isSt
               },
               code({ className, children, ...props }) {
                 if (className || String(children).includes('\n')) return <CodeBlock className={className} children={children} />;
-                return <code className="bg-black/30 px-1 py-0.5 rounded text-[11px]" {...props}>{children}</code>;
+                return <code className="bg-muted px-1 py-0.5 rounded-sm text-xs!" {...props}>{children}</code>;
               },
             }}
           >{normalizedContent}</ReactMarkdown>

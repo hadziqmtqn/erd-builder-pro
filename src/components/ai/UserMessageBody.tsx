@@ -41,7 +41,7 @@ function renderMentionText(text: string, mentionFiles: MentionFile[]): React.Rea
         <Link
           key={match.index}
           to={path}
-          className="inline-flex items-center gap-0.5 font-medium text-cyan-400 hover:text-cyan-300 underline decoration-cyan-400/30 hover:decoration-cyan-300/60 transition-all"
+          className="inline-flex items-center gap-0.5 font-medium text-info underline decoration-info hover:decoration-info transition-colors"
           onClick={(e) => e.stopPropagation()}
         >
           @{file.name}
@@ -87,15 +87,15 @@ export function UserMessageBody({
       {hasSystemPart && (
         <button
           onClick={() => onToggleExpand(`sys_${msgId}`)}
-          className="text-[10px] text-primary-foreground/50 hover:text-primary-foreground/80 mt-1.5 opacity-60 hover:opacity-100 transition-all flex items-center gap-1"
+          className="text-xs text-primary-foreground/50 hover:text-primary-foreground/80 mt-1.5 opacity-60 hover:opacity-100 transition flex items-center gap-1"
         >
-          <span className="text-[8px] leading-none">{sysExpanded ? '▼' : '▶'}</span>
+          <span className="text-xs leading-none">{sysExpanded ? '▼' : '▶'}</span>
           {sysExpanded ? 'Hide context' : 'Show context'}
         </button>
       )}
 
       {hasSystemPart && sysExpanded && (
-        <pre className="mt-1.5 pt-1.5 border-t border-primary-foreground/15 text-[9px] text-primary-foreground/40 whitespace-pre-wrap break-words leading-relaxed max-h-[200px] overflow-y-auto scrollbar-thin">
+        <pre className="mt-1.5 pt-1.5 border-t border-primary-foreground/15 text-xs text-primary-foreground/40 whitespace-pre-wrap break-words leading-relaxed max-h-[200px] overflow-y-auto scrollbar-thin">
           {systemText}
         </pre>
       )}
@@ -103,14 +103,14 @@ export function UserMessageBody({
       {isLong && (
         <button
           onClick={() => onToggleExpand(msgId)}
-          className="text-[10px] text-primary-foreground/60 hover:text-primary-foreground/80 mt-1 opacity-60 hover:opacity-100 transition-all"
+          className="text-xs text-primary-foreground/60 hover:text-primary-foreground/80 mt-1 opacity-60 hover:opacity-100 transition"
         >
           {isExpanded ? 'Show less' : 'Show more'}
         </button>
       )}
 
       {selectionText && (
-        <div className="mt-1.5 pt-1.5 border-t border-primary-foreground/20 text-[10px] text-primary-foreground/60 leading-tight line-clamp-1">
+        <div className="mt-1.5 pt-1.5 border-t border-primary-foreground/20 text-xs text-primary-foreground/60 leading-tight line-clamp-1">
           <span className="opacity-50 mr-1">&#8617;</span>
           {selectionText.length > 50
             ? selectionText.slice(0, 47) + '...'

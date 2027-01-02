@@ -60,10 +60,10 @@ interface DefaultPromptsTabProps {
 }
 
 const CATEGORY_MAP: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
-  system: { label: 'System Instruction', icon: <Terminal className="size-4" />, color: 'text-blue-500' },
-  context: { label: 'Context', icon: <Layout className="size-4" />, color: 'text-purple-500' },
-  format: { label: 'Format', icon: <FileText className="size-4" />, color: 'text-orange-500' },
-  custom: { label: 'Custom', icon: <MessageSquare className="size-4" />, color: 'text-slate-500' }
+  system: { label: 'System Instruction', icon: <Terminal className="size-4" />, color: 'text-muted-foreground' },
+  context: { label: 'Context', icon: <Layout className="size-4" />, color: 'text-muted-foreground' },
+  format: { label: 'Format', icon: <FileText className="size-4" />, color: 'text-muted-foreground' },
+  custom: { label: 'Custom', icon: <MessageSquare className="size-4" />, color: 'text-muted-foreground' }
 };
 
 export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
@@ -143,10 +143,10 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
 
   return (
     <div className="p-6 space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border/40 pb-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-6">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-purple-500/10 rounded-lg">
-            <Terminal className="w-5 h-5 text-purple-500" />
+          <div className="p-2 bg-primary/10 rounded-lg">
+            <Terminal className="w-5 h-5 text-primary" />
           </div>
           <div>
             <h2 className="text-lg font-semibold">System Prompts</h2>
@@ -161,10 +161,10 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
 
       <div className="flex items-center gap-3">
         <div className="relative flex-1 group">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground/50 group-focus-within:text-purple-500 transition-colors" />
-          <Input 
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+          <Input aria-label="Search prompts" 
             placeholder="Search prompts..." 
-            className="pl-9 h-10 bg-muted/20 border-border/40 focus:bg-background transition-all"
+            className="pl-9 h-8.5 bg-muted/50 border-border focus:bg-background transition-colors"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -173,12 +173,12 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filteredPrompts.length === 0 ? (
-          <div className="col-span-full py-20 flex flex-col items-center justify-center text-center border-2 border-dashed border-border/30 rounded-2xl bg-muted/5">
-            <div className="p-4 bg-muted/30 rounded-full mb-4">
-              <MessageSquare className="size-8 text-muted-foreground/30" />
+          <div className="col-span-full py-20 flex flex-col items-center justify-center text-center border-2 border-dashed border-border rounded-xl bg-muted/50">
+            <div className="p-4 bg-muted/50 rounded-full mb-4">
+              <MessageSquare className="size-8 text-muted-foreground" />
             </div>
-            <h3 className="font-bold text-muted-foreground/70">No prompts found</h3>
-            <p className="text-xs text-muted-foreground/50 mt-1">Try creating a new system prompt to get started.</p>
+            <h3 className="font-bold text-muted-foreground">No prompts found</h3>
+            <p className="text-xs text-muted-foreground mt-1">Try creating a new system prompt to get started.</p>
           </div>
         ) : (
           filteredPrompts.map((prompt) => {
@@ -188,41 +188,41 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
             return (
               <div 
                 key={prompt.id}
-                className={`group relative flex flex-col justify-between p-5 rounded-2xl border transition-all duration-300 hover:shadow-xl hover:shadow-purple-500/5 ${
+                className={`group relative flex flex-col justify-between p-5 rounded-xl border transition duration-300 hover:shadow-card ${
                   prompt.is_default 
-                    ? 'bg-purple-500/3 border-purple-500/30 ring-1 ring-purple-500/10' 
-                    : 'bg-background border-border/40 hover:border-purple-500/20'
+                    ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/30' 
+                    : 'bg-card border-border hover:border-primary/30'
                 }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-start gap-3">
-                    <div className={`shrink-0 p-2.5 rounded-xl bg-background border border-border/40 shadow-sm ${cat.color}`}>
+                    <div className={`shrink-0 p-2.5 rounded-lg bg-card border border-border shadow-card ${cat.color}`}>
                       {cat.icon}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 mb-1">
                         <h3 className="font-bold text-sm truncate">{prompt.name}</h3>
-                        <span className={`shrink-0 rounded-lg px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-tighter ${
-                          isGlobal ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground/70'
+                        <span className={`shrink-0 rounded-lg px-1.5 py-0.5 text-xs font-bold uppercase tracking-tighter ${
+                          isGlobal ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
                         }`}>
                           {isGlobal ? 'Global' : 'Personal'}
                         </span>
-                        <span className="shrink-0 px-1.5 py-0.5 rounded-lg text-[8px] font-bold bg-muted text-muted-foreground/70 uppercase tracking-tighter">
+                        <span className="shrink-0 px-1.5 py-0.5 rounded-lg text-xs font-bold bg-muted text-muted-foreground uppercase tracking-tighter">
                           {prompt.category}
                         </span>
                       </div>
-                      <p className="text-[11px] text-muted-foreground/80 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
                         {prompt.content}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between mt-4 pt-4 border-t border-border/10">
+                <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
                   <button 
                     onClick={() => onToggleDefault(prompt.id)}
                     disabled={!canManage}
-                    className={`px-3 py-1.5 rounded-full text-[10px] font-bold transition-colors ${
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
                       prompt.is_default 
                         ? 'bg-primary text-primary-foreground' 
                         : 'bg-muted/50 hover:bg-muted text-muted-foreground'
@@ -231,15 +231,15 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
                     {prompt.is_default ? 'Active' : 'Set Active'}
                   </button>
                   
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all duration-200">
-                    <Button variant="ghost" size="icon" className="size-8 h-8 w-8 hover:bg-background border border-transparent hover:border-border/40" onClick={() => handleCopy(prompt)}>
-                      {copiedId === prompt.id ? <Check className="size-3.5 text-green-500" /> : <Copy className="size-3.5 text-muted-foreground" />}
+                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition duration-200">
+                    <Button aria-label={`Copy prompt ${prompt.name}`} variant="ghost" size="icon" className="size-8 hover:bg-background border border-transparent hover:border-input" onClick={() => handleCopy(prompt)}>
+                      {copiedId === prompt.id ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5 text-muted-foreground" />}
                     </Button>
-                    <Button variant="ghost" size="icon" disabled={!canManage} className="size-8 h-8 w-8 hover:bg-background border border-transparent hover:border-border/40" onClick={() => handleOpenEdit(prompt)}>
+                    <Button aria-label={`Edit prompt ${prompt.name}`} variant="ghost" size="icon" disabled={!canManage} className="size-8 hover:bg-background border border-transparent hover:border-input" onClick={() => handleOpenEdit(prompt)}>
                       <Pencil className="size-3.5 text-muted-foreground" />
                     </Button>
-                    <Button variant="ghost" size="icon" disabled={!canManage} className="size-8 h-8 w-8 hover:bg-destructive/10 border border-transparent hover:border-destructive/20" onClick={() => handleDeleteClick(prompt.id)}>
-                      <Trash className="size-3.5 text-destructive/70" />
+                    <Button aria-label={`Delete prompt ${prompt.name}`} variant="ghost" size="icon" disabled={!canManage} className="size-8 hover:bg-destructive/10 border border-transparent hover:border-destructive/20" onClick={() => handleDeleteClick(prompt.id)}>
+                      <Trash className="size-3.5 text-destructive" />
                     </Button>
                   </div>
                 </div>
@@ -250,8 +250,8 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
       </div>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="sm:max-w-125 p-0 overflow-hidden border-border/40 shadow-2xl">
-          <DialogHeader className="px-6 pt-6 pb-4 border-b border-border/40 bg-muted/5">
+        <DialogContent className="sm:max-w-125 p-0 overflow-hidden border-border">
+          <DialogHeader className="px-6 pt-6 pb-4 border-b border-border bg-muted/50">
             <DialogTitle className="text-lg font-bold tracking-tight">
               {editingId ? 'Edit Prompt' : 'Create New Prompt'}
             </DialogTitle>
@@ -263,20 +263,20 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
           <div className="p-6 space-y-5">
             <div className="grid grid-cols-2 gap-4">
               <Field>
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">Name</FieldLabel>
-                <Input 
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">Name</FieldLabel>
+                <Input aria-label="Name" 
                   placeholder="e.g. Concise Mode"
                   value={formData.name}
                   onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
                 />
               </Field>
               <Field>
-                <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">Category</FieldLabel>
+                <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">Category</FieldLabel>
                 <Select 
                   value={formData.category}
                   onValueChange={(val: string | null) => setFormData(prev => ({ ...prev, category: (val || 'custom') as any }))}
                 >
-                  <SelectTrigger className="h-9">
+                  <SelectTrigger aria-label="Category" className="h-8.5">
                     <SelectValue>{formData.category ? CATEGORY_MAP[formData.category].label : "Select Category"}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -289,27 +289,27 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
             </div>
 
             <Field>
-              <FieldLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 px-1">
+              <FieldLabel className="text-xs font-bold uppercase text-muted-foreground px-1">
                 Instruction Content
               </FieldLabel>
-              <textarea 
+              <textarea aria-label="Instruction content" 
                 placeholder="You are an expert architect. Always answer in JSON format..."
-                className="w-full min-h-37.5 p-3 text-sm rounded-lg bg-muted/20 border border-border/40 focus:bg-background focus:ring-1 focus:ring-purple-500/20 transition-all outline-none"
+                className="w-full min-h-37.5 p-3 text-sm rounded-lg bg-muted/50 border border-border focus:bg-background focus:ring-1 focus:ring-primary/30 transition-colors outline-none"
                 value={formData.content}
                 onChange={(e) => setFormData(prev => ({ ...prev, content: e.target.value }))}
               />
             </Field>
 
-            <div className="rounded-lg border border-border bg-muted/30 p-3">
+            <div className="rounded-lg border border-border bg-muted/50 p-3">
               <label className="flex cursor-pointer items-center justify-between gap-4">
                 <span className="space-y-0.5">
                   <FieldLabel className="m-0 p-0 text-xs font-semibold text-foreground">Use in AI Assistant</FieldLabel>
-                  <span className="block text-[10px] text-muted-foreground">One active prompt is used from each scope: global and personal.</span>
+                  <span className="block text-xs text-muted-foreground">One active prompt is used from each scope: global and personal.</span>
                 </span>
                 <Checkbox
                   checked={formData.is_default === true}
                   onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_default: checked === true }))}
-                  className="size-5 border-foreground/50 bg-background data-checked:border-primary data-checked:bg-primary"
+                  className="size-5 border-muted-foreground bg-card data-checked:border-primary data-checked:bg-primary"
                 />
               </label>
             </div>
@@ -319,30 +319,30 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
                 <label className="flex cursor-pointer items-center justify-between gap-4">
                   <span className="space-y-0.5">
                     <FieldLabel className="m-0 p-0 text-xs font-semibold text-foreground">Global prompt</FieldLabel>
-                    <span className="block text-[10px] text-muted-foreground">Applied to every signed-in user. Only SuperAdmin can create or modify it.</span>
+                    <span className="block text-xs text-muted-foreground">Applied to every signed-in user. Only SuperAdmin can create or modify it.</span>
                   </span>
                   <Checkbox
                     checked={formData.is_global === true}
                     onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_global: checked === true }))}
-                    className="size-5 border-foreground/50 bg-background data-checked:border-primary data-checked:bg-primary"
+                    className="size-5 border-muted-foreground bg-card data-checked:border-primary data-checked:bg-primary"
                   />
                 </label>
               </div>
             )}
 
             {editingId && formData.is_global && (
-              <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-[10px] text-muted-foreground">
+              <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
                 This is a global prompt. Its scope cannot be changed after creation.
               </div>
             )}
 
           </div>
 
-          <DialogFooter className="px-6 py-4 border-t border-border/40 gap-3">
-            <Button variant="ghost" onClick={() => setIsDialogOpen(false)} className="h-9 px-4 font-medium text-sm">
+          <DialogFooter className="px-6 py-4 border-t border-border gap-3">
+            <Button variant="ghost" onClick={() => setIsDialogOpen(false)} className="h-8.5 px-4 font-medium text-sm">
               Cancel
             </Button>
-            <Button onClick={handleSave} className="h-9 px-6 font-semibold text-sm shadow-sm">
+            <Button onClick={handleSave} className="h-8.5 px-6 font-semibold text-sm">
               {editingId ? 'Save Changes' : 'Create Template'}
             </Button>
           </DialogFooter>
@@ -351,7 +351,7 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <AlertDialogContent size="sm" className="max-w-100 p-0 overflow-hidden border-border/40">
+        <AlertDialogContent size="sm" className="max-w-100 p-0 overflow-hidden border-border">
           <AlertDialogHeader className="px-6 pt-6 pb-4">
             <AlertDialogMedia className="bg-destructive/10 mb-4">
               <AlertTriangle className="size-5 text-destructive" />
@@ -363,11 +363,11 @@ export const DefaultPromptsTab: React.FC<DefaultPromptsTabProps> = ({
               This action cannot be undone. This will permanently remove this system prompt template.
             </AlertDialogDescription>
           </AlertDialogBody>
-          <AlertDialogFooter className="px-6 py-4 bg-muted/30 border-t border-border/40 gap-3">
+          <AlertDialogFooter className="px-6 py-4 bg-muted/50 border-t border-border gap-3">
             <AlertDialogCancel className="h-9 px-4 text-sm font-medium">Cancel</AlertDialogCancel>
             <AlertDialogAction 
               onClick={executeDelete}
-              className="h-9 px-5 text-sm font-semibold bg-destructive hover:bg-destructive/90 text-destructive-foreground shadow-sm"
+              className="h-9 px-5 text-sm font-semibold bg-destructive hover:bg-destructive/90 text-destructive-foreground"
             >
               Delete
             </AlertDialogAction>

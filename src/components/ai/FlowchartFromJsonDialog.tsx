@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { Loader2, GitBranch, Plus, AlertTriangle } from 'lucide-react';
+import { Loader2, Plus, AlertTriangle } from 'lucide-react';
 import type { Node, Edge } from '@xyflow/react';
 import { previewFlowchartContent } from '@/components/ai/actions/flowchartActions';
 import { apiFetch } from '@/lib/api';
@@ -16,6 +16,8 @@ import {
   SelectItem, SelectGroup, SelectLabel,
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
+import { FileTypeTile } from '@/components/FileTypeIcon';
+import { FILE_TYPE_LOOK } from '@/lib/file-type-look';
 import { useProjectFiles } from './useProjectFiles';
 import { PENDING_FLOWCHART_EVENT, PENDING_FLOWCHART_TARGET } from '@/lib/pending-flowchart';
 import { FlowchartNodeData } from '@/components/FlowchartNode';
@@ -153,9 +155,7 @@ export function FlowchartFromJsonDialog({
       <DialogContent size="4xl" showCloseButton>
         <DialogHeader>
           <div className="flex items-center gap-3">
-            <div className="size-8 rounded-lg bg-emerald-500/10 flex items-center justify-center">
-              <GitBranch className="size-4 text-emerald-400" />
-            </div>
+            <FileTypeTile type="flowchart" />
             <div>
               <DialogTitle>Flowchart from AI</DialogTitle>
               <DialogDescription>
@@ -173,44 +173,44 @@ export function FlowchartFromJsonDialog({
             <div className="grid grid-cols-2 gap-3">
               <button
                 onClick={() => { setMode('create'); setUpdateUid(null); }}
-                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-all text-center group ${
+                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-center group ${
                   mode === 'create'
-                    ? 'border-emerald-500/50 bg-emerald-500/10 ring-1 ring-emerald-500/30'
-                    : 'border-border/60 bg-muted/20 hover:bg-emerald-500/5 hover:border-emerald-500/20'
+                    ? 'border-primary bg-muted ring-1 ring-primary'
+                    : 'border-border bg-card hover:bg-muted'
                 }`}
               >
-                <Plus className={`size-5 ${mode === 'create' ? 'text-emerald-300' : 'text-emerald-400'}`} />
+                <Plus className="size-5 text-muted-foreground" />
                 <div>
                   <p className="text-xs font-semibold text-foreground">Create New</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">New Flowchart with these symbols</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">New Flowchart with these symbols</p>
                 </div>
               </button>
 
               <button
                 onClick={() => setMode('update')}
-                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-all text-center group ${
+                className={`flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-center group ${
                   mode === 'update'
-                    ? 'border-amber-500/50 bg-amber-500/10 ring-1 ring-amber-500/30'
-                    : 'border-border/60 bg-muted/20 hover:bg-amber-500/5 hover:border-amber-500/20'
+                    ? 'border-primary bg-muted ring-1 ring-primary'
+                    : 'border-border bg-card hover:bg-muted'
                 }`}
               >
-                <GitBranch className={`size-5 ${mode === 'update' ? 'text-amber-300' : 'text-amber-400'}`} />
+                <FILE_TYPE_LOOK.flowchart.icon className="size-5 text-muted-foreground" />
                 <div>
                   <p className="text-xs font-semibold text-foreground">Update Existing</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">Merge or replace an existing Flowchart</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Merge or replace an existing Flowchart</p>
                 </div>
               </button>
             </div>
 
             {/* Parse error: flowchart JSON invalid */}
             {json && !hasNodes && (
-              <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3">
+              <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3">
                 <div className="flex items-start gap-2">
-                  <AlertTriangle className="size-4 text-red-400 mt-0.5 shrink-0" />
+                  <AlertTriangle className="size-4 text-destructive mt-0.5 shrink-0" />
                   <div>
-                    <p className="text-xs font-semibold text-red-300">Invalid Flowchart JSON</p>
-                    <p className="text-[11px] text-red-400/70 mt-1">
-                      The JSON could not be parsed. Ensure it contains a valid <code className="bg-red-500/10 px-1 rounded">{'{ "nodes": [...], "edges": [...] }'}</code> structure.
+                    <p className="text-xs font-semibold text-destructive">Invalid Flowchart JSON</p>
+                    <p className="text-xs text-destructive mt-1">
+                      The JSON could not be parsed. Ensure it contains a valid <code className="bg-destructive/10 px-1 rounded-sm">{'{ "nodes": [...], "edges": [...] }'}</code> structure.
                     </p>
                   </div>
                 </div>
@@ -221,10 +221,10 @@ export function FlowchartFromJsonDialog({
 
             {/* Preview: Update mode — target selector + diff */}
             {mode === 'update' && (
-              <div className="space-y-3 pt-2 border-t border-border/20">
-                <label className="text-[11px] font-medium text-muted-foreground">Target Flowchart</label>
+              <div className="space-y-3 pt-2 border-t border-border">
+                <label className="text-xs font-medium text-muted-foreground">Target Flowchart</label>
                 <Select value={updateUid || ''} onValueChange={setUpdateUid}>
-                  <SelectTrigger className="w-full text-xs">
+                  <SelectTrigger aria-label="Target Flowchart" className="w-full text-xs">
                     <SelectValue placeholder="Choose a Flowchart...">
                       {(val: string | null) => {
                         if (!val) return null;
@@ -235,7 +235,7 @@ export function FlowchartFromJsonDialog({
                   </SelectTrigger>
                   <SelectContent>
                     {eligibleFlowcharts.length === 0 ? (
-                      <div className="px-3 py-4 text-[11px] text-muted-foreground/50 text-center">
+                      <div className="px-3 py-4 text-xs text-muted-foreground text-center">
                         No Flowcharts in this project
                       </div>
                     ) : (
@@ -252,7 +252,7 @@ export function FlowchartFromJsonDialog({
                 </Select>
 
                 {updateUid && fetchingExisting && (
-                  <div className="flex items-center justify-center py-4 text-[11px] text-muted-foreground">
+                  <div className="flex items-center justify-center py-4 text-xs text-muted-foreground">
                     <Loader2 className="size-3.5 animate-spin mr-2" />
                     Loading existing Flowchart...
                   </div>
@@ -295,7 +295,7 @@ export function FlowchartFromJsonDialog({
             {confirming ? (
               <Loader2 className="size-3.5 animate-spin" />
             ) : (
-              <GitBranch className="size-3.5" />
+              <FILE_TYPE_LOOK.flowchart.icon className="size-3.5" />
             )}
             {mode === 'create' ? 'Create Flowchart' : 'Update Flowchart'}
           </Button>

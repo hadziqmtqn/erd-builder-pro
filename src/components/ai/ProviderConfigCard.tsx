@@ -47,27 +47,27 @@ export const ProviderConfigCard: React.FC<ProviderConfigCardProps> = ({
   const [showKey, setShowKey] = useState(false);
 
   return (
-    <Card className="border-border/50 bg-background/50 backdrop-blur-sm shadow-xl transition-all hover:shadow-purple-500/5">
-      <CardHeader className="border-b border-border/30 pb-6">
+    <Card className="border-border bg-pane shadow-card transition">
+      <CardHeader className="border-b border-border pb-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <CardTitle className="text-xl md:text-2xl font-bold">{provider.name}</CardTitle>
               {config?.is_enabled && (
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-green-500/10 text-green-500 border border-green-500/20 uppercase tracking-wider">
+                <span className="px-2 py-0.5 rounded-sm text-xs font-bold bg-success/10 text-success border border-success/30 uppercase">
                   Active
                 </span>
               )}
             </div>
-            <CardDescription className="text-muted-foreground/70 tracking-tight">
+            <CardDescription className="text-muted-foreground tracking-tight">
               Configure your {provider.name} API credentials and preferences.
             </CardDescription>
           </div>
           <div className="flex items-center gap-4">
-            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-2 py-1 bg-muted/30 rounded">
+            <span className="text-xs font-bold text-muted-foreground uppercase px-2 py-1 bg-muted/50 rounded-sm">
               {config?.is_enabled ? 'Enabled' : 'Disabled'}
             </span>
-            <Switch 
+            <Switch aria-label={`Enable ${provider.name}`} 
               id={`${provider.code}-status`}
               checked={config?.is_enabled ?? false}
               onCheckedChange={(val: boolean) => onUpdateConfig(provider.code, { is_enabled: val })}
@@ -81,8 +81,8 @@ export const ProviderConfigCard: React.FC<ProviderConfigCardProps> = ({
         <div className="space-y-3">
           <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Base URL</Label>
           <div className="relative group">
-            <Globe className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground transition-colors group-focus-within:text-purple-500" />
-            <Input 
+            <Globe className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground transition-colors group-focus-within:text-primary" />
+            <Input aria-label="Base URL" 
               placeholder={{
                 openai: 'https://api.openai.com/v1',
                 gemini: 'https://generativelanguage.googleapis.com/v1beta',
@@ -91,31 +91,31 @@ export const ProviderConfigCard: React.FC<ProviderConfigCardProps> = ({
               }[provider.code] || 'https://api.openai.com/v1'}
               value={provider.base_url || ''} 
               onChange={(e) => onUpdateProvider(provider.code, { base_url: e.target.value })}
-              className="pl-10 h-11 bg-muted/10 border-border/50 transition-all focus:ring-purple-500/20 text-sm md:text-base"
+              className="pl-10 h-8.5 bg-muted/50 border-border transition-colors focus:ring-primary/30 text-sm md:text-base"
             />
           </div>
-          <p className="text-[10px] md:text-[11px] text-muted-foreground ml-1">API endpoint URL for this provider. Change if you use a proxy or self-hosted endpoint.</p>
+          <p className="text-xs md:text-xs text-muted-foreground ml-1">API endpoint URL for this provider. Change if you use a proxy or self-hosted endpoint.</p>
         </div>
 
         <div className="space-y-3">
           <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">API Key</Label>
           <div className="relative group">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground transition-colors group-focus-within:text-purple-500" />
-            <Input 
+            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground transition-colors group-focus-within:text-primary" />
+            <Input aria-label="API key" 
               type={showKey ? 'text' : 'password'}
               placeholder={`Enter your ${provider.name} API Key`}
               value={config?.api_key || ''}
               onChange={(e) => onUpdateConfig(provider.code, { api_key: e.target.value })}
-              className="pl-10 pr-10 h-11 bg-muted/10 border-border/50 transition-all focus:ring-purple-500/20 text-sm md:text-base"
+              className="pl-10 pr-10 h-8.5 bg-muted/50 border-border transition-colors focus:ring-primary/30 text-sm md:text-base"
             />
-            <button 
+            <button aria-label={showKey ? 'Hide API key' : 'Show API key'} 
               onClick={() => setShowKey(!showKey)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground transition-colors"
             >
               {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
-          <div className="flex items-center gap-2 text-[10px] md:text-[11px] text-muted-foreground/60 ml-1">
+          <div className="flex items-center gap-2 text-xs md:text-xs text-muted-foreground ml-1">
             <Lock className="w-3 h-3" />
             Your API Key is stored securely and never shared.
           </div>
@@ -127,7 +127,7 @@ export const ProviderConfigCard: React.FC<ProviderConfigCardProps> = ({
             value={config?.selected_model_id ? String(config?.selected_model_id) : ""} 
             onValueChange={(val: string | null) => onUpdateConfig(provider.code, { selected_model_id: val || undefined })}
           >
-            <SelectTrigger className="h-11 bg-muted/10 border-border/50 transition-all focus:ring-purple-500/20 text-sm md:text-base">
+            <SelectTrigger aria-label="Default model" className="h-8.5 bg-muted/50 border-border transition-colors focus:ring-primary/30 text-sm md:text-base">
               <SelectValue>
                 {models?.find(m => String(m.id) === String(config?.selected_model_id))?.display_name || "Select a model"}
               </SelectValue>
@@ -137,7 +137,7 @@ export const ProviderConfigCard: React.FC<ProviderConfigCardProps> = ({
                 <SelectItem key={m.id} value={String(m.id)}>
                   <div className="flex flex-col">
                     <span className="font-medium text-sm">{m.display_name}</span>
-                    <span className="text-[10px] text-muted-foreground">{m.model_identifier}</span>
+                    <span className="text-xs text-muted-foreground">{m.model_identifier}</span>
                   </div>
                 </SelectItem>
               ))}
@@ -151,12 +151,12 @@ export const ProviderConfigCard: React.FC<ProviderConfigCardProps> = ({
         </div>
       </CardContent>
 
-      <CardFooter className="bg-muted/5 border-t border-border/30 p-4 md:px-6 md:py-4 flex flex-col sm:flex-row gap-3 sm:justify-between sm:items-center">
+      <CardFooter className="bg-muted/50 border-t border-border p-4 md:px-6 md:py-4 flex flex-col sm:flex-row gap-3 sm:justify-between sm:items-center">
         <button
           type="button"
           onClick={() => onTest(provider.code)}
           disabled={isTesting}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border text-sm font-medium whitespace-nowrap transition-colors h-8 px-2.5 bg-background hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none order-2 sm:order-1"
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border text-sm font-medium whitespace-nowrap transition-colors h-8 px-2.5 bg-card hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none order-2 sm:order-1"
         >
           {isTesting ? (
             <>

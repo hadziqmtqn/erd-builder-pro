@@ -17,8 +17,8 @@ export function CodeBlock({ className, children }: { className?: string; childre
   const codeStyle = { whiteSpace: wrapped ? 'pre-wrap' : 'pre', wordBreak: wrapped ? 'break-word' : 'normal', tabSize: 2 } as const;
 
   return (
-    <div className="relative group/code my-2 rounded-lg overflow-hidden border border-border/50 bg-muted">
-      <div className="flex items-center justify-between px-3 py-1 text-[10px] text-muted-foreground/70 bg-muted/50 border-b border-border/30">
+    <div className="relative group/code my-2 rounded-tile overflow-hidden border border-border bg-card">
+      <div className="flex items-center justify-between px-3 py-1 text-xs text-muted-foreground bg-muted/50 border-b border-border">
           <span>{lang || 'code'}</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setWrapped(value => !value)} className="hover:text-foreground" aria-pressed={wrapped}>
