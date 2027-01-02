@@ -17,9 +17,9 @@ export const SmartTableRow = TableRow.extend({
             'data-row-type': attributes.rowType,
             // Add utility classes for visual feedback
             class: attributes.rowType === 'header' 
-              ? 'bg-muted/50 font-semibold border-b-2 border-border/80' 
+              ? 'bg-muted/50 font-semibold border-b-2 border-border' 
               : attributes.rowType === 'footer'
-              ? 'bg-muted/30 font-semibold border-t-2 border-border/80'
+              ? 'bg-muted/50 font-semibold border-t-2 border-border'
               : ''
           };
         },

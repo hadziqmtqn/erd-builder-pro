@@ -25,7 +25,7 @@ export default function NotesEditor({ note, onSave, onChange, onDelete, isReadOn
   };
 
   return (
-    <div className="flex flex-col h-full bg-background text-foreground overflow-hidden">
+    <div className="flex flex-col h-full bg-card text-foreground overflow-hidden">
       {/* Block Editor Area */}
       <div className="flex-1 overflow-y-auto custom-scrollbar">
         <TiptapEditor 

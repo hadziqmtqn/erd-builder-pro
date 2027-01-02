@@ -202,7 +202,7 @@ export default function ExcalidrawEditor({ drawing, onChange, onDelete, isReadOn
             type="button"
             variant="secondary"
             size="sm"
-            className="absolute bottom-4 right-4 z-50 shadow-md"
+            className="absolute bottom-4 right-4 z-50 shadow-float"
             onClick={() => window.dispatchEvent(new CustomEvent('project-comment-open-request', {
               detail: { featureType: 'drawing', type: 'point', id: selectedCommentElementId },
             }))}

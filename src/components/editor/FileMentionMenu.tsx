@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
-import { Database, FileText, Network, PenTool } from 'lucide-react';
+import { FileTypeIcon } from '@/components/FileTypeIcon';
 
 export interface FileMentionOption {
   name: string;
@@ -18,13 +18,6 @@ export interface FileMentionMenuProps {
 export interface FileMentionMenuRef {
   onKeyDown: (event: KeyboardEvent) => boolean;
 }
-
-const icons = {
-  note: FileText,
-  diagram: Database,
-  flowchart: Network,
-  drawing: PenTool,
-};
 
 export const FileMentionMenu = forwardRef<FileMentionMenuRef, FileMentionMenuProps>(function FileMentionMenu(
   { items, query, command },
@@ -66,10 +59,9 @@ export const FileMentionMenu = forwardRef<FileMentionMenuRef, FileMentionMenuPro
   return (
     <div
       data-file-mention-menu
-      className="z-9999 w-72 max-h-64 overflow-y-auto rounded-lg border border-border bg-popover/95 p-1 shadow-2xl backdrop-blur-xl"
+      className="z-9999 w-72 max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-float"
     >
       {items.map((option, index) => {
-        const Icon = icons[option.type];
         return (
           <button
             key={`${option.type}-${option.uid}`}
@@ -79,13 +71,13 @@ export const FileMentionMenu = forwardRef<FileMentionMenuRef, FileMentionMenuPro
             onMouseEnter={() => setSelectedIndex(index)}
             onClick={() => command(option)}
             className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm ${
-              index === selectedIndex ? 'bg-accent text-accent-foreground' : 'text-foreground/80 hover:bg-accent/60'
+              index === selectedIndex ? 'bg-accent text-accent-foreground' : 'text-foreground/80 hover:bg-accent'
             }`}
           >
-            <Icon className="size-4 shrink-0 text-muted-foreground" />
+            <FileTypeIcon type={option.type} />
             <span className="min-w-0 truncate">
               <span className="block truncate">{option.name}</span>
-              {option.workspaceName && <span className="block truncate text-[11px] text-muted-foreground">{option.workspaceName}</span>}
+              {option.workspaceName && <span className="block truncate text-xs text-muted-foreground">{option.workspaceName}</span>}
             </span>
           </button>
         );

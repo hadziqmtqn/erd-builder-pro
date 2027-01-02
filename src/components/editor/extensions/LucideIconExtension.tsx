@@ -42,7 +42,6 @@ export const LucideIconExtension = Node.create({
         <NodeViewWrapper className="inline-flex items-center align-middle ml-0.5 mr-1.5 leading-none -translate-y-px">
           <IconComponent 
             size={18} 
-            strokeWidth={2} 
             fill="currentColor"
             fillOpacity={0.2}
             style={{ color: props.node.attrs.color || 'currentColor' }}

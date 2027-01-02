@@ -278,7 +278,7 @@ export const NotesView = React.memo(({
       <div className="flex-1 flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <span className="text-xs text-muted-foreground/60 animate-pulse">Loading...</span>
+          <span className="text-xs text-muted-foreground animate-pulse">Loading...</span>
         </div>
       </div>
     );
@@ -288,7 +288,7 @@ export const NotesView = React.memo(({
   if (!activeNote) return null;
   
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border bg-background">
+    <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border bg-card">
 
       <div className={`h-full min-h-0 ${historyPreview ? 'hidden' : ''}`} aria-hidden={Boolean(historyPreview)}>
         <NotesEditor
@@ -308,7 +308,7 @@ export const NotesView = React.memo(({
       </div>
 
       {historyPreview && (
-        <div className="absolute inset-0 z-10 bg-background">
+        <div className="absolute inset-0 z-10 bg-card">
           <NotesHistoryPreview
             currentContent={String(activeNote.content || '')}
             historicalContent={historyPreview.content}
@@ -323,7 +323,7 @@ export const NotesView = React.memo(({
             <DialogHeader><DialogTitle>Open {companionRequest.type === 'erd' ? 'ERD' : companionRequest.type === 'flowchart' ? 'Flowchart' : 'Drawing'} preview</DialogTitle></DialogHeader>
             <DialogBody className="space-y-4">
               <Select value={selectedCompanionUid} onValueChange={value => setSelectedCompanionUid(value || '')}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="File from this project">
                   <SelectValue placeholder="Choose a file from this project">
                     {companionFiles[companionRequest.type].find(file => file.uid === selectedCompanionUid)?.title}
                   </SelectValue>
@@ -334,7 +334,7 @@ export const NotesView = React.memo(({
               </Select>
               <button
                 type="button"
-                className="h-9 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                className="h-8.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50"
                 disabled={!selectedCompanionUid}
                 onClick={() => {
                   const file = companionFiles[companionRequest.type].find(item => item.uid === selectedCompanionUid);

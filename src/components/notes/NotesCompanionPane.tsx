@@ -251,7 +251,6 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
 
   const selectedEntity = nodes.find(node => node.id === selectedNodeId)?.data ?? null;
   const selectedEdge = edges.find(edge => edge.id === selectedEdgeId) ?? null;
-  const bgColor = resolvedTheme === 'dark' ? '#222' : '#ccc';
   const defaultEdgeOptions = useMemo(() => ({
     type: 'smoothstep' as const,
     animated: false,
@@ -301,17 +300,17 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
         defaultViewport={savedViewport}
         fitView={!persistedViewport}
       >
-        <Background variant={BackgroundVariant.Lines} gap={50} size={1} color={bgColor} />
+        <Background variant={BackgroundVariant.Dots} gap={22} size={2} color="var(--canvas-dot)" />
         <Controls position="bottom-left" showInteractive={false} />
       </ReactFlow>
       {!pendingDiff && <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
-        <div className="pointer-events-auto flex items-center gap-1 rounded-lg border bg-background/95 p-1 shadow-sm backdrop-blur">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-lg border bg-pane p-1 shadow-card">
           <Button size="sm" onClick={addEntity}><Plus /> Table</Button>
           <Button variant="outline" size="sm" onClick={autoLayout} disabled={nodes.length === 0} title="Automatically arrange tables"><LayoutGrid /> Auto Layout</Button>
         </div>
       </div>}
       {!pendingDiff && selectedEntity && (
-        <aside className="absolute inset-y-0 right-0 z-20 w-[min(22rem,82%)] border-l bg-background shadow-xl">
+        <aside className="absolute inset-y-0 right-0 z-20 w-[min(22rem,82%)] border-l bg-pane shadow-float">
           <PropertiesPanel
             selectedEntity={selectedEntity}
             onUpdateEntity={updateEntity}

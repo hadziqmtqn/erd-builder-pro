@@ -111,14 +111,14 @@ export const CalendarNode = Node.create({
                     />
                   }
                 />
-                <TooltipContent side="top" className="text-[10px] py-1 px-2 font-medium">
+                <TooltipContent side="top" className="text-xs py-1 px-2 font-medium">
                   Edit date
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
 
             <PopoverContent 
-              className="w-auto p-0 z-[10001] shadow-2xl border-border/50 flex flex-col bg-popover" 
+              className="w-auto p-0 z-[10001] shadow-float border-border flex flex-col bg-popover" 
               align="center"
               sideOffset={4}
             >

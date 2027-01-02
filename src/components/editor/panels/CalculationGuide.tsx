@@ -23,7 +23,7 @@ export function CalculationGuide({ open, onOpenChange }: { open: boolean; onOpen
                 Vertical formulas calculate numeric values in the same column. They are intended for
                 header or footer rows.
               </p>
-              <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
+              <div className="grid gap-2 rounded-md border bg-muted/50 p-3">
                 <code>=SUM</code>
                 <code>=SUMV</code>
                 <span className="text-muted-foreground">Sum values vertically, for example: SUMV(B2:B5).</span>
@@ -43,7 +43,7 @@ export function CalculationGuide({ open, onOpenChange }: { open: boolean; onOpen
               <p className="text-muted-foreground">
                 Horizontal formulas calculate numeric values to the left of the formula cell in the same row.
               </p>
-              <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
+              <div className="grid gap-2 rounded-md border bg-muted/50 p-3">
                 <code>=SUMH</code>
                 <span className="text-muted-foreground">Sum values horizontally, for example: SUMH(B2:C2).</span>
                 <code>=AVGH</code>
