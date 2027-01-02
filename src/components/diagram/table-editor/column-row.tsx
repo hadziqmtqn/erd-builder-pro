@@ -1,4 +1,4 @@
-import type { FocusEvent, KeyboardEvent, PointerEvent } from 'react';
+import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react';
 import { GripVertical, StickyNote, Trash2 } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { CutName } from '@/components/ui/cut-name';
@@ -33,7 +33,7 @@ export interface ColumnEditor {
     onPointerMove: (event: PointerEvent<HTMLButtonElement>) => void;
     onPointerUp: (event: PointerEvent<HTMLButtonElement>, columnId: string) => void;
     onPointerCancel: () => void;
-    onClick: (columnId: string) => void;
+    onClick: (event: MouseEvent<HTMLButtonElement>, columnId: string) => void;
     onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, columnId: string) => void;
   };
 }
@@ -112,7 +112,7 @@ export function columnRow(column: Column, index: number, editor: ColumnEditor) {
           onPointerMove={editor.drag.onPointerMove}
           onPointerUp={event => editor.drag.onPointerUp(event, id)}
           onPointerCancel={editor.drag.onPointerCancel}
-          onClick={() => editor.drag.onClick(id)}
+          onClick={event => editor.drag.onClick(event, id)}
           onKeyDown={event => editor.drag.onKeyDown(event, id)}
           className="absolute top-0 left-0 grid h-full w-9 cursor-grab touch-none place-items-center rounded-tile text-muted-foreground outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/45 focus-visible:ring-inset active:cursor-grabbing"
         >

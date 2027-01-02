@@ -212,7 +212,8 @@ export default function PropertiesPanel({
     },
     onPointerCancel: endDrag,
     // The handle lies over the icon of the row, so a click on it opens the column as well.
-    onClick: columnId => { if (!draggedRef.current) editor.setOpen(columnId); },
+    // The click that ends a drag does not. Enter and Space have no pointer, so their `detail` is 0.
+    onClick: (event, columnId) => { if (!draggedRef.current || event.detail === 0) editor.setOpen(columnId); },
     onKeyDown: (event, columnId) => {
       const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
       if (!step) return;
