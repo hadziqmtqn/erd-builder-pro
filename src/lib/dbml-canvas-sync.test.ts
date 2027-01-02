@@ -20,6 +20,21 @@ describe('DBML text the user wrote, after a change on the canvas', () => {
       ["[unique, default: 'a // b {']\n", "[unique, default: 'a // b {']\n  phone VARCHAR(20)\n"]));
   });
 
+  it.each([
+    "'first line\nsecond line here'",
+    "'first {\nsecond line here'",
+    "'first\n}\nsecond line here'",
+    "'first ]\nsecond // line'",
+    "'Price in cents\n\nRef: JIRA-123'",
+    "'''C:\\\\dir\\\\'''",
+    "'''two } \\\\\\'''",
+  ])('gets a line for a new column next to the column comment %j', note => {
+    const text = `// Written by hand\nTable products { // sold\n  id INT [pk, not null, note: ${note}] // never reused\n}\n\nTable orders {\n  id INT [pk, not null]\n}\n\nTableGroup shop {\n  products\n}\n`;
+    const next = edit(text, canvas => { tableOf(canvas, 'products').data.columns.push(newColumn('stock')); });
+
+    expect(next).toBe(replaced(text, ['// never reused\n', '// never reused\n  stock INT\n']));
+  });
+
   it('gets a new line only for the column that changed, with its comment', () => {
     expect(edit(sales, canvas => { columnOf(canvas, 'orders', 'created_at').is_nullable = true; })).toBe(replaced(sales,
       ['created_at timestamp [not null, default: `now()`]', 'created_at TIMESTAMP [default: `now()`]']));

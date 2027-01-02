@@ -181,6 +181,11 @@ export function hideDefaultBackticks(text: string): string {
     start + expression.replaceAll('\\`', HIDDEN_BACKTICK));
 }
 
+/** `hideDefaultBackticks` also finds a default that a comment quotes. There the backslash belongs to the text. */
+export function restoreNoteBackticks(note: string): string {
+  return note.replace(/default\s*:\s*`[^`]*/gi, quoted => quoted.replaceAll('\uE000', '`'));
+}
+
 export function restoreDefaultBackticks(expression: string): string {
   return expression.replaceAll(HIDDEN_BACKTICK, '`');
 }

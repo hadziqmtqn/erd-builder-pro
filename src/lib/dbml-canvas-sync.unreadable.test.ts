@@ -40,6 +40,13 @@ TableGroup people {
     expect(syncDBMLWithCanvas(next, canvas.nodes, canvas.edges)).toBe(next);
   });
 
+  it('is repaired when an older version wrote a comment with a backslash at the end (BUG-146)', () => {
+    const readable = "// written by hand\nTable files {\n  path TEXT [note: '''C:\\\\dir\\\\'''] // on the server\n}\n\nTableGroup all {\n  files\n}\n";
+    const { nodes, edges } = dbmlToERD(readable);
+
+    expect(syncDBMLWithCanvas(readable.replace("'''C:\\\\dir\\\\'''", "'C:\\dir\\'"), nodes, edges)).toBe(readable);
+  });
+
   it('loses only the block that makes it unreadable', () => {
     const readable = '// written by hand\nTable users {\n  id INT [pk, not null] // never reused\n}\n';
     const { nodes, edges } = dbmlToERD(readable);
