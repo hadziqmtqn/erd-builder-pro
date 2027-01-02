@@ -24,7 +24,6 @@ import { useNotes } from '../hooks/useNotes';
 import { useProjects } from '../hooks/useProjects';
 import { useDrawings } from '../hooks/useDrawings';
 import { useFlowcharts } from '../hooks/useFlowcharts';
-import { useTrash } from '../hooks/useTrash';
 import { useConnectionStatus } from '../hooks/useConnectionStatus';
 import { offerLatestVersion, useSyncService } from '../hooks/useSyncService';
 import { shouldOfferInstall, usePWAInstall } from '../hooks/usePWAInstall';
@@ -43,7 +42,6 @@ import {
   useBroadcastChannel, BroadcastMessageType,
 } from '../hooks/useBroadcastChannel';
 import { useSidebarHandlers } from '../hooks/useSidebarHandlers';
-import { useTrashHandlers } from '../hooks/useTrashHandlers';
 import { useWorkspaceCallbacks } from '../hooks/useWorkspaceCallbacks';
 import { useAutoSave } from '../hooks/useAutoSave';
 import { useFailedSaves } from '../hooks/useFailedSaves';
@@ -149,9 +147,7 @@ export function WorkspaceProvider({
   }, [view]);
 
   // ── Modal States ──
-  const [isPermanentDeleteConfirmOpen, setIsPermanentDeleteConfirmOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [itemToDelete, setItemToDelete] = useState<{ id: number | string; type: string; uid?: string; name?: string } | null>(null);
   const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [renameProjectId, setRenameProjectId] = useState('none');
@@ -250,7 +246,7 @@ export function WorkspaceProvider({
 
   const {
     diagrams, setDiagrams, activeDiagramId, setActiveDiagramId,
-    fetchDiagrams, createDiagram, updateDiagram, deleteDiagram, restoreDiagram, deleteDiagramPermanent, moveDiagramToProject, saveDiagram: saveDiagramRaw, showDbmlSource, isCanvasSaved,
+    fetchDiagrams, createDiagram, updateDiagram, deleteDiagram, moveDiagramToProject, saveDiagram: saveDiagramRaw, showDbmlSource, isCanvasSaved,
     diagramsTotal, isLoading: isDiagramsLoading,
   } = useDiagrams(isAuthenticated, view, isGuest, shownDocuments);
 
@@ -336,14 +332,12 @@ export function WorkspaceProvider({
   const {
     notes, setNotes, activeNoteUid, setActiveNoteUid, bumpContentVersion, getContentVersion,
     fetchNotes, createNote, updateNote, deleteNote, moveNoteToProject, saveNote: saveNoteRaw,
-    restoreNote, deleteNotePermanent,
     notesTotal, isLoading: isNotesLoading, isItemLoading: isNoteItemLoading, noteLoadFailure, selectNote, showLatestNote, noteEdits, duplicateNote,
   } = useNotes(isGuest, shownDocuments);
 
   const {
     projects, setProjects, activeProjectId, setActiveProjectId, fetchProjects,
     createProject, updateProject, deleteProject,
-    restoreProject, deleteProjectPermanent,
     isLoading: isProjectsLoading,
   } = useProjects(isGuest);
   projectListRef.current = projects;
@@ -351,7 +345,6 @@ export function WorkspaceProvider({
   const {
     drawings, drawingsRef, setDrawings, isDrawingSaved, activeDrawingUid: activeDrawingId, setActiveDrawingUid: setActiveDrawingId,
     fetchDrawings, createDrawing, updateDrawing, deleteDrawing, moveDrawingToProject, saveDrawing: saveDrawingRaw,
-    restoreDrawing, deleteDrawingPermanent,
     drawingsTotal,
     isLoading: isDrawingsLoading, isItemLoading: isDrawingItemLoading, drawingLoadFailure, selectDrawing, duplicateDrawing,
   } = useDrawings(isGuest, shownDocuments);
@@ -359,7 +352,7 @@ export function WorkspaceProvider({
   const {
     flowcharts, setFlowcharts, activeFlowchartId, setActiveFlowchartId,
     fetchFlowcharts, createFlowchart, updateFlowchart, deleteFlowchart, moveFlowchartToProject, saveFlowchart: saveFlowchartRaw,
-    restoreFlowchart, deleteFlowchartPermanent, flowchartsTotal,
+    flowchartsTotal,
     isLoading: isFlowchartsLoading, isItemLoading: isFlowchartItemLoading, flowchartLoadFailure, selectFlowchart, showLatestFlowchart, flowchartEdits,
   } = useFlowcharts(isGuest, shownDocuments);
 
@@ -376,7 +369,6 @@ export function WorkspaceProvider({
       () => saveFlowchartRaw(newestFile(flowchartsRef.current, flowchart, 'title', 'data')))
   ), [isReadOnlyFile, saveFlowchartRaw, failedSaves]);
 
-  const { trashData, fetchTrash, restoreDbClient, deleteDbClientPermanent, isLoading: isTrashLoading } = useTrash(isGuest);
 
   // ── Broadcast ──
   const { broadcastMessage } = useBroadcastChannel(useCallback(async (message) => {
@@ -684,7 +676,7 @@ export function WorkspaceProvider({
     createFlowchart, updateFlowchart, deleteFlowchart,
     createProject, updateProject, deleteProject,
     moveDiagramToProject, moveNoteToProject, moveDrawingToProject, moveFlowchartToProject,
-    fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts, fetchTrash,
+    fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts,
     handleDiagramSelect, handleNoteSelect, handleDrawingSelect, handleFlowchartSelect,
     searchQuery, activeProjectId,
     notesRef, copyMarkdownToClipboard,
@@ -885,13 +877,6 @@ export function WorkspaceProvider({
     fetchProjects(false, '');
   }, [isAuthenticated, isPublicView, fetchProjects]);
 
-  // Fetch trash on trash view
-  useEffect(() => {
-    if (view === 'trash' && isAuthenticated && !isPublicView) {
-      fetchTrash();
-    }
-  }, [view, isAuthenticated, isPublicView, fetchTrash]);
-
   // Clear stale drafts
   useEffect(() => {
     if (isAuthenticated && !isGuest) {
@@ -1004,18 +989,6 @@ export function WorkspaceProvider({
     }
   }, [view, isOnline, isPublicView, flushPendingSaves, location.pathname, location.search, navigate, activeNoteUid, activeFlowchart, activeFlowchartId, activeDiagramId, activeDrawingId]);
 
-  // ── Permanent DELETE handler ──
-  const confirmPermanentDelete = useCallback(async (): Promise<boolean | string> => {
-    if (!itemToDelete) return false;
-    const { id, type, uid } = itemToDelete;
-    const remove: Record<string, (id: any) => Promise<boolean | string>> = {
-      erd: deleteDiagramPermanent, notes: deleteNotePermanent, drawings: deleteDrawingPermanent, flowchart: deleteFlowchartPermanent, 'db-client': deleteDbClientPermanent,
-    };
-    const answer = type === 'project' ? await deleteProjectPermanent(id) : await remove[type](uid || String(id));
-    if (answer === true) void fetchTrash();
-    return answer;
-  }, [itemToDelete, deleteProjectPermanent, deleteDiagramPermanent, deleteNotePermanent, deleteDrawingPermanent, deleteFlowchartPermanent, deleteDbClientPermanent, fetchTrash]);
-
   // ── Duplicate ──
   const handleDuplicate = useCallback(() => {
     if (!activeDocument) return;
@@ -1073,20 +1046,15 @@ export function WorkspaceProvider({
     selectedNodeId,
   });
 
-  // ── Trash handlers ──
-  const {
-    handleTrashRestoreProject, handleTrashRestoreDiagram, handleTrashRestoreNote,
-    handleTrashRestoreDrawing, handleTrashRestoreFlowchart, handleTrashRestoreDbClient,
-    handleTrashProjectPermanentDelete, handleTrashDiagramPermanentDelete,
-    handleTrashNotePermanentDelete, handleTrashDrawingPermanentDelete,
-    handleTrashFlowchartPermanentDelete, handleTrashDbClientPermanentDelete,
-  } = useTrashHandlers({
-    restoreProject, restoreDiagram, restoreNote, restoreDrawing, restoreFlowchart, restoreDbClient,
-    fetchTrash, fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts,
-    debouncedSearchQuery,
-    setItemToDelete, setIsPermanentDeleteConfirmOpen,
-    trashData,
-  });
+  /** After files or Projects came back from the Trash, or went there again: the lists that the other pages use. */
+  const refreshFileLists = useCallback(async (types: ReadonlySet<string>) => {
+    const isAny = types.has('project');
+    const lists = { erd: fetchDiagrams, notes: fetchNotes, drawings: fetchDrawings, flowchart: fetchFlowcharts };
+    await Promise.all([
+      fetchProjects(),
+      ...Object.entries(lists).filter(([type]) => isAny || types.has(type)).map(([, load]) => load(false, 'all', debouncedSearchQuery, null, 50, undefined, { silent: true })),
+    ]);
+  }, [fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts, debouncedSearchQuery]);
 
   // ── Pagination handle ──
   const handleWorkspaceFilter = useCallback((uid: string | null) => {
@@ -1180,8 +1148,8 @@ export function WorkspaceProvider({
     handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate, handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
     executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
     addEntity, duplicateEntity, deleteEntity, deleteEdge, handleEdgeUpdate, handleEdgeFlip,
-    handleWorkspaceExportSQL, handleTrashRestoreProject, handleTrashRestoreDiagram, handleTrashRestoreNote, handleTrashRestoreDrawing, handleTrashRestoreFlowchart,
-    handleTrashRestoreDbClient, confirmPermanentDelete, updateDiagram, updateNote, updateDrawing, updateFlowchart,
+    handleWorkspaceExportSQL,
+    updateDiagram, updateNote, updateDrawing, updateFlowchart,
     deleteDiagram: forgetDeleted(DraftType.ERD, diagrams, deleteDiagram), deleteNote: forgetDeleted(DraftType.NOTES, notes, deleteNote),
     deleteDrawing: forgetDeleted(DraftType.DRAWINGS, drawings, deleteDrawing), deleteFlowchart: forgetDeleted(DraftType.FLOWCHART, flowcharts, deleteFlowchart),
     moveDiagramToProject, moveNoteToProject,
@@ -1203,7 +1171,7 @@ export function WorkspaceProvider({
     isPublicView,
     publicData,
 
-    diagrams, notes, drawings, flowcharts, projects, trashData, setNodes, setEdges,
+    diagrams, notes, drawings, flowcharts, projects, setNodes, setEdges,
 
     activeDiagramId, setActiveDiagramId,
     activeNoteUid, setActiveNoteUid,
@@ -1246,13 +1214,11 @@ export function WorkspaceProvider({
     isRenameDialogOpen, setIsRenameDialogOpen,
     isDuplicateDialogOpen, setIsDuplicateDialogOpen,
     isImportModalOpen, setIsImportModalOpen,
-    isPermanentDeleteConfirmOpen, setIsPermanentDeleteConfirmOpen,
     isImportNoteModalOpen, setIsImportNoteModalOpen,
     isExportNoteModalOpen, setIsExportNoteModalOpen,
     newName, setNewName,
     renameProjectId, setRenameProjectId,
     duplicateName, setDuplicateName,
-    itemToDelete, setItemToDelete,
     createDialogOpen, setCreateDialogOpen,
     createDialogView, setCreateDialogView,
     editDialogNote, setEditDialogNote,
@@ -1283,9 +1249,7 @@ export function WorkspaceProvider({
     syncDrafts, triggerDebouncedSync, broadcastMessage, setIsLocalSaving, failedSaves, hasPendingSyncs, syncError,
     isInstallable, installApp,
 
-    handleTrashProjectPermanentDelete, handleTrashDiagramPermanentDelete,
-    handleTrashNotePermanentDelete, handleTrashDrawingPermanentDelete,
-    handleTrashFlowchartPermanentDelete, handleTrashDbClientPermanentDelete, fetchTrash, isTrashLoading,
+    refreshFileLists,
 
     saveDiagram, saveNote, saveDrawing, saveFlowchart,
 
@@ -1307,7 +1271,7 @@ export function WorkspaceProvider({
     isReadOnlyFile, getFileAccessRole,
     user, isGuest, _handleLogout, view, sidebarView,
     isPublicView, publicData,
-    diagrams, notes, drawings, flowcharts, projects, trashData, setNodes, setEdges,
+    diagrams, notes, drawings, flowcharts, projects, setNodes, setEdges,
     activeDiagramId, setActiveDiagramId, activeNoteUid, setActiveNoteUid,
     activeDrawingId, setActiveDrawingId, activeFlowchartId, setActiveFlowchartId,
     activeProjectId, setActiveProjectId,
@@ -1329,12 +1293,10 @@ export function WorkspaceProvider({
     isRenameDialogOpen, setIsRenameDialogOpen,
     isDuplicateDialogOpen, setIsDuplicateDialogOpen,
     isImportModalOpen, setIsImportModalOpen,
-    isPermanentDeleteConfirmOpen, setIsPermanentDeleteConfirmOpen,
     isImportNoteModalOpen, setIsImportNoteModalOpen,
     isExportNoteModalOpen, setIsExportNoteModalOpen,
     newName, setNewName, renameProjectId, setRenameProjectId,
     duplicateName, setDuplicateName,
-    itemToDelete, setItemToDelete,
     createDialogOpen, setCreateDialogOpen, createDialogView, setCreateDialogView,
     editDialogNote, setEditDialogNote,
     isSettingsOpen, setIsSettingsOpen, settingsTab, setSettingsTab,
@@ -1357,9 +1319,7 @@ export function WorkspaceProvider({
     syncDrafts, triggerDebouncedSync, broadcastMessage, setIsLocalSaving, failedSaves, hasPendingSyncs, syncError,
     isInstallable, installApp,
 
-    handleTrashProjectPermanentDelete, handleTrashDiagramPermanentDelete,
-    handleTrashNotePermanentDelete, handleTrashDrawingPermanentDelete,
-    handleTrashFlowchartPermanentDelete, handleTrashDbClientPermanentDelete, fetchTrash, isTrashLoading,
+    refreshFileLists,
     saveDiagram, saveNote, saveDrawing, saveFlowchart,
 
     fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts,

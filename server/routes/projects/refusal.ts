@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { projectScopeWhere } from "../../lib/team-scope.js";
 
@@ -8,8 +9,8 @@ export type ProjectRefusal = "not_creator" | "member_files" | "member_files_in_t
  * Only the creator may act on a whole Project, and only while every file in it is theirs (DATA-002). Files in the
  * Trash block too. A missing Project and someone else's Project give the same answer.
  */
-export async function projectRefusal(projectId: number, userId: string): Promise<ProjectRefusal | null> {
-  const project = await prisma?.project.findFirst({
+export async function projectRefusal(projectId: number, userId: string, db: Pick<Prisma.TransactionClient, "project" | "diagram" | "note" | "drawing" | "flowchart"> | null = prisma): Promise<ProjectRefusal | null> {
+  const project = await db?.project.findFirst({
     where: { id: projectId, ...projectScopeWhere(userId) },
     select: { userId: true },
   });
@@ -22,10 +23,10 @@ export async function projectRefusal(projectId: number, userId: string): Promise
     orderBy: { isDeleted: "asc" as const },
   };
   const found = (await Promise.all([
-    prisma?.diagram.findFirst(foreignFile),
-    prisma?.note.findFirst(foreignFile),
-    prisma?.drawing.findFirst(foreignFile),
-    prisma?.flowchart.findFirst(foreignFile),
+    db?.diagram.findFirst(foreignFile),
+    db?.note.findFirst(foreignFile),
+    db?.drawing.findFirst(foreignFile),
+    db?.flowchart.findFirst(foreignFile),
   ])).filter(Boolean);
   if (found.length === 0) return null;
   return found.every(file => file.isDeleted) ? "member_files_in_trash" : "member_files";

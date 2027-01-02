@@ -9,7 +9,7 @@ vi.mock('./useDbClients', () => ({ useDbClients: () => ({ deleteDbClient: vi.fn(
 vi.mock('@/lib/restore-file', () => ({ restoreFile: async () => page.isRestored }));
 vi.mock('@/providers/WorkspaceContext', () => ({
   useWorkspace: () => ({
-    isGuest: false, fetchTrash: async () => {},
+    isGuest: false,
     failedSaves: { size: 0 },
     flushPendingSaves: async () => { page.order.push('save'); if (page.problem) throw page.problem; },
     deleteDiagram: async () => { page.order.push('delete'); return page.isDeleted; },
@@ -78,7 +78,7 @@ describe('ERD-014.2 moving one file to the Trash', () => {
 
   it('from the sidebar it saves and closes the file in its own pane, also when another pane is in use', async () => {
     const save = (name: string) => async () => { page.order.push(name); return true; };
-    const pane = { isSplit: true, flush: save('save pane'), close: vi.fn(), workspace: { isGuest: false, fetchTrash: async () => {}, failedSaves: { size: 0 }, deleteDiagram: save('delete in pane') } };
+    const pane = { isSplit: true, flush: save('save pane'), close: vi.fn(), workspace: { isGuest: false, failedSaves: { size: 0 }, deleteDiagram: save('delete in pane') } };
     window.addEventListener(PANE_FIND, event => { const { detail } = event as CustomEvent; if (detail.key === 'erd:shop') detail.pane = pane; });
     await move(open);
     expect(page.order).toEqual(['save pane', 'delete in pane']);

@@ -7,7 +7,6 @@ import { fileOrder, type FileSort } from "../../lib/file-order.js";
 import { isForeignProjectMove } from "../../lib/project-access.js";
 import { PUBLICLY_SHARED } from "../../lib/share-access.js";
 import { logger } from "../../lib/logger.js";
-import { deleteEntityRevisions } from "../../lib/entity-history.js";
 
 // ── Helpers ──
 
@@ -363,24 +362,6 @@ export async function getDiagramForPermanentDelete(uid: string, userId: string) 
     where: creatorUidWhere(uid, userId),
     select: { id: true },
   }) || null;
-}
-
-export async function permanentDeleteDiagram(diagramId: number) {
-  if (!prisma) return;
-  await prisma.$transaction(async (tx) => {
-    await tx.relationship.deleteMany({ where: { diagramId } });
-    const entities = await tx.entity.findMany({
-      where: { diagramId },
-      select: { id: true },
-    });
-    const entityIds = entities.map(e => e.id);
-    if (entityIds.length > 0) {
-      await tx.column.deleteMany({ where: { entityId: { in: entityIds } } });
-    }
-    await tx.entity.deleteMany({ where: { diagramId } });
-    await tx.diagram.deleteMany({ where: { id: diagramId } });
-  });
-  await deleteEntityRevisions("diagrams", [diagramId]);
 }
 
 // ── Public / Share ──

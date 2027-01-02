@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { Project } from '../types';
+import { trashChanged } from '@/lib/trashed-files';
 
 export interface UseSidebarHandlersParams {
   createDiagram: (n: string, pid?: number | string | null) => Promise<any>;
@@ -26,7 +27,6 @@ export interface UseSidebarHandlersParams {
   fetchNotes: (loadMore?: boolean, projectId?: any, searchQuery?: string) => Promise<void>;
   fetchDrawings: (loadMore?: boolean, projectId?: any, searchQuery?: string) => Promise<void>;
   fetchFlowcharts: (loadMore?: boolean, projectId?: any, searchQuery?: string) => Promise<void>;
-  fetchTrash: () => Promise<void>;
   handleDiagramSelect: (id: any) => void;
   handleNoteSelect: (id: any) => void;
   handleDrawingSelect: (id: any) => void;
@@ -47,7 +47,7 @@ export function useSidebarHandlers(params: UseSidebarHandlersParams) {
     createFlowchart, updateFlowchart, deleteFlowchart,
     createProject, updateProject, deleteProject,
     moveDiagramToProject, moveNoteToProject, moveDrawingToProject, moveFlowchartToProject,
-    fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts, fetchTrash,
+    fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts,
     handleDiagramSelect, handleNoteSelect, handleDrawingSelect, handleFlowchartSelect,
     searchQuery, activeProjectId,
     notesRef, copyMarkdownToClipboard,
@@ -104,7 +104,7 @@ export function useSidebarHandlers(params: UseSidebarHandlersParams) {
   const handleSidebarProjectDelete = useCallback(async (id: number | string) => {
     const answer: true | string = await deleteProject(id);
     if (answer !== true) return answer;
-    await fetchTrash();
+    trashChanged();
     await fetchProjects();
     // Refresh document lists so dashboard's recent docs / stat cards update
     await Promise.all([
@@ -114,7 +114,7 @@ export function useSidebarHandlers(params: UseSidebarHandlersParams) {
       fetchFlowcharts(),
     ]);
     return answer;
-  }, [deleteProject, fetchTrash, fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts]);
+  }, [deleteProject, fetchProjects, fetchDiagrams, fetchNotes, fetchDrawings, fetchFlowcharts]);
 
   const handleSidebarDiagramUpdate = useCallback(async (id: number | string, n: string, opts?: any) => {
     await updateDiagram(id, n, opts);
@@ -138,27 +138,27 @@ export function useSidebarHandlers(params: UseSidebarHandlersParams) {
 
   const handleSidebarDiagramDelete = useCallback(async (id: number | string) => {
     await deleteDiagram(id);
-    await fetchTrash();
+    trashChanged();
     await fetchProjects();
-  }, [deleteDiagram, fetchTrash, fetchProjects]);
+  }, [deleteDiagram, fetchProjects]);
 
   const handleSidebarNoteDelete = useCallback(async (id: number | string) => {
     await deleteNote(String(id));
-    await fetchTrash();
+    trashChanged();
     await fetchProjects();
-  }, [deleteNote, fetchTrash, fetchProjects]);
+  }, [deleteNote, fetchProjects]);
 
   const handleSidebarDrawingDelete = useCallback(async (uid: string) => {
     await deleteDrawing(uid);
-    await fetchTrash();
+    trashChanged();
     await fetchProjects();
-  }, [deleteDrawing, fetchTrash, fetchProjects]);
+  }, [deleteDrawing, fetchProjects]);
 
   const handleSidebarFlowchartDelete = useCallback(async (uid: string) => {
     await deleteFlowchart(uid);
-    await fetchTrash();
+    trashChanged();
     await fetchProjects();
-  }, [deleteFlowchart, fetchTrash, fetchProjects]);
+  }, [deleteFlowchart, fetchProjects]);
 
   const handleSidebarMoveDiagramToProject = useCallback(async (id: number | string, pid: number | string | null, opts?: any) => {
     await moveDiagramToProject(id, pid, opts);

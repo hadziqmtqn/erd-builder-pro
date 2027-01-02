@@ -45,7 +45,7 @@ export const MainHeader = memo(({ documentPath, featureLabel, breadcrumbLabel, p
   return (
     <header data-top-bar className={cn('pointer-events-none relative z-12 flex shrink-0 items-center gap-2 px-3 pt-3 pb-2',
       'max-md:pointer-events-auto max-md:h-14 max-md:border-b max-md:bg-pane max-md:p-2 max-md:[&_[data-slot=capsule]]:border-transparent max-md:[&_[data-slot=capsule]]:bg-transparent max-md:[&_[data-slot=capsule]]:shadow-none',
-      HAS_FILE_ROW.test(path) && 'max-md:hidden')}>
+      (HAS_FILE_ROW.test(path) || path === '/trash') && 'max-md:hidden')}>
       <Capsule className={cn(!isFilePage && 'shrink')}>
         <SidebarOpener />
         {!isFilePage && name && <><CapsuleLine /><span className="truncate px-2 text-sm font-medium max-md:px-1 max-md:text-base">{name}</span></>}

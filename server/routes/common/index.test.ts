@@ -10,8 +10,6 @@ vi.mock("../../lib/middleware.js", () => ({
 }));
 
 vi.mock("./controller.js", () => ({
-  getTrash: vi.fn(),
-  emptyTrashHandler: vi.fn(),
   testR2: vi.fn(),
   uploadFile: (req: any, res: any) => res.json({
     feature: req.body.feature,

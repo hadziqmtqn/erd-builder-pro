@@ -63,6 +63,12 @@ export function ownFileIdentifierWhere(identifier: string, userId: string): Reco
   return { AND: [fileIdentifierWhere(identifier, userId), { userId }, { OR: fullAccessWhere(userId) }] };
 }
 
+/** Every file the user may delete, restore and share in the active workspace: the rule of ownFileIdentifierWhere for a list. */
+export function ownFilesWhere(userId: string): Record<string, unknown> {
+  const own = [fileScopeWhere(userId), { userId }];
+  return { AND: currentTeamScope()?.mode === "team" ? [...own, { OR: fullAccessWhere(userId) }] : own };
+}
+
 /** File identifier constrained to people who may change its content: full access, or an Editor grant on its Project. */
 export function editableFileIdentifierWhere(identifier: string, userId: string): Record<string, unknown> {
   if (currentTeamScope()?.mode !== "team") return creatorFileIdentifierWhere(identifier, userId);

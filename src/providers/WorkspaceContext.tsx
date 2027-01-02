@@ -41,7 +41,6 @@ export interface WorkspaceContextValue {
   drawings: any[];
   flowcharts: any[];
   projects: any[];
-  trashData: { diagrams: any[]; dbClients: any[]; notes: any[]; drawings: any[]; flowcharts: any[]; projects: any[]; retentionDays?: number };
   setNodes: (nodes: Node<Entity>[] | ((prev: Node<Entity>[]) => Node<Entity>[])) => void;
   setEdges: (edges: Edge[] | ((prev: Edge[]) => Edge[])) => void;
 
@@ -73,7 +72,6 @@ export interface WorkspaceContextValue {
   isFlowchartItemLoading: boolean;
   isERDItemLoading: boolean;
   isLoading: boolean;
-  isTrashLoading: boolean;
   isLocalSaving: boolean;
   isRefreshing: boolean;
   isSyncing: boolean;
@@ -145,8 +143,6 @@ export interface WorkspaceContextValue {
   setIsDuplicateDialogOpen: (open: boolean) => void;
   isImportModalOpen: boolean;
   setIsImportModalOpen: (open: boolean) => void;
-  isPermanentDeleteConfirmOpen: boolean;
-  setIsPermanentDeleteConfirmOpen: (open: boolean) => void;
   isImportNoteModalOpen: boolean;
   setIsImportNoteModalOpen: (open: boolean) => void;
   isExportNoteModalOpen: boolean;
@@ -157,8 +153,6 @@ export interface WorkspaceContextValue {
   setRenameProjectId: (id: string) => void;
   duplicateName: string;
   setDuplicateName: (n: string) => void;
-  itemToDelete: any;
-  setItemToDelete: (item: any) => void;
   createDialogOpen: boolean;
   setCreateDialogOpen: (open: boolean) => void;
   createDialogView: string;
@@ -246,22 +240,9 @@ export interface WorkspaceContextValue {
   installApp: () => void;
 
   // Trash
-  handleTrashRestoreProject: (id: any) => Promise<void>;
-  handleTrashRestoreDiagram: (id: any) => Promise<void>;
-  handleTrashRestoreNote: (id: any) => Promise<void>;
-  handleTrashRestoreDrawing: (id: any) => Promise<void>;
-  handleTrashRestoreFlowchart: (id: any) => Promise<void>;
-  handleTrashRestoreDbClient: (id: any) => Promise<void>;
-  handleTrashProjectPermanentDelete: (id: any) => void;
-  handleTrashDiagramPermanentDelete: (id: any) => void;
-  handleTrashNotePermanentDelete: (id: any) => void;
-  handleTrashDrawingPermanentDelete: (id: any) => void;
-  handleTrashFlowchartPermanentDelete: (id: any) => void;
-  handleTrashDbClientPermanentDelete: (id: any) => void;
-  fetchTrash: () => Promise<void>;
+  refreshFileLists: (types: ReadonlySet<string>) => Promise<void>;
 
   // Perm delete
-  confirmPermanentDelete: () => Promise<boolean | string>;
 
   // CRUD
   saveDiagram: (

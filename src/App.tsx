@@ -42,7 +42,7 @@ const TeamManagementRoute = lazy(() => import('./routes/TeamManagementRoute').th
 const TeamInventoryRoute = lazy(() => import('./routes/TeamInventoryRoute').then(module => ({ default: module.TeamInventoryRoute })));
 const LibraryRoute = lazy(() => import('./routes/LibraryRoute').then(module => ({ default: module.LibraryRoute })));
 const UserManagementRoute = lazy(() => import('./routes/UserManagementRoute').then(module => ({ default: module.UserManagementRoute })));
-const AdminRoute = lazy(() => import('./routes/AdminRoute').then(module => ({ default: module.AdminRoute })));
+const TrashRoute = lazy(() => import('./routes/TrashRoute').then(module => ({ default: module.TrashRoute })));
 const McpApprovalRoute = lazy(() => import('./routes/McpApprovalRoute').then(module => ({ default: module.McpApprovalRoute })));
 
 const PUBLIC_EDITORS: Record<string, ComponentType> = { notes: NoteEditorRoute, erd: DiagramEditorRoute, drawings: DrawingEditorRoute, flowchart: FlowchartEditorRoute };
@@ -173,7 +173,7 @@ function AppContent() {
           {PublicEditor && <Route path="share/:kind/:uid" element={lazyRoute(<PublicEditor />)} />}
 
           {/* Admin pages */}
-          <Route path="trash" element={lazyRoute(<AdminRoute />)} />
+          <Route path="trash" element={lazyRoute(<TrashRoute />)} />
           <Route path="library" element={lazyRoute(<LibraryRoute />)} />
           <Route path="teams/:id" element={lazyRoute(<TeamManagementRoute />)} />
           <Route path="team-workspaces" element={lazyRoute(<TeamInventoryRoute />)} />

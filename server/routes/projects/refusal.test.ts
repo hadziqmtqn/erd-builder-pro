@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => {
   const model = () => ({ findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() });
-  return { project: model(), diagram: model(), note: model(), drawing: model(), flowchart: model() };
+  return { $transaction: vi.fn(), project: model(), diagram: model(), note: model(), drawing: model(), flowchart: model() };
 });
 
 vi.mock("../../lib/prisma.js", () => ({ prisma: db }));
@@ -25,14 +25,16 @@ async function send(action: typeof remove, userId = "creator-1") {
 }
 
 function expectNothingWritten() {
-  for (const model of Object.values(db)) {
-    expect(model.updateMany).not.toHaveBeenCalled();
-    expect(model.deleteMany).not.toHaveBeenCalled();
+  expect(db.$transaction).not.toHaveBeenCalled();
+  for (const { updateMany, deleteMany } of [db.project, ...FILE_TYPES.map((type) => db[type])]) {
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(deleteMany).not.toHaveBeenCalled();
   }
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
+  db.$transaction.mockImplementation(async (run: unknown) => (typeof run === "function" ? run(db) : run));
   db.project.findFirst.mockResolvedValue({ userId: "creator-1" });
   for (const type of FILE_TYPES) {
     db[type].findFirst.mockResolvedValue(null);

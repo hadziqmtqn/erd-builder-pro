@@ -37,6 +37,15 @@ function retentionDays(variable: string): number {
 }
 
 export const trashRetentionDays = () => retentionDays("TRASH_RETENTION_DAYS");
+/**
+ * When purgeExpiredTrash may delete an item at the earliest, or null when nothing is purged. A Team that became active
+ * again keeps its old Trash for the extra days, so the date is the later of the two (ERD-014.22).
+ */
+export function trashPurgeDate(deletedAt: Date | null, teamUpdatedAt: Date | null): Date | null {
+  const days = trashRetentionDays();
+  if (!days || !deletedAt || !storageTrackingEnabled()) return null;
+  return new Date(Math.max(deletedAt.getTime() + days * DAY_MS, teamUpdatedAt ? teamUpdatedAt.getTime() + REACTIVATION_GRACE_DAYS * DAY_MS : 0));
+}
 export const revisionRetentionDays = () => retentionDays("REVISION_RETENTION_DAYS");
 
 const FILE_SCOPE = (alias: string) => `CASE WHEN p."team_id" IS NOT NULL THEN 'team' ELSE 'user' END AS scope_type,
@@ -223,10 +232,10 @@ export async function purgeExpiredTrash(now = new Date()): Promise<number> {
     where: { ...expired, OR: [{ teamId: null }, { team: { status: "active", updatedAt: { lt: reactivatedBefore } } }] },
     select: { id: true, userId: true, teamId: true },
   });
-  const { permanentDeleteProject } = await import("../routes/projects/service.js");
+  const { deleteTrashedProject } = await import("../routes/projects/service.js");
   for (const project of projects) {
     const scope = project.teamId ? { mode: "team" as const, teamId: project.teamId } : { mode: "personal" as const, teamId: null };
-    const outcome = await runWithTeamScope(scope, () => permanentDeleteProject(project.id, project.userId));
+    const outcome = await runWithTeamScope(scope, () => deleteTrashedProject(project.id, project.userId));
     if (outcome?.success) purged++;
   }
 
@@ -246,10 +255,10 @@ export async function purgeExpiredTrash(now = new Date()): Promise<number> {
     await deleteEntityRevisions("flowcharts", flowcharts.map((row: any) => row.id));
   }
   const diagrams = await db.diagram.findMany({ where: { ...expired, ...purgeable }, select: { id: true } });
-  const { permanentDeleteDiagram } = await import("../routes/diagrams/service.js");
-  for (const diagram of diagrams) await permanentDeleteDiagram(diagram.id);
+  const { deleteTrashedDiagram } = await import("../routes/diagrams/delete-service.js");
+  for (const diagram of diagrams) if (await deleteTrashedDiagram(diagram.id)) purged++;
 
-  purged += notes.length + drawings.length + flowcharts.length + diagrams.length;
+  purged += notes.length + drawings.length + flowcharts.length;
   return purged;
 }
 

@@ -310,6 +310,14 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 - A PostgreSQL constraint name is unique per table only. Read keys from `pg_constraint` by table id, never by name from `information_schema`, and look them up per table: a CTE with the keys of every table is read again for each table.
 - The column form sends the foreign key of its column with every save. `foreignKeyStatements` (`structure-foreign-key.ts`) leaves one that did not change alone, refuses to change one over several columns, and keeps a replaced one `DEFERRABLE`.
 
+## Trash (ERD-014.22)
+
+- A file belongs to the deletion of its Project when both have the same `deletedAt`. So `softDeleteProject` writes one moment, only to files that are not in the Trash yet, and `restoreProject` brings back only files with that moment. The same rule is in IndexedDB for Guests (`src/lib/guest-trash.ts`).
+- `/api/trash` (`server/routes/trash/`) lists, restores, undoes and deletes in every mode. The server decides for each item whether it belongs to the user in the active workspace; anything else is `not_found`. Empty Trash sends the items that its question named, never a moment: Undo gives an item its old moment back, so a moment cannot say what the user has seen.
+- Whatever deletes an item of the Trash for good calls `holdInTrash` (`server/lib/hold-in-trash.ts`) first in its transaction, before it removes related rows. Without it a restore at the same moment loses the file.
+- Undo is all or nothing. It is refused when an item has changed since.
+- Only one file restored alone sends `file.restored`; several files or a Project send nothing.
+
 ## Public Share Links (BUG-142)
 
 - `/view/<kind>/<uid>` and `/share/<kind>/<uid>` open one file read-only, also for guests. `usePublicDocument` loads it in `App` before `WorkspaceProvider` mounts; the provider never fetches it, or mounting it would repeat the request.

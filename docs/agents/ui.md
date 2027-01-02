@@ -96,6 +96,15 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - The text of a refusal comes from a code of the server, never from its message or from the address: `login-problems.ts`, `sso-problems.ts` and `start-failure.ts` in `src/lib/`. The server gives a reason such as an inactive Team only after the password was right. A wrong password, an unknown email and a locked account look the same.
 - While the browser waits for the first answer it shows `Connecting`, and only after 300 ms. `server-log.ts` names the log file for each system.
 
+## Trash (ERD-014.22)
+
+- `TrashRoute` shows files and Projects in one list; the parts are in `src/components/trash/`. `useTrash` has the list of the page, `src/lib/trash.ts` the filter and every text, and `trashApi` picks the server (`/api/trash`) or the browser of a Guest (`src/lib/guest-trash.ts`), which give the same answers.
+- A Project is one row. The files that went with it are in `files` and have no row of their own; the search and the types find them there. A file that was deleted earlier has its own row.
+- `lock` from the server says why an item has no buttons. The server checks every item again, and what the user may not touch answers `not_found`.
+- The days come from `retention_days` and `deleted_forever_on`, never from a constant.
+- On a phone the page has its own bar instead of `MainHeader`, and a tap on a row opens a bottom sheet. There is no selection there.
+- After something goes to the Trash or comes back, call `trashChanged()` or `markTrashed()`; the page loads again by itself.
+
 ## Appearance (ERD-014.17)
 
 - `AppearanceButton` is the last part of every top bar (`MainHeader`, `PublicHeader`). A new top bar gets one too. There is no page for it in Settings; `openAppearance()` opens the panel from elsewhere, as its row in Search does.

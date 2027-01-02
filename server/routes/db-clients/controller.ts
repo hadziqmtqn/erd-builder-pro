@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { prisma } from "../../lib/prisma.js";
+import { deleteDbClientForever } from "./service.js";
 import { handleError } from "../../lib/utils.js";
 import { resolveNewFileProjectId } from "../../lib/security.js";
 
@@ -112,19 +113,7 @@ export async function restore(req: Request, res: Response) {
 export async function permanentDelete(req: Request, res: Response) {
   try {
     const client = await owned(req.params.uid, String((req as any).user.id), true);
-    if (!client) return res.status(404).json({ error: "Deleted DB Client not found" });
-    await (prisma as any).$transaction(async (tx: any) => {
-      await tx.dbClient.delete({ where: { id: client.id } });
-      if (!client.legacyDiagramId) return;
-      const legacyWhere = { id: client.legacyDiagramId, userId: String((req as any).user.id), sourceType: "production_db" };
-      const entities = await tx.entity.findMany({ where: { diagramId: client.legacyDiagramId }, select: { id: true } });
-      const entityIds = entities.map((entity: any) => entity.id);
-      await tx.relationship.deleteMany({ where: { diagramId: client.legacyDiagramId } });
-      await tx.sqlQuery.deleteMany({ where: { diagramId: client.legacyDiagramId } });
-      if (entityIds.length) await tx.column.deleteMany({ where: { entityId: { in: entityIds } } });
-      await tx.entity.deleteMany({ where: { diagramId: client.legacyDiagramId } });
-      await tx.diagram.deleteMany({ where: legacyWhere });
-    });
+    if (!client || !await deleteDbClientForever(client, String((req as any).user.id))) return res.status(404).json({ error: "Deleted DB Client not found" });
     res.json({ success: true });
   } catch (error) { handleError(res, error, "Failed to permanently delete DB Client"); }
 }

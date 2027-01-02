@@ -1,14 +1,14 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
-import { s3Client, R2_BUCKET_NAME } from "../../lib/config.js";
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
-import { logger } from "../../lib/logger.js";
 import { randomUUID } from "crypto";
-import { getStorageClientForUser } from "../../lib/storage.js";
+import { deleteDesktopImages } from "../../lib/desktop-images.js";
 import { isDesktopMode } from "../../lib/config.js";
 import { currentTeamScope, fileScopeWhere, projectScopeWhere } from "../../lib/team-scope.js";
 import { canAddFilesRole, projectRolesFor } from "../../lib/project-access.js";
 import { deleteEntityRevisions } from "../../lib/entity-history.js";
-import { projectRefusal } from "./refusal.js";
+import { cleanUpDeleted, holdInTrash } from "../../lib/hold-in-trash.js";
+import { extractR2KeysFromContent } from "../notes/service.js";
+import { projectRefusal, type ProjectRefusal } from "./refusal.js";
 
 // ── List ──
 
@@ -165,130 +165,102 @@ export async function updateProject(projectId: number, userId: string, name: str
   return { success: true };
 }
 
-// ── Soft Delete + Cascade ──
+// ── Trash ──
 
+/** Columns that are NULL in files of older versions count as "not in the Trash". DB Clients have no NULL there. */
+const NOT_TRASHED = { OR: [{ isDeleted: false }, { isDeleted: null }] };
+
+/** Every table with files of a Project. DB Clients exist only in the SQLite schema and belong to one user. */
+function projectFileTables(projectId: number, userId: string, db: any = prisma): Array<{ table: any; where: Record<string, unknown>; active: Record<string, unknown> }> {
+  return [
+    ...[db.diagram, db.note, db.drawing, db.flowchart].map((table) => ({ table, where: { projectId }, active: NOT_TRASHED })),
+    ...(isDesktopMode() ? [{ table: db.dbClient, where: { projectId, userId }, active: { isDeleted: false } }] : []),
+  ];
+}
+
+/**
+ * A Project goes to the Trash with the files that are in it at that moment, all with the same `deletedAt`. A file that
+ * was deleted before keeps its own, so the Trash and a restore can tell the two apart (ERD-014.22).
+ */
 export async function softDeleteProject(projectId: number, userId: string) {
-  const now = new Date();
-
   const reason = await projectRefusal(projectId, userId);
   if (reason) return { success: false, reason };
-  await prisma?.project.updateMany({
-    where: { id: projectId },
-    data: { isDeleted: true, deletedAt: now },
-  });
-
-  try {
-    await Promise.all([
-      prisma?.diagram.updateMany({ where: { projectId }, data: { isDeleted: true, deletedAt: now } }),
-      prisma?.note.updateMany({ where: { projectId }, data: { isDeleted: true, deletedAt: now } }),
-      prisma?.drawing.updateMany({ where: { projectId }, data: { isDeleted: true, deletedAt: now } }),
-      prisma?.flowchart.updateMany({ where: { projectId }, data: { isDeleted: true, deletedAt: now } }),
-      isDesktopMode() ? (prisma as any).dbClient.updateMany({ where: { projectId, userId }, data: { isDeleted: true, deletedAt: now } }) : Promise.resolve(),
-    ]);
-  } catch (err) {
-    logger.error({ err }, "Cascading soft delete failed:");
-  }
-
+  const data = { isDeleted: true, deletedAt: new Date() };
+  await prisma?.$transaction([
+    prisma.project.updateMany({ where: { id: projectId, ...NOT_TRASHED }, data }),
+    ...projectFileTables(projectId, userId).map(({ table, where, active }) => table.updateMany({ where: { ...where, ...active }, data })),
+  ]);
   return { success: true };
 }
 
-// ── Restore + Cascade ──
-
+/** Brings a Project back with the files that were deleted with it, and no others. */
 export async function restoreProject(projectId: number, userId: string) {
   const reason = await projectRefusal(projectId, userId);
   if (reason) return { success: false, reason };
-  await prisma?.project.updateMany({
-    where: { id: projectId },
-    data: { isDeleted: false, deletedAt: null },
-  });
-
-  try {
-    await Promise.all([
-      prisma?.diagram.updateMany({ where: { projectId }, data: { isDeleted: false, deletedAt: null } }),
-      prisma?.note.updateMany({ where: { projectId }, data: { isDeleted: false, deletedAt: null } }),
-      prisma?.drawing.updateMany({ where: { projectId }, data: { isDeleted: false, deletedAt: null } }),
-      prisma?.flowchart.updateMany({ where: { projectId }, data: { isDeleted: false, deletedAt: null } }),
-      isDesktopMode() ? (prisma as any).dbClient.updateMany({ where: { projectId, userId }, data: { isDeleted: false, deletedAt: null } }) : Promise.resolve(),
-    ]);
-  } catch (err) {
-    logger.error({ err }, "Cascading restore failed:");
-  }
-
+  const project = await prisma?.project.findFirst({ where: { id: projectId, isDeleted: true }, select: { deletedAt: true } });
+  if (!project) return { success: true };
+  const back = { isDeleted: false, deletedAt: null };
+  await prisma?.$transaction([
+    prisma.project.updateMany({ where: { id: projectId }, data: back }),
+    ...projectFileTables(projectId, userId).map(({ table, where }) => table.updateMany({ where: { ...where, isDeleted: true, deletedAt: project.deletedAt }, data: back })),
+  ]);
   return { success: true };
 }
 
-// ── Permanent Delete + Cascade + R2 cleanup ──
+type Outcome = { success: boolean; reason?: ProjectRefusal };
+type ProjectRows = { diagrams: number[]; drawings: number[]; flowcharts: number[]; notes: Array<{ id: number; content?: string | null }> };
 
-export async function permanentDeleteProject(projectId: number, userId: string) {
+/** Deletes a Project with every file in it: all of it, or nothing when something fails. */
+export async function permanentDeleteProject(projectId: number, userId: string): Promise<Outcome> {
   const reason = await projectRefusal(projectId, userId);
   if (reason) return { success: false, reason };
-  if (isDesktopMode()) {
-    await (prisma as any)?.dbClient.deleteMany({ where: { projectId, userId } });
-  }
-  const diagrams = await prisma?.diagram.findMany({
-    where: { projectId },
-    select: { id: true },
-  });
-  const diagramIds = diagrams?.map(d => d.id) || [];
-
-  if (diagramIds.length > 0) {
-    await prisma?.relationship.deleteMany({ where: { diagramId: { in: diagramIds } } });
-    const entities = await prisma?.entity.findMany({
-      where: { diagramId: { in: diagramIds } },
-      select: { id: true },
-    });
-    const entityIds = entities?.map(e => e.id) || [];
-    if (entityIds.length > 0) {
-      await prisma?.column.deleteMany({ where: { entityId: { in: entityIds } } });
-    }
-    await prisma?.entity.deleteMany({ where: { diagramId: { in: diagramIds } } });
-    await prisma?.diagram.deleteMany({ where: { id: { in: diagramIds } } });
-  }
-
-  // Desktop and CLI only; PostgreSQL modes leave objects to background cleanup (CLD-010 S0).
-  const notes = await prisma?.note.findMany({
-    where: { projectId },
-    select: { id: true, content: true },
-  });
-  const userStorage = await getStorageClientForUser(userId, prisma);
-  const cleanupClient = userStorage?.client ?? s3Client;
-  const cleanupBucket = userStorage?.bucketName ?? R2_BUCKET_NAME;
-  if (isDesktopMode() && notes && notes.length > 0 && cleanupClient && cleanupBucket) {
-    for (const note of notes) {
-      if (note.content) {
-        const regex = /<img[^>]+src="([^">]+)"/g;
-        let match;
-        while ((match = regex.exec(note.content)) !== null) {
-          const url = match[1];
-          if (url.includes("erd-builder-pro/")) {
-            const key = url.substring(url.indexOf("erd-builder-pro/"));
-            try {
-              await cleanupClient.send(new DeleteObjectCommand({ Bucket: cleanupBucket, Key: key }));
-            } catch (err) {
-              logger.error({ err }, "Failed to delete image from storage during project deletion:");
-            }
-          }
-        }
-      }
-    }
-  }
-
-  const [drawingIds, flowchartIds] = await Promise.all([
-    prisma?.drawing.findMany({ where: { projectId }, select: { id: true } }),
-    prisma?.flowchart.findMany({ where: { projectId }, select: { id: true } }),
-  ]);
-  await prisma?.note.deleteMany({ where: { projectId } });
-  await prisma?.drawing.deleteMany({ where: { projectId } });
-  await prisma?.flowchart.deleteMany({ where: { projectId } });
-  await prisma?.project.deleteMany({ where: { id: projectId } });
-  await Promise.all([
-    deleteEntityRevisions("diagrams", diagramIds),
-    deleteEntityRevisions("notes", (notes ?? []).map(note => note.id)),
-    deleteEntityRevisions("drawings", (drawingIds ?? []).map(drawing => drawing.id)),
-    deleteEntityRevisions("flowcharts", (flowchartIds ?? []).map(flowchart => flowchart.id)),
-  ]);
-
+  if (!prisma) throw new Error("Database connection not available");
+  await cleanUpAfter(await prisma.$transaction((tx) => deleteProjectRows(tx, projectId, userId), { timeout: 30_000 }), userId);
   return { success: true };
+}
+
+/**
+ * The same for a Project in the Trash. One that was restored meanwhile stays with its files, and gets the answer of a
+ * Project that does not exist. The files are checked again, because another member may have added one while it was back.
+ */
+export async function deleteTrashedProject(projectId: number, userId: string): Promise<Outcome> {
+  if (!prisma) throw new Error("Database connection not available");
+  const outcome = await prisma.$transaction(async (tx) => {
+    const reason = await holdInTrash(tx.project, projectId) ? await projectRefusal(projectId, userId, tx) : "not_creator";
+    return reason ? { reason } : { rows: await deleteProjectRows(tx, projectId, userId) };
+  }, { timeout: 30_000 });
+  if ("reason" in outcome) return { success: false, reason: outcome.reason };
+  await cleanUpAfter(outcome.rows, userId);
+  return { success: true };
+}
+
+async function deleteProjectRows(tx: Prisma.TransactionClient, projectId: number, userId: string): Promise<ProjectRows> {
+  const where = { projectId };
+  const ids = (rows: Array<{ id: number | bigint }>) => rows.map((row) => Number(row.id));
+  const diagrams = ids(await tx.diagram.findMany({ where, select: { id: true } }));
+  const notes: ProjectRows["notes"] = await tx.note.findMany({ where, select: { id: true, ...(isDesktopMode() ? { content: true } : {}) } });
+  const drawings = ids(await tx.drawing.findMany({ where, select: { id: true } }));
+  const flowcharts = ids(await tx.flowchart.findMany({ where, select: { id: true } }));
+  const ofDiagrams = { diagramId: { in: diagrams } };
+  if (diagrams.length > 0) {
+    await tx.relationship.deleteMany({ where: ofDiagrams });
+    await tx.column.deleteMany({ where: { entity: ofDiagrams } });
+    await tx.entity.deleteMany({ where: ofDiagrams });
+  }
+  for (const { table, where: ofProject } of projectFileTables(projectId, userId, tx)) await table.deleteMany({ where: ofProject });
+  await tx.project.deleteMany({ where: { id: projectId } });
+  return { diagrams, notes, drawings, flowcharts };
+}
+
+/** What belongs to the deleted files outside their tables. */
+async function cleanUpAfter({ diagrams, notes, drawings, flowcharts }: ProjectRows, userId: string) {
+  await cleanUpDeleted(
+    deleteDesktopImages(userId, notes.flatMap((note) => extractR2KeysFromContent(note.content ?? ""))),
+    deleteEntityRevisions("diagrams", diagrams),
+    deleteEntityRevisions("notes", notes.map((note) => Number(note.id))),
+    deleteEntityRevisions("drawings", drawings),
+    deleteEntityRevisions("flowcharts", flowcharts),
+  );
 }
 
 // ── Siblings (AI context) ──
