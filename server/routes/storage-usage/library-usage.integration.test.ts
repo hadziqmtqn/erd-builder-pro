@@ -52,6 +52,20 @@ async function call(method: "GET" | "DELETE", options: { userId?: string; team?:
   const text = await response.text();
   return { status: response.status, text, body: JSON.parse(text) };
 }
+async function ask(method: string, path: string, { userId = users.member, team = teamId as string | null, body = undefined as object | undefined } = {}) {
+  const response = await fetch(`${baseUrl}/api${path}`, { method, headers: { "x-test-user": userId, "content-type": "application/json", ...(team ? { "x-team-id": team } : {}) }, body: body && JSON.stringify(body) });
+  const text = await response.text();
+  return { status: response.status, text, body: JSON.parse(text) };
+}
+const HOUR = 60 * 60 * 1000;
+/** An image that is old enough for its file to have been saved. */
+const image2 = (name: string, data: Record<string, unknown> = {}) => fixture.db.storageObject.create({
+  data: { key: keyOf(name), scopeType: "team", scopeId: teamId, uploadedBy: users.member, feature: "notes", mimeType: "image/webp", bytes: 10, status: "committed", createdAt: new Date(Date.now() - HOUR), ...data },
+});
+const keyOf = (name: string) => `erd-builder-pro/team/org-${teamId}/notes/${name}`;
+const showing = (...names: string[]) => names.map((name) => `<img src="/api/serve/${keyOf(name)}">`).join("");
+const makeManager = (userId: string) => fixture.db.teamMember.updateMany({ where: { teamId, userId }, data: { role: "manager" } });
+const names = (answer: { body: any }) => answer.body.items.map((item: any) => item.key.split("/").pop());
 const note = (data: Record<string, unknown>) => fixture.db.note.create({ data: { uid: id(), content: `<p>x</p>${image}`, ...data } });
 const storeObject = (objectKey: string, scopeType: "team" | "user", scopeId: string) =>
   fixture.db.storageObject.create({ data: { key: objectKey, scopeType, scopeId, uploadedBy: users.member, feature: "notes", mimeType: "image/png", bytes: 10, status: "committed" } });
@@ -72,7 +86,7 @@ describe.skipIf(!enabled)("Library usage names only files of the active workspac
       await connection.query(sql.replaceAll('"public"', `"${schema}"`));
     } finally { connection.release(); }
     const { PrismaClient } = createRequire(import.meta.url)(process.env.PRISMA_PG_LOCAL_CLIENT || "@erdbpro/prisma-pg-local");
-    fixture.db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.toString(), max: 4 }, { schema }) });
+    fixture.db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.toString(), max: 4, options: `-c search_path=${schema}` }, { schema }) });
     const app = express().use(express.json()).use("/api", (await import("./index.js")).default);
     server = app.listen(0, "127.0.0.1");
     await new Promise((resolve) => server.once("listening", resolve));
@@ -159,5 +173,93 @@ describe.skipIf(!enabled)("Library usage names only files of the active workspac
       expect(await call("GET", request)).toMatchObject({ status: 404, body: { error: "Resource not found" } });
       expect(await call("DELETE", request)).toMatchObject({ status: 404, body: { error: "Resource not found" } });
     }
+  });
+
+  it("sends for each image the files that use it, and names only files that the user can open here", async () => {
+    await fixture.db.storageObject.deleteMany();
+    const mine = await note({ title: "Plan", content: showing("a.png", "b.png"), projectId: project.id, userId: users.member });
+    const colleague = await note({ title: "Spec", content: showing("a.png"), projectId: project.id, userId: users.colleague, isDeleted: true, deletedAt: new Date() });
+    const hidden = [
+      await note({ title: SECRET, content: showing("a.png", "c.png"), projectId: otherProject.id, userId: users.outsider }),
+      await note({ title: SECRET, content: showing("a.png", "d.png"), userId: users.colleague }),
+    ];
+    await image2("a.png", { bytes: 50, documentUid: colleague.uid });
+    await image2("b.png", { bytes: 40 });
+    // Added to a file that this user cannot open, and used there only.
+    await image2("c.png", { bytes: 30, documentUid: hidden[0].uid });
+    await image2("d.png", { bytes: 20, documentUid: hidden[1].uid, uploadedBy: users.colleague });
+    await image2("e.png", { bytes: 15, documentUid: hidden[0].uid });
+    await image2("old.png", { bytes: 12 });
+    await fixture.db.entityChange.create({ data: { entityType: "notes", entityId: "1", version: 1, changes: JSON.stringify({ snapshot: { content: showing("old.png") } }) } });
+    await image2("new.png", { bytes: 11, createdAt: new Date() });
+
+    const list = await ask("GET", "/library");
+    expect(list.text).not.toContain(SECRET);
+    for (const { uid } of hidden) expect(list.text).not.toContain(uid);
+    expect(names(list)).toEqual(["a.png", "b.png", "c.png", "d.png", "e.png", "old.png", "new.png"]);
+    const plan = { type: "notes", uid: mine.uid, title: "Plan", is_deleted: false };
+    const spec = { type: "notes", uid: colleague.uid, title: "Spec", is_deleted: true };
+    expect(list.body.items[0]).toMatchObject({ status: "in_use", files: [plan, spec], from: spec, can_delete: false });
+    expect(list.body.items[1]).toMatchObject({ status: "in_use", files: [plan], from: null });
+    // A file elsewhere, an older version and a new upload look the same: in use, without a name or a number.
+    for (const index of [2, 3, 5, 6]) expect(list.body.items[index]).toMatchObject({ status: "in_use", files: [], from: null, can_delete: false });
+    expect(list.body.items[4]).toMatchObject({ status: "unused", files: [], from: null, can_delete: true });
+    expect(list.body.counts).toEqual({ all: 7, in_use: 6, unused: 1, deleted: 0, unused_bytes: 15 });
+
+    // Looking for a hidden title finds nothing, which would also tell that it exists.
+    expect((await ask("GET", `/library?q=${encodeURIComponent("secret")}`)).body).toMatchObject({ total: 0, items: [] });
+    expect(names(await ask("GET", "/library?q=plan"))).toEqual(["a.png", "b.png"]);
+    expect(names(await ask("GET", "/library?q=COLLEAGUE"))).toEqual(["d.png"]);
+    expect(names(await ask("GET", "/library?tab=unused"))).toEqual(["e.png"]);
+    expect((await ask("GET", "/library", { userId: users.outsider, team: otherTeamId })).body).toMatchObject({ total: 0, counts: { all: 0, deleted: 0 } });
+    expect((await ask("GET", "/library", { team: null })).body).toMatchObject({ total: 0, counts: { all: 0, deleted: 0 } });
+    expect((await ask("GET", "/library", { userId: users.outsider })).status).toBe(404);
+    expect((await ask("GET", "/library?tab=x")).status).toBe(400);
+    // Usage counts the same images.
+    expect((await ask("GET", "/cloud/usage")).body).toMatchObject({ team_name: "Team A", upgrade_url: null, storage: { unused_count: 1, unused_bytes: 15 } });
+  });
+
+  it("deletes the unused images of every page, never one that is used or of another workspace, and undoes exactly that", async () => {
+    await fixture.db.storageObject.deleteMany();
+    await makeManager(users.colleague);
+    for (let n = 0; n < 60; n++) await image2(`n${n}.png`, { uploadedBy: n % 2 ? users.member : users.colleague });
+    await image2("used.png");
+    // The nightly mark says unused, but a file shows it again since then.
+    await image2("again.png", { unreferencedSince: new Date(Date.now() - 2 * HOUR) });
+    await image2("deleted.png", { status: "deleted", deletedAt: new Date(Date.now() - HOUR) });
+    await note({ title: SECRET, content: showing("used.png", "again.png"), userId: users.outsider });
+    await image2("x", { key: "erd-builder-pro/team/org-other/notes/x.png", scopeId: otherTeamId });
+    await image2("y", { key: `erd-builder-pro/user/${users.colleague}/notes/y.png`, scopeType: "user", scopeId: users.colleague });
+    const others = { scopeId: { not: teamId } };
+
+    expect((await ask("GET", "/library?tab=unused")).body).toMatchObject({ total: 60, can_bulk_delete: false, counts: { unused: 60, unused_bytes: 600 } });
+    expect((await ask("DELETE", "/library/unused")).status).toBe(404);
+    expect(await fixture.db.storageObject.count({ where: { status: "deleted" } })).toBe(1);
+
+    const answer = await ask("DELETE", "/library/unused", { userId: users.colleague });
+    expect(answer).toMatchObject({ status: 200, body: { deleted: 60, bytes: 600 } });
+    expect(await fixture.db.storageObject.count({ where: { ...others, status: "committed" } })).toBe(2);
+    expect((await ask("GET", "/library")).body.counts).toEqual({ all: 2, in_use: 2, unused: 0, deleted: 61, unused_bytes: 0 });
+    expect((await ask("DELETE", "/library/unused", { userId: users.colleague })).body).toMatchObject({ deleted: 0, bytes: 0 });
+
+    const undo = { deleted_at: answer.body.deleted_at };
+    expect((await ask("POST", "/library/restore", { body: undo })).status).toBe(404);
+    expect((await ask("POST", "/library/restore", { body: undo, userId: users.outsider, team: otherTeamId })).status).toBe(404);
+    expect((await ask("POST", "/library/restore", { body: undo, userId: users.colleague })).body).toMatchObject({ restored: 60 });
+    expect((await ask("GET", "/library")).body.counts).toMatchObject({ all: 62, unused: 60, deleted: 1 });
+  });
+
+  it("lets a member delete and restore only their own unused image, and lists the deleted ones apart", async () => {
+    await fixture.db.storageObject.deleteMany();
+    await image2("mine.png");
+    await image2("theirs.png", { uploadedBy: users.colleague });
+    const list = (await ask("GET", "/library")).body.items;
+    expect(list.map((item: any) => [item.key, item.is_own, item.can_delete])).toEqual(expect.arrayContaining([[keyOf("mine.png"), true, true], [keyOf("theirs.png"), false, false]]));
+    expect((await ask("DELETE", "/library", { body: { key: keyOf("theirs.png") } })).status).toBe(404);
+    expect((await ask("DELETE", "/library", { body: { key: keyOf("mine.png") } })).status).toBe(200);
+    expect(names(await ask("GET", "/library"))).toEqual(["theirs.png"]);
+    expect((await ask("GET", "/library?tab=deleted")).body.items).toMatchObject([{ key: keyOf("mine.png"), status: "deleted", can_restore: true, can_delete: false }]);
+    expect((await ask("GET", "/library?tab=deleted", { userId: users.colleague })).body.items).toMatchObject([{ can_restore: false }]);
+    expect((await ask("POST", "/library/restore", { body: { key: keyOf("mine.png") } })).status).toBe(200);
   });
 });

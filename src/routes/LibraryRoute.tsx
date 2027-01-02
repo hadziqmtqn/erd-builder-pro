@@ -1,256 +1,162 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, FileImage, RefreshCw, Trash2, Undo2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Image as ImageIcon, ImageOff, Trash2 } from 'lucide-react';
 
-import ConfirmModal from "@/components/ConfirmModal";
-import { formatBytes } from "@/components/settings/UsageTab";
-import { Badge } from "@/components/ui/badge";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { apiFetch, getApiBaseUrl } from "@/lib/api";
-import { libraryUsageMessage } from "@/lib/library-usage";
+import ConfirmModal from '@/components/ConfirmModal';
+import { LibraryImageDialog } from '@/components/library/LibraryImageDialog';
+import { LibraryCards, LibraryLines, LibrarySkeleton, LibraryTable } from '@/components/library/LibraryImages';
+import { LibraryToolbar } from '@/components/library/LibraryToolbar';
+import { FilesFailed } from '@/components/project-files/ProjectFilesMessage';
+import { Meter } from '@/components/StorageMeter';
+import { Alert, AlertText } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { useAuth } from '@/hooks/useAuth';
+import { useFilesView } from '@/hooks/useFilesView';
+import { useLibrary } from '@/hooks/useLibrary';
+import type { TeamsState } from '@/hooks/useTeams';
+import { dayText, emptyText, LIBRARY_TABS, RESTORE_DAYS, restoreUntil, type LibraryItem, type LibrarySort, type LibraryTab } from '@/lib/library';
+import { filePath } from '@/lib/listed-file';
+import { formatBytes } from '@/lib/storage-size';
+import { countOfImages, storageText, type StorageAmounts } from '@/lib/usage';
+import { useWorkspace } from '@/providers/WorkspaceContext';
+import { NotFoundRoute } from './NotFoundRoute';
 
-type LibraryItem = {
-  key: string;
-  feature: string;
-  mime_type: string;
-  bytes: number;
-  status: "committed" | "deleted";
-  unused: boolean;
-  uploaded_by_name: string | null;
-  created_at: string;
-  deleted_at: string | null;
-  can_delete: boolean;
-};
-
-type LibraryPage = { scope: "team" | "user"; page: number; page_size: number; total: number; can_bulk_delete: boolean; items: LibraryItem[] };
-type Pending = { items: LibraryItem[]; message: string } | null;
-
-/** Days a deleted asset stays recoverable before background cleanup removes it (CLD-010 Q17). */
-const GRACE_DAYS = 30;
-const FILTER_LABELS = { all: "All files", unused: "Unused only" } as const;
-const SORT_LABELS = { size: "Largest first", date: "Newest first" } as const;
-
-/**
- * Library of the active workspace (CLD-010 Q15): every asset the Team (or the Personal Workspace) uploaded, never
- * another workspace's. The server decides the scope from the active Team header, not from this page.
- */
+/** Only Cloud counts storage per workspace, so only Cloud has a Library. */
 export function LibraryRoute() {
+  const { user } = useAuth();
+  return user?.isSso ? <Library /> : <NotFoundRoute />;
+}
+
+function StorageChip({ storage }: { storage: StorageAmounts }) {
+  const { setIsSettingsOpen, setSettingsTab } = useWorkspace();
+  return (
+    <button type="button" onClick={() => { setSettingsTab('usage'); setIsSettingsOpen(true); }}
+      className="flex h-8.5 cursor-pointer items-center gap-2.5 rounded-full px-3 text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/55 max-sm:-ml-3 pointer-coarse:h-11">
+      <span className="sr-only">Storage: </span>
+      {storage.limit_bytes !== null && <Meter parts={[storage.document_bytes, storage.asset_bytes]} limit={storage.limit_bytes} className="w-28" />}
+      <span>{storageText(storage)}</span><ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
+/** The images that the active workspace added to its notes and drawings (CLD-010 Q15, ERD-014.11). */
+function Library() {
   const navigate = useNavigate();
-  const [filter, setFilter] = useState<"all" | "unused">("all");
-  const [sort, setSort] = useState<"size" | "date">("size");
-  const [data, setData] = useState<LibraryPage | null>(null);
-  const [items, setItems] = useState<LibraryItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [pending, setPending] = useState<Pending>(null);
+  const { activeTeam } = useOutletContext<TeamsState>();
+  const [params, setParams] = useSearchParams();
+  const isPhone = useIsMobile();
+  const [view, setView] = useFilesView('library-view', 'cards');
+  const tab = LIBRARY_TABS.find(({ value }) => value === params.get('tab'))?.value ?? 'all';
+  const sort: LibrarySort = params.get('sort') === 'date' ? 'date' : 'size';
+  const q = params.get('q') ?? '';
+  const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
+  const { data, items, isLoading, hasFailed, reload, remove, removeUnused, restore } = useLibrary({ tab, sort, q, page });
+  const [openItem, setOpenItem] = useState<LibraryItem | null>(null);
+  const [asksToClean, setAsksToClean] = useState(false);
 
-  const [page, setPage] = useState(1);
+  const change = (changes: Record<string, string | null>) => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    for (const [key, value] of Object.entries({ page: null, ...changes })) { if (value === null) next.delete(key); else next.set(key, value); }
+    return next;
+  }, { replace: true });
 
-  const load = useCallback(async (page: number) => {
-    setLoading(true);
-    try {
-      const response = await apiFetch(`/api/library?filter=${filter}&sort=${sort}&page=${page}`);
-      if (!response.ok) throw new Error();
-      const body: LibraryPage = await response.json();
-      setData(body);
-      // Deleting the last file of a page moves back one page instead of showing an empty one.
-      if (body.items.length === 0 && page > 1) { setPage(page - 1); return; }
-      setItems(body.items);
-    } catch {
-      toast.error("The Library could not be loaded.");
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, sort]);
+  const [search, setSearch] = useState(q);
+  const sentSearch = useRef(q);
+  // "Clean up" in Settings opens this page again without a search.
+  useEffect(() => { if (q !== sentSearch.current) { sentSearch.current = q; setSearch(q); } }, [q]);
+  useEffect(() => {
+    const next = search.trim();
+    if (next === sentSearch.current) return;
+    const timer = window.setTimeout(() => { sentSearch.current = next; change({ q: next || null }); }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { void load(page); }, [load, page]);
+  const counts = data?.counts;
+  const pageSize = data?.page_size ?? 50;
+  const total = data?.total ?? 0;
+  // The last image of the last page went away: the page before it is the last one now.
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const isPastEnd = !isLoading && !hasFailed && data?.page === page && items.length === 0 && total > 0;
+  useEffect(() => { if (isPastEnd) change({ page: lastPage > 1 ? String(lastPage) : null }); }, [isPastEnd, lastPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const askDelete = async (selected: LibraryItem[]) => {
-    if (selected.length === 1) {
-      const response = await apiFetch(`/api/library/usage?key=${encodeURIComponent(selected[0].key)}`);
-      const body = await response.json().catch(() => ({ documents: [] }));
-      const inUse = libraryUsageMessage(body);
-      if (inUse) { toast.error(inUse); return; }
-    }
-    setPending({
-      items: selected,
-      message: `${selected.length === 1 ? "This image" : `${selected.length} unused images`} will stop counting toward storage now and be removed for good after ${GRACE_DAYS} days. You can undo until then.`,
-    });
+  const isEmpty = counts !== undefined && !hasFailed && !isLoading && counts.all + counts.deleted === 0;
+  const unused = counts?.unused ?? 0;
+  const unusedSize = counts && counts.unused_bytes > 0 ? formatBytes(counts.unused_bytes) : null;
+
+  const content = () => {
+    if (hasFailed) return <FilesFailed what="images" onRetry={reload} />;
+    if (isLoading || isPastEnd) return <LibrarySkeleton />;
+    if (items.length === 0) return <p role="status" className="shrink-0 py-10 text-center text-sm text-muted-foreground">{emptyText(tab, q !== '')}</p>;
+    const Images = view === 'cards' ? LibraryCards : isPhone ? LibraryLines : LibraryTable;
+    return <Images items={items} marksUnused={tab === 'all'} onOpen={setOpenItem} onRestore={item => void restore(item)} />;
   };
-
-  const confirmDelete = async () => {
-    const selected = pending?.items ?? [];
-    setPending(null);
-    let failed = 0;
-    for (const item of selected) {
-      const response = await apiFetch("/api/library", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: item.key }) });
-      if (!response.ok) failed++;
-    }
-    if (failed) toast.error(`${failed} image${failed === 1 ? " is" : "s are"} still in use and ${failed === 1 ? "was" : "were"} kept.`);
-    else toast.success(selected.length === 1 ? "Image deleted" : "Unused images deleted");
-    void load(page);
-  };
-
-  const undo = async (item: LibraryItem) => {
-    const response = await apiFetch("/api/library/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: item.key }) });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) { toast.error(body.error || "The image could not be restored."); return; }
-    toast.success("Image restored");
-    void load(page);
-  };
-
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
-  const unusedDeletable = items.filter((item) => item.unused && item.status === "committed" && item.can_delete);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
-      <div className="shrink-0 border-b p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <Button variant="ghost" size="sm" className="-ml-2 mb-2" onClick={() => navigate(-1)}>
-              <ArrowLeft className="mr-1 size-4" /> Back
-            </Button>
-            <h2 className="flex items-center gap-2 text-2xl font-bold"><FileImage className="size-6 text-muted-foreground" /> Library</h2>
-            <p className="text-sm text-muted-foreground">
-              Files uploaded to {data?.scope === "user" ? "your Personal Workspace" : "this Team workspace by all members"}. Unused files still count toward storage until deleted.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Select value={filter} onValueChange={(value) => { if (value) { setFilter(value as "all" | "unused"); setPage(1); } }}>
-              <SelectTrigger size="sm" aria-label="Filter" className="w-32">
-                <SelectValue>{FILTER_LABELS[filter]}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{FILTER_LABELS.all}</SelectItem>
-                <SelectItem value="unused">{FILTER_LABELS.unused}</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={sort} onValueChange={(value) => { if (value) { setSort(value as "size" | "date"); setPage(1); } }}>
-              <SelectTrigger size="sm" aria-label="Sort" className="w-36">
-                <SelectValue>{SORT_LABELS[sort]}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="size">{SORT_LABELS.size}</SelectItem>
-                <SelectItem value="date">{SORT_LABELS.date}</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button variant="outline" size="sm" onClick={() => void load(page)} disabled={loading}>
-              <RefreshCw className={`mr-1 size-4 ${loading ? "animate-spin" : ""}`} /> Refresh
-            </Button>
-            {data?.can_bulk_delete && unusedDeletable.length > 0 && (
-              <Button variant="destructive" size="sm" onClick={() => void askDelete(unusedDeletable)}>
-                <Trash2 className="mr-1 size-4" /> Delete unused ({unusedDeletable.length})
-              </Button>
-            )}
-          </div>
+    <div className="-mx-3 -mt-1 -mb-3 flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto p-4 max-md:px-3">
+        <h1 className="sr-only">Library</h1>
+        <div className="flex min-h-8.5 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-1">
+          <p className="min-w-0 flex-1 basis-60 text-sm break-words text-muted-foreground">Images that {activeTeam?.name ?? 'you'} added to notes and drawings.</p>
+          {data && <StorageChip storage={data.storage} />}
         </div>
-      </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-6 custom-scrollbar">
-        {items.length === 0 ? (
-          !loading && <div className="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-            {filter === "unused" ? "No unused files." : "No files uploaded yet."}
-          </div>
-        ) : (
-          <div className="overflow-hidden rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-20">Preview</TableHead>
-                  <TableHead>File</TableHead>
-                  <TableHead>Size</TableHead>
-                  <TableHead>Uploaded</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((item) => (
-                  <TableRow key={item.key}>
-                    <TableCell>
-                      {item.mime_type.startsWith("image/") && item.status === "committed" ? (
-                        <img src={`${getApiBaseUrl()}/api/serve/${item.key}`} alt="" loading="lazy" decoding="async" className="h-12 w-16 rounded-sm border object-cover" />
-                      ) : (
-                        <div className="flex h-12 w-16 items-center justify-center rounded-sm border text-muted-foreground"><FileImage className="size-5" /></div>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="font-medium">{item.key.split("/").pop()}</div>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        <Badge variant="outline" className="capitalize">{item.feature}</Badge>
-                        {item.status === "deleted" ? (
-                          <Badge variant="destructive">Deleted · removed {new Date(new Date(item.deleted_at || item.created_at).getTime() + GRACE_DAYS * 86_400_000).toLocaleDateString()}</Badge>
-                        ) : item.unused ? <Badge variant="secondary">Unused</Badge> : null}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-sm">{formatBytes(item.bytes)}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {new Date(item.created_at).toLocaleString()}
-                      {item.uploaded_by_name && <span className="block">{item.uploaded_by_name}</span>}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {!item.can_delete ? (
-                        <span className="text-xs text-muted-foreground">Uploader or Manager only</span>
-                      ) : item.status === "deleted" ? (
-                        <Button variant="outline" size="sm" onClick={() => void undo(item)}><Undo2 className="mr-1 size-4" /> Undo</Button>
-                      ) : (
-                        <Button variant="destructive" size="sm" onClick={() => void askDelete([item])}><Trash2 className="mr-1 size-4" /> Delete</Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-        {data && totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between">
-            <span className="text-xs text-muted-foreground">Page {page} of {totalPages} · {data.total} files</span>
-            <div className="flex items-center gap-1">
-              <Button variant="outline" size="icon-xs" aria-label="Previous page" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1)
-                .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 2)
-                .reduce<(number | "ellipsis")[]>((acc, p, idx, arr) => {
-                  if (idx > 0 && p - arr[idx - 1] > 1) acc.push("ellipsis");
-                  acc.push(p);
-                  return acc;
-                }, [])
-                .map((item, index) =>
-                  item === "ellipsis" ? (
-                    <span key={`e-${index}`} className="px-1 text-xs text-muted-foreground">...</span>
-                  ) : (
-                    <Button
-                      key={item}
-                      variant={item === page ? "default" : "outline"}
-                      size="icon-xs"
-                      aria-current={item === page ? "page" : undefined}
-                      disabled={loading}
-                      onClick={() => setPage(item)}
-                      className={item === page ? "" : "text-muted-foreground"}
-                    >
-                      {item}
-                    </Button>
-                  ),
-                )}
-              <Button variant="outline" size="icon-xs" aria-label="Next page" disabled={page >= totalPages || loading} onClick={() => setPage(page + 1)}>
-                <ChevronRight className="h-4 w-4" />
-              </Button>
+        {isEmpty ? (
+          <div className="grid flex-1 place-content-center justify-items-center gap-3 py-16 text-center">
+            <span className="flex size-12 items-center justify-center rounded-lg bg-muted text-muted-foreground"><ImageIcon aria-hidden="true" className="size-6" /></span>
+            <div className="grid gap-1">
+              <p className="text-base font-medium">No images yet</p>
+              <p className="max-w-sm text-sm text-muted-foreground">Images you add to a note or a drawing show up here, so you can see where they are used and how much space they take.</p>
             </div>
           </div>
-        )}
+        ) : <>
+          <Tabs value={tab} onValueChange={value => change({ tab: value === 'all' ? null : String(value) })} className="-mx-3 shrink-0 overflow-x-auto overflow-y-hidden px-3">
+            <div className="min-w-fit border-b border-border pb-1">
+              <TabsList variant="line" aria-label="Show images">
+                {LIBRARY_TABS.map(({ value, label }) => (
+                  <TabsTrigger key={value} value={value} className="flex-none">
+                    {label}{counts && !hasFailed && <span className="text-xs font-medium text-muted-foreground tabular-nums">{counts[value as LibraryTab].toLocaleString('en-US')}</span>}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+          </Tabs>
+
+          {tab === 'unused' && !isLoading && !hasFailed && unused > 0 && (
+            <Alert icon={ImageOff} className="shrink-0">
+              <AlertText title={unusedSize ? `${countOfImages(unused, 'unused ')} ${unused === 1 ? 'takes' : 'take'} ${unusedSize}` : countOfImages(unused, 'unused ')}>
+                No file shows {unused === 1 ? 'it' : 'them'} anymore. {unusedSize ? 'Deleting frees the space right away, and you' : 'You'} can restore {unused === 1 ? 'it' : 'them'} for {RESTORE_DAYS} days{unusedSize ? '' : ' after deleting'}.
+              </AlertText>
+              {data?.can_bulk_delete && <Button variant="outline" size="sm" className="text-destructive" onClick={() => setAsksToClean(true)}><Trash2 aria-hidden="true" />{unused === 1 ? 'Delete it' : `Delete all ${unused.toLocaleString('en-US')}`}</Button>}
+            </Alert>
+          )}
+          {tab === 'deleted' && !isLoading && !hasFailed && (counts?.deleted ?? 0) > 0 && <p className="shrink-0 text-sm text-muted-foreground">Deleted images take no space. After the date shown, they are gone for good.</p>}
+
+          <LibraryToolbar search={search} onSearch={setSearch} sort={sort} onSort={next => change({ sort: next === 'size' ? null : next })} view={view} onView={setView} />
+          {content()}
+          {items.length > 0 && total > pageSize && (
+            <nav aria-label="Pages" className="flex shrink-0 items-center justify-between text-xs text-muted-foreground">
+              <span className="tabular-nums">{((page - 1) * pageSize + 1).toLocaleString('en-US')} to {((page - 1) * pageSize + items.length).toLocaleString('en-US')} of {total.toLocaleString('en-US')}</span>
+              <span className="flex gap-1 pointer-coarse:gap-4">
+                <Button variant="outline" size="icon-sm" aria-label="Previous page" title="Previous page" disabled={page <= 1} onClick={() => change({ page: page > 2 ? String(page - 1) : null })}><ChevronLeft aria-hidden="true" /></Button>
+                <Button variant="outline" size="icon-sm" aria-label="Next page" title="Next page" disabled={page >= lastPage} onClick={() => change({ page: String(page + 1) })}><ChevronRight aria-hidden="true" /></Button>
+              </span>
+            </nav>
+          )}
+        </>}
       </div>
 
-      <ConfirmModal
-        isOpen={pending !== null}
-        title="Delete from Library?"
-        message={pending?.message ?? ""}
-        confirmText="Delete"
-        onConfirm={() => void confirmDelete()}
-        onCancel={() => setPending(null)}
-      />
+      <LibraryImageDialog item={openItem} onClose={() => setOpenItem(null)} onOpenFile={file => navigate(filePath(file))}
+        onDelete={item => { setOpenItem(null); void remove(item); }} />
+      <ConfirmModal isOpen={asksToClean} icon={Trash2} title={`Delete ${countOfImages(unused, 'unused ')}?`} confirmText={unused === 1 ? 'Delete image' : 'Delete images'} runningText="Deleting…"
+        message={`${unusedSize ? `This frees ${unusedSize} right away. ` : ''}You can restore ${unused === 1 ? 'it' : 'them'} from Deleted until ${dayText(restoreUntil(new Date()))}.`}
+        onCancel={() => setAsksToClean(false)}
+        onConfirm={async () => {
+          if (!await removeUnused()) return false;
+          setAsksToClean(false);
+          change({ tab: null });
+        }} />
     </div>
   );
 }

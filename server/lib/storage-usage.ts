@@ -261,46 +261,6 @@ export async function restoreDeletedObject(userId: string, key: string): Promise
   return true;
 }
 
-/** Library rows of the active workspace scope only, from every member, newest or largest first (Q15). */
-export async function listScopeObjects(scope: { type: StorageScopeType; id: string }, options: { unusedOnly: boolean; sort: "size" | "date"; take: number; skip: number }) {
-  const db = prisma as any;
-  const where = {
-    scopeType: scope.type,
-    scopeId: scope.id,
-    status: { in: ["committed", "deleted"] },
-    ...(options.unusedOnly ? { unreferencedSince: { not: null } } : {}),
-  };
-  const [rows, total] = await Promise.all([
-    db.storageObject.findMany({
-      where,
-      orderBy: options.sort === "size" ? [{ bytes: "desc" }, { createdAt: "desc" }] : [{ createdAt: "desc" }],
-      take: options.take,
-      skip: options.skip,
-    }),
-    db.storageObject.count({ where }),
-  ]);
-  const uploaderIds = [...new Set(rows.map((row: any) => row.uploadedBy).filter(Boolean))];
-  const uploaders = uploaderIds.length
-    ? await db.user.findMany({ where: { id: { in: uploaderIds } }, select: { id: true, name: true, email: true } })
-    : [];
-  const names = new Map(uploaders.map((user: any) => [user.id, user.name || user.email]));
-  return {
-    total,
-    items: rows.map((row: any) => ({
-      key: row.key,
-      feature: row.feature,
-      mime_type: row.mimeType,
-      bytes: row.bytes,
-      status: row.status,
-      unused: row.unreferencedSince !== null,
-      uploaded_by: row.uploadedBy,
-      uploaded_by_name: row.uploadedBy ? names.get(row.uploadedBy) ?? null : null,
-      created_at: row.createdAt,
-      deleted_at: row.deletedAt,
-    })),
-  };
-}
-
 /** The scope of the request: the active Team, or the caller's Personal Workspace. */
 export function requestScope(userId: string): { type: StorageScopeType; id: string } | null {
   const scope = currentTeamScope();
