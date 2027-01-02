@@ -36,6 +36,8 @@ import { computeSchemaDiff, type DiffResult } from '@/lib/schema-diff';
 import { mergeSchemaChanges } from '@/lib/schema-merge';
 import { SchemaDiffOverlay } from '@/components/diagram/SchemaDiffOverlay';
 import PropertiesPanel from '@/components/PropertiesPanel';
+import { TableEditorHeader } from '@/components/diagram/table-editor/TableEditorHeader';
+import { useCutNameTip } from '@/components/ui/cut-name';
 import { RelationshipPropertiesModal } from '@/components/modals/RelationshipPropertiesModal';
 import { Button } from '@/components/ui/button';
 import type { CompanionPane } from './NotesCompanionWorkspace';
@@ -60,6 +62,7 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
 }) {
   const initial = useMemo(() => diagramState(document), [document]);
   const { isGuest, resolvedTheme } = useWorkspace();
+  const names = useCutNameTip();
   const [nodes, setNodes] = useState(initial.nodes);
   const [edges, setEdges] = useState(initial.edges);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -293,7 +296,7 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
   })) ?? [], [pendingDiff]);
 
   return (
-    <div className="relative h-full min-h-0 overflow-hidden bg-background">
+    <div {...names.props} data-name-tips="bottom" className="relative h-full min-h-0 overflow-hidden bg-background">
       <ReactFlow
         nodes={pendingDiff ? diffNodes : displayNodes}
         edges={pendingDiff ? diffEdges : displayEdges}
@@ -315,7 +318,7 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
         onMoveEnd={handleMoveEnd}
         colorMode={resolvedTheme}
         connectionLineType={ConnectionLineType.SmoothStep}
-        connectionLineStyle={defaultEdgeOptions.style}
+        connectionLineStyle={{ stroke: 'var(--info)', strokeWidth: 2, strokeDasharray: 5 }}
         onlyRenderVisibleElements
         defaultViewport={savedViewport}
         fitView={!persistedViewport}
@@ -330,12 +333,12 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
         </div>
       </div>}
       {!pendingDiff && selectedEntity && (
-        <aside className="absolute inset-y-0 right-0 z-20 w-[min(22rem,82%)] border-l bg-pane shadow-float">
+        <aside data-name-tips="left" className="absolute inset-y-0 right-0 z-20 w-[min(22rem,82%)] border-l bg-pane shadow-float">
           <PropertiesPanel
             selectedEntity={selectedEntity}
             onUpdateEntity={updateEntity}
             onDeleteEntity={deleteEntity}
-            onBackToTables={() => setSelectedNodeId(null)}
+            renderHeader={({ table, onDelete, onKeysFirst }) => <TableEditorHeader name={table.name} onClose={() => setSelectedNodeId(null)} onDelete={onDelete} onKeysFirst={onKeysFirst} />}
             propertiesOnly
           />
         </aside>
@@ -349,6 +352,7 @@ function DiagramCanvas({ document, previewSchema, previewKey }: {
         handleEdgeFlip={flipEdge}
         deleteEdge={deleteEdge}
       />
+      {names.tip}
       {pendingDiff && <SchemaDiffOverlay
         diff={pendingDiff.result}
         approvedIds={approvedChangeIds}

@@ -8,6 +8,10 @@ import { labelPoint, showErdLabel } from '@/lib/erd-edge-labels';
 
 export const ERDRoutingContext = createContext<RouteObstacle[]>([]);
 
+/** React Flow ends a line at the outer side of a connection point, which lies half outside its table. */
+const POINT_OUTSIDE = 5;
+const atTable = (x: number, position: Position) => position === Position.Right ? x - POINT_OUTSIDE : x + POINT_OUTSIDE;
+
 export function ERDRoutedEdge(props: EdgeProps) {
   const tables = useContext(ERDRoutingContext);
   const labels = useContext(ERDEdgeLabelsContext);
@@ -20,7 +24,7 @@ export function ERDRoutedEdge(props: EdgeProps) {
     // Endpoint coordinates and their table bounds must come from the same live frame.
     const obstacles = edgeRoutingObstacles(tables, endpoints);
     const points = (dragging ? routeErdEdgeWhileDragging : routeErdEdge)(
-      { x: props.sourceX, y: props.sourceY }, { x: props.targetX, y: props.targetY },
+      { x: atTable(props.sourceX, props.sourcePosition), y: props.sourceY }, { x: atTable(props.targetX, props.targetPosition), y: props.targetY },
       props.sourcePosition === Position.Right, props.targetPosition === Position.Right, obstacles,
     );
     return { points, obstacles };

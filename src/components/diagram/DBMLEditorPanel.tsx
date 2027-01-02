@@ -83,6 +83,8 @@ export const DBMLEditorPanel = memo(function DBMLEditorPanel({
   const lastTableRef = useRef('');
   const cursorTracker = useMemo(() => EditorView.updateListener.of(update => {
     if (!update.selectionSet && !update.docChanged) return;
+    // Text that the editor gets from elsewhere also places the cursor, and that points at no table.
+    if (!update.transactions.some(transaction => transaction.annotation(Transaction.userEvent))) return;
     const callback = onSelectTableRef.current;
     if (!callback) return;
 

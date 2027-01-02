@@ -125,6 +125,8 @@ export interface WorkspaceContextValue {
   noteEdits: OpenFileEdits;
   flowchartEdits: OpenFileEdits;
   handleEntityUpdate: (entity: Entity, options?: { immediate?: boolean }) => Promise<void | boolean>;
+  /** Saves what is stored with a relationship at once, like `handleEntityUpdate` with `immediate`. */
+  handleRelationshipUpdate: (edgeId: string, data: Record<string, any>) => Promise<void | boolean>;
   waitingTableEditRef: FollowedWaitingEditRef;
 
   // Sidebar
@@ -203,8 +205,9 @@ export interface WorkspaceContextValue {
   canRedo: boolean;
   undo: () => void;
   redo: () => void;
-  addEntity: () => string | void;
-  duplicateEntity: (id: string) => void;
+  addEntity: (center?: { x: number; y: number }) => string | void;
+  /** Gives the id of the copy. */
+  duplicateEntity: (id: string) => string | undefined;
   deleteEntity: (id: string) => void;
   deleteEdge: (id: string) => void;
   handleEdgeUpdate: (edgeId: string, update: string | { label?: string; data?: Record<string, any> }) => void;

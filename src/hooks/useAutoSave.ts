@@ -187,9 +187,10 @@ export function useAutoSave(params: UseAutoSaveParams) {
   // Leaving the file or the page cancels the timer above, so its waiting edit is saved here, with the canvas and the
   // file of the last commit (BUG-199). React can show the next page before it has rendered an edit of the table editor
   // that was already saved: `sentCanvasRef` holds that newer canvas, so that the older one is not saved over it. The
-  // effect below runs only once the nodes of that edit are rendered, and from then on the last commit has the edit too.
+  // effect below runs only once that edit is rendered, and from then on the last commit has the edit too. The edit of a
+  // relationship changes only the edges.
   const sentCanvasRef = useRef<{ id: unknown; nodes: Node<Entity>[]; edges: Edge[] } | null>(null);
-  useEffect(() => { sentCanvasRef.current = null; }, [nodes]);
+  useEffect(() => { sentCanvasRef.current = null; }, [nodes, edges]);
   const saveOnLeaveRef = useRef(() => {});
   useEffect(() => {
     const owner = getDraftOwner();

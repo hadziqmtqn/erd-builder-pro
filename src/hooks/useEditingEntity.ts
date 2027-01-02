@@ -9,19 +9,35 @@ import type { WaitingEditRef } from './useWaitingTableEdit';
 
 type UpdateEntity = (entity: Entity, options?: { immediate?: boolean }) => void | Promise<void | boolean>;
 
-const tell = {
-  table: (name: string): unknown => tellDuplicateTableName(name),
-  column: (name: string): unknown => toast.error(`Column name "${name}" already exists in this table`),
-};
+/** A name that was taken back, as it was typed. Without `columnId` it is the name of the table. */
+export interface RefusedName { tableId: string; columnId?: string; name: string }
+
+const editAgain = (refused: RefusedName, onEditAgain: (refused: RefusedName) => void) => ({
+  id: `refused-name:${refused.tableId}`,
+  action: { label: 'Edit again', onClick: () => onEditAgain(refused) },
+});
+/** The messages for a refused name. With `onEditAgain` they have a button that brings the typed name back in its field. */
+const messages = (tableId: string, onEditAgain?: (refused: RefusedName) => void) => ({
+  table: (name: string): unknown => onEditAgain
+    ? tellDuplicateTableName(name, editAgain({ tableId, name }, onEditAgain))
+    : tellDuplicateTableName(name),
+  column: (name: string, columnId?: string): unknown => {
+    const message = `Column name "${name}" already exists in this table`;
+    return onEditAgain ? toast.error(message, editAgain({ tableId, columnId, name }, onEditAgain)) : toast.error(message);
+  },
+});
 
 /**
  * The table editor's own copy of the selected table. Only this copy has a name that is still being typed, and an edit
  * that waits to be sent. When the table changes outside the editor (Undo, Redo, a reload), the copy follows it and
  * keeps just those edits, so that the next edit does not send an old version of the table back (BUG-174).
  * `sharedWaitingEditRef` lets the app send the waiting edit before it leaves the file (BUG-183), also text that is still
- * being typed (BUG-188).
+ * being typed (BUG-188). `onEditAgain` is called from the message about a refused name.
  */
-export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: UpdateEntity, sharedWaitingEditRef?: WaitingEditRef) {
+export function useEditingEntity(
+  selectedEntity: Entity | null, onUpdateEntity: UpdateEntity, sharedWaitingEditRef?: WaitingEditRef, onEditAgain?: (refused: RefusedName) => void,
+) {
+  const tell = messages(selectedEntity?.id ?? '', onEditAgain);
   const [state, setState] = useState({ editingEntity: selectedEntity, base: selectedEntity });
   const current = state.base === selectedEntity ? state : { editingEntity: follow(state, selectedEntity), base: selectedEntity };
   if (current !== state) setState(current);
@@ -55,7 +71,8 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
 
   /** Takes back each new name that another table on this canvas, or another column of the table, has. */
   const takeBackNames = (edited: Entity, canvas: Entity, onRefused?: typeof tell) =>
-    takeBackDuplicateNames(takeBackDuplicateTableName(edited, getNodes(), onRefused?.table), canvas, onRefused?.column);
+    takeBackDuplicateNames(takeBackDuplicateTableName(edited, getNodes(), onRefused?.table), canvas,
+      onRefused && (name => onRefused.column(name, renamedColumn(edited, canvas, name)?.id)));
 
   /**
    * Whether leaving a field changes nothing: its text is as it was, also after `left`, what its handler makes of it, has
@@ -126,6 +143,9 @@ export function useEditingEntity(selectedEntity: Entity | null, onUpdateEntity: 
 
   return { editingEntity, setEditingEntity, typeText, syncWithParent, cancelPendingSync, sendWaitingEdit };
 }
+
+const renamedColumn = (edited: Entity, canvas: Entity, name: string) => edited.columns.find(column =>
+  column.name.trim() === name && canvas.columns.find(({ id }) => id === column.id)?.name !== column.name);
 
 /** The copy after the selected table changed: with its unsent edits, or a new copy when it is another table. */
 function follow({ editingEntity, base }: { editingEntity: Entity | null; base: Entity | null }, selectedEntity: Entity | null) {

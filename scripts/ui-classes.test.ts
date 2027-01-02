@@ -41,7 +41,6 @@ const RULES: Rule[] = [
     files: /^src\/(?:components|routes)\/.*\.tsx$/,
     allowed: {
       // Colors the user picks, and the colors that are stored with an element.
-      'src/components/PropertiesPanel.tsx': 7,
       'src/components/editor/menus/TextBubbleMenu.tsx': 7,
       'src/components/notes/NotesCompanionPane.tsx': 1,
       'src/components/views/FlowchartView.tsx': 5,
@@ -52,7 +51,12 @@ const RULES: Rule[] = [
   {
     name: 'text smaller than 12 px',
     pattern: /(?<![\w-])text-\[(?:\d(?:\.\d+)?|1[01](?:\.\d+)?)px\]|(?<![\w-])text-\[0?\.[0-6]\d*rem\]/g,
-    instead: 'text-xs (12 px). Only the column type on a table may be text-[11.5px]',
+    instead: 'text-xs (12 px). Only the type of a column may be text-[11.5px]',
+    allowed: {
+      'src/components/diagram/EntityNode.tsx': 1,
+      'src/components/diagram/table-editor/ColumnTypePicker.tsx': 1,
+      'src/components/diagram/table-editor/column-row.tsx': 1,
+    },
   },
   {
     name: 'corner outside the tokens',

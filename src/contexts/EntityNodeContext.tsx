@@ -8,7 +8,6 @@ export interface EntityNodeContextValue {
   /** Public link, or a Team file owned by someone else. */
   isReadOnly: boolean;
   sourceType: string | undefined;
-  duplicateEntity: (id: string) => void;
   setSelectedNodeId: (id: string | null) => void;
 }
 

@@ -36,7 +36,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('mounts Data after document authorization without waiting for the entire database schema', async () => {
   mock.api.mockResolvedValue(response(document));
-  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
   const page = render();
   expect(page.props.children[2].props.children.props.connectionId).toBe(42);
   expect(mock.api.mock.calls.map(call => call[0])).toEqual(['/api/db-clients/qa-client']);
@@ -45,10 +45,10 @@ it('mounts Data after document authorization without waiting for the entire data
 
 it('loads ERD schema on demand and ignores a late response after leaving ERD', async () => {
   mock.api.mockResolvedValueOnce(response(document));
-  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
   let complete!: (value: any) => void;
   mock.api.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
-  mock.mode = 'erd'; render(); const cleanup = mock.effects[1]();
+  mock.mode = 'erd'; render(); const cleanup = mock.effects[0]();
   expect(mock.api.mock.calls.at(-1)?.[0]).toBe('/api/catalogs/42/schema');
   cleanup(); complete(response({ schema: [], dbType: 'postgresql' })); await vi.runAllTimersAsync();
   expect(mock.cache.size).toBe(0); expect(mock.setNodes).not.toHaveBeenCalled();
@@ -57,7 +57,7 @@ it('loads ERD schema on demand and ignores a late response after leaving ERD', a
 
 it('does not mount Data or read schema when document authorization fails', async () => {
   mock.api.mockResolvedValue(notFound());
-  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
   expect(render()).toMatchObject({ type: FileLoadFailed, props: { reason: 'missing' } });
   expect(mock.api.mock.calls.map(call => call[0])).toEqual(['/api/db-clients/qa-client']);
   expect(mock.setNodes).not.toHaveBeenCalled();
@@ -65,7 +65,7 @@ it('does not mount Data or read schema when document authorization fails', async
 
 it('says "not found" for a DB Client in the Trash too', async () => {
   mock.api.mockResolvedValue(response({ ...document, is_deleted: true }));
-  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
   expect(render()).toMatchObject({ type: FileLoadFailed, props: { reason: 'missing' } });
 });
 
@@ -76,7 +76,7 @@ it.each<[string, () => Promise<any>]>([
   ['an answer that cannot be read', async () => new Response('<html>')],
 ])('offers "Try again" after %s and then opens the DB Client (BUG-227)', async (_, answer) => {
   mock.api.mockImplementationOnce(answer);
-  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
   const failed = render();
   expect(failed).toMatchObject({ type: FileLoadFailed, props: { kind: 'DB Client', reason: 'failed' } });
 
@@ -92,48 +92,48 @@ it.each<[string, () => Promise<any>]>([
 it('ignores a failure that arrives after the DB Client was left (BUG-227)', async () => {
   let fail!: (value: any) => void;
   mock.api.mockReturnValueOnce(new Promise(resolve => { fail = resolve; }));
-  render(); const leave = mock.effects[2](); await vi.runAllTimersAsync();
+  render(); const leave = mock.effects[1](); await vi.runAllTimersAsync();
   leave(); fail(notFound()); await vi.runAllTimersAsync();
   expect(render().props.children.props.children).toBe('Opening the database');
 });
 
 it('closes the DB Client of the previous user when it cannot be loaded for the next one', async () => {
   mock.api.mockResolvedValueOnce(response(document));
-  render(); const leave = mock.effects[2](); await vi.runAllTimersAsync();
+  render(); const leave = mock.effects[1](); await vi.runAllTimersAsync();
   leave(); mock.userId = 'next';
   mock.api.mockResolvedValueOnce(Response.json({}, { status: 500 }));
-  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
   expect(render()).toMatchObject({ type: FileLoadFailed, props: { reason: 'failed' } });
 });
 
 it('reuses schema already read by Data and preserves the canvas on a mode round-trip', async () => {
   mock.api.mockResolvedValueOnce(response(document));
-  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
   mock.cache.set(42, { schema: [], dbType: 'mysql' });
-  mock.mode = 'erd'; render(); mock.effects[1](); await vi.runAllTimersAsync();
+  mock.mode = 'erd'; render(); mock.effects[0](); await vi.runAllTimersAsync();
   expect(mock.setNodes).toHaveBeenCalledTimes(1);
-  mock.mode = 'data'; render(); mock.effects[1]();
-  mock.mode = 'erd'; render(); mock.effects[1](); await vi.runAllTimersAsync();
+  mock.mode = 'data'; render(); mock.effects[0]();
+  mock.mode = 'erd'; render(); mock.effects[0](); await vi.runAllTimersAsync();
   expect(mock.setNodes).toHaveBeenCalledTimes(1);
   expect(mock.api).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the merged canvas on an ERD → Data → ERD round trip after a database Sync is applied', async () => {
   mock.api.mockResolvedValueOnce(response(document));
-  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
   mock.cache.set(42, { schema: [], dbType: 'mysql' });
-  mock.mode = 'erd'; render(); mock.effects[1](); await vi.runAllTimersAsync();
+  mock.mode = 'erd'; render(); mock.effects[0](); await vi.runAllTimersAsync();
   const synced = { schema: [{ table_name: 'users' }], dbType: 'mysql' };
   mock.cache.set(42, synced); // ERDView stores the Sync result only when the merge is accepted.
   findElement('erd', render()).props.onDatabaseSchemaApplied([], [], synced);
-  mock.mode = 'data'; render(); mock.effects[1]();
-  mock.mode = 'erd'; render(); mock.effects[1](); await vi.runAllTimersAsync();
+  mock.mode = 'data'; render(); mock.effects[0]();
+  mock.mode = 'erd'; render(); mock.effects[0](); await vi.runAllTimersAsync();
   expect(mock.setNodes).toHaveBeenCalledTimes(1);
 });
 
 it('opens and closes its own connector modal, without the app-wide one, when a relationship is clicked (BUG-128)', async () => {
   mock.api.mockResolvedValueOnce(response(document));
-  render(); mock.effects[2](); await vi.runAllTimersAsync();
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
   mock.cache.set(42, { schema: [], dbType: 'mysql' });
   mock.mode = 'erd';
   const page = render();
@@ -143,4 +143,22 @@ it('opens and closes its own connector modal, without the app-wide one, when a r
   expect(modal).toMatchObject({ isOpen: true, moveOnly: true });
   modal.onOpenChange(false);
   expect(findElement('modal', render()).props.isOpen).toBe(false);
+});
+
+it('saves the view that Fit View glides to, not one from the middle of the glide (ERD-014.3)', async () => {
+  mock.api.mockResolvedValue(response(document));
+  render(); mock.effects[1](); await vi.runAllTimersAsync();
+  mock.cache.set(42, { schema: [], dbType: 'mysql' });
+  mock.mode = 'erd';
+  const erd = findElement('erd', render()).props;
+  const halfWay = { x: 5, y: 5, zoom: 0.7 }, fitted = { x: 10, y: 10, zoom: 0.4 };
+  erd.onMoveEnd({ type: 'fit' }, fitted);
+  erd.onMove(null, halfWay);
+  await vi.runAllTimersAsync();
+  expect(JSON.parse(mock.api.mock.lastCall![1].body).data.viewport).toEqual(fitted);
+
+  const byHand = { x: 1, y: 2, zoom: 1 };
+  erd.onMove({}, byHand); erd.onMoveEnd({}, byHand);
+  await vi.runAllTimersAsync();
+  expect(JSON.parse(mock.api.mock.lastCall![1].body).data.viewport).toEqual(byHand);
 });

@@ -1,40 +1,34 @@
 import { toast } from 'sonner';
-import { COLUMN_HINTS } from '@/lib/erd-plain-labels';
-import { useState, useEffect, useRef, type PointerEvent, type ReactNode } from 'react';
-import { ArrowLeft, Plus, Trash2, Key, Check, X, Type, GripVertical, Wand2, MoreHorizontal, Clock3 } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { Clock, Plus } from 'lucide-react';
 import { Entity, Column } from '../types';
 import { cn } from '../lib/utils';
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Label } from "@/components/ui/label";
-import { Card } from "@/components/ui/card";
-import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { ColumnTypeSelect } from './ColumnTypeSelect';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import TableCodePanel from './diagram/TableCodePanel';
+import { columnRow, type ColumnEditor } from './diagram/table-editor/column-row';
+import { LabelledButton } from './diagram/table-editor/fields';
 import { newColumnName } from '@/lib/column-names';
-import { normalizeColumnDefault, supportsColumnLength, supportsNumericPrecision } from '@/lib/column-metadata';
+import { normalizeColumnDefault, supportsColumnLength, supportsNumericPrecision, updateColumn } from '@/lib/column-metadata';
 import { reorderColumns } from '@/lib/reorder-columns';
+import { colorChoices } from '@/lib/table-colors';
 import { fitTableDetails } from '@/lib/table-details';
-import { useEditingEntity } from '@/hooks/useEditingEntity';
+import { useEditingEntity, type RefusedName } from '@/hooks/useEditingEntity';
 import type { WaitingEditRef } from '@/hooks/useWaitingTableEdit';
 
-const THEME_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#3b82f6', '#10b981', '#f59e0b', '#ef4444'];
 const DEFAULT_VARCHAR_LENGTH = 255;
-const AUDIT_COLUMN_OPTIONS = [
-  { name: 'created_at', type: 'TIMESTAMP', is_nullable: false },
-  { name: 'updated_at', type: 'TIMESTAMP', is_nullable: false },
-  { name: 'deleted_at', type: 'TIMESTAMP', is_nullable: true },
-] as const;
+const AUDIT_COLUMNS = ['created_at', 'updated_at'];
+/** What `focusRef` holds for the name of the table; otherwise it is the id of a column. */
+const TABLE_NAME = 'table-name';
 
-const optionalInt = (value: string) => {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number.parseInt(trimmed, 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-};
+type EditorTab = 'columns' | 'relationships' | 'code';
+export interface TableActions {
+  /** The table as the editor shows it, with the name that is being typed. */
+  table: Entity;
+  onDelete: () => void;
+  onKeysFirst: () => void;
+}
 
 interface PropertiesPanelProps {
   selectedEntity: Entity | null;
@@ -42,62 +36,81 @@ interface PropertiesPanelProps {
   /** Holds the edit that waits here, for an app that must send it before it leaves the file. */
   waitingEditRef?: WaitingEditRef;
   onDeleteEntity: (id: string) => void;
-  onBackToTables?: () => void;
+  /** Shows the columns only, without the tabs for relationships and code. */
   propertiesOnly?: boolean;
-  /** Extra header buttons after Delete, e.g. pin and close of the table popover. */
-  headerActions?: ReactNode;
-  dbmlReadOnly?: boolean;
+  renderHeader?: (actions: TableActions) => ReactNode;
+  /** What the Relationships tab shows. */
+  relationships?: ReactNode;
+  /** The open column, so that the canvas can mark its row. */
+  onOpenColumn?: (columnId: string | null) => void;
+  /** A refused name that the user wants to edit again: its field opens with that text. */
+  refusedName?: RefusedName | null;
+  onEditAgain?: (refused: RefusedName) => void;
 }
 
-export default function PropertiesPanel({ 
-  selectedEntity, 
-  onUpdateEntity, 
+/**
+ * The table editor: the name and the color of a table, and its columns. Every field shows its text with `typeText`, so
+ * that text is saved however its field is left (BUG-188).
+ */
+export default function PropertiesPanel({
+  selectedEntity,
+  onUpdateEntity,
   waitingEditRef,
   onDeleteEntity,
-  onBackToTables,
   propertiesOnly = false,
-  headerActions,
-  dbmlReadOnly = false,
+  renderHeader,
+  relationships,
+  onOpenColumn,
+  refusedName,
+  onEditAgain,
 }: PropertiesPanelProps) {
-  const { editingEntity, setEditingEntity, typeText, syncWithParent, cancelPendingSync, sendWaitingEdit } = useEditingEntity(selectedEntity, onUpdateEntity, waitingEditRef);
-  const [activeEditorTab, setActiveEditorTab] = useState<'properties' | 'schema' | 'dbml'>('properties');
-  const [openAttributeColumnId, setOpenAttributeColumnId] = useState<string | null>(null);
-  const [auditColumnSelection, setAuditColumnSelection] = useState<Record<string, boolean>>(
-    Object.fromEntries(AUDIT_COLUMN_OPTIONS.map(column => [column.name, true])),
-  );
-  const [auditColumnMenuOpen, setAuditColumnMenuOpen] = useState(false);
+  const { editingEntity, typeText, syncWithParent, cancelPendingSync, sendWaitingEdit } = useEditingEntity(selectedEntity, onUpdateEntity, waitingEditRef, onEditAgain);
+  const [tab, setTab] = useState<EditorTab>('columns');
+  const [openColumnId, setOpenColumnId] = useState<string | null>(null);
   const [draggedColumnId, setDraggedColumnId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(null);
-  const draggedColumnIdRef = useRef<string | null>(null);
-  const dropTargetRef = useRef<typeof dropTarget>(null);
+  const [dropTarget, setDropTarget] = useState<ColumnEditor['drag']['target']>(null);
+  const dragRef = useRef<{ id: string; target: typeof dropTarget } | null>(null);
+  const draggedRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollToEndRef = useRef(false);
-  const lastAddedIdRef = useRef<string | null>(null);
+  const focusRef = useRef<string | null>(null);
 
-  // Auto-scroll to bottom when columns are added here, not when Undo or a reload brings one back
+  // Scroll to a column that is added here, not when Undo or a reload brings one back
   useEffect(() => {
     if (!scrollToEndRef.current) return;
     scrollToEndRef.current = false;
     requestAnimationFrame(() => {
-      scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
   }, [editingEntity?.columns]);
-  
+
+  const openColumn = (columnId: string | null) => {
+    setOpenColumnId(columnId);
+    onOpenColumn?.(columnId);
+  };
+
+  useEffect(() => {
+    if (!refusedName || !editingEntity || refusedName.tableId !== editingEntity.id) return;
+    const { columnId, name } = refusedName;
+    if (columnId && !editingEntity.columns.some(({ id }) => id === columnId)) return;
+    setTab('columns');
+    focusRef.current = columnId ?? TABLE_NAME;
+    if (!columnId) return typeText({ ...editingEntity, name });
+    openColumn(columnId);
+    typeColumn(columnId, { name }, { name: name.trim() });
+  }, [refusedName]);
 
   if (!selectedEntity || !editingEntity) return null;
 
-  const handleEntityNameChange = (name: string) => {
-    typeText({ ...editingEntity, name });
-  };
-
-  const handleColorChange = (color: string) => {
-    const updated = { ...editingEntity, color };
-    syncWithParent(updated, true); // Immediate update for color
+  const sortedColumns = [...editingEntity.columns].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  const nextSortOrder = () => editingEntity.columns.reduce((max, column) => Math.max(max, column.sort_order || 0), -1) + 1;
+  const addColumns = (added: Column[]) => {
+    scrollToEndRef.current = true;
+    syncWithParent({ ...editingEntity, columns: [...editingEntity.columns, ...added] }, true);
   };
 
   const addColumn = () => {
-    const maxSortOrder = editingEntity.columns.reduce((max, col) => Math.max(max, col.sort_order || 0), -1);
-    const newColumn: Column = {
+    const column: Column = {
       id: Math.random().toString(36).substring(2, 11),
       name: newColumnName(editingEntity.columns),
       type: 'VARCHAR',
@@ -105,541 +118,216 @@ export default function PropertiesPanel({
       is_pk: false,
       is_nullable: true,
       default_value: 'NULL',
-      sort_order: maxSortOrder + 1,
+      sort_order: nextSortOrder(),
     };
-    const updated = {
-      ...editingEntity,
-      columns: [...editingEntity.columns, newColumn],
-    };
-    // Track the new column ID for auto-focus
-    lastAddedIdRef.current = newColumn.id;
-    scrollToEndRef.current = true;
-    syncWithParent(updated, true); // Immediate save for new column
+    focusRef.current = column.id;
+    openColumn(column.id);
+    addColumns([column]);
   };
 
-  const generateAuditColumns = () => {
-    const existingNames = new Set(editingEntity.columns.map(column => column.name.toLowerCase()));
-    const columnsToAdd = AUDIT_COLUMN_OPTIONS.filter(column => auditColumnSelection[column.name] && !existingNames.has(column.name));
-    if (columnsToAdd.length === 0) {
-      toast.info('Selected audit columns already exist or none were selected');
-      return;
-    }
-
-    const nextSortOrder = editingEntity.columns.reduce((max, column) => Math.max(max, column.sort_order || 0), -1) + 1;
-    const generatedColumns: Column[] = columnsToAdd.map((column, index) => ({
-      id: crypto.randomUUID(),
-      name: column.name,
-      type: column.type,
-      is_pk: false,
-      is_nullable: column.is_nullable,
-      default_value: normalizeColumnDefault(column.is_nullable ? 'NULL' : null, column.is_nullable),
-      sort_order: nextSortOrder + index,
-    }));
-    const updated = { ...editingEntity, columns: [...editingEntity.columns, ...generatedColumns] };
-    lastAddedIdRef.current = generatedColumns[generatedColumns.length - 1].id;
-    scrollToEndRef.current = true;
-    syncWithParent(updated, true);
-    setAuditColumnMenuOpen(false);
-    toast.success(`${generatedColumns.length} audit column${generatedColumns.length === 1 ? '' : 's'} added`);
+  const addAuditColumns = () => {
+    const names = new Set(editingEntity.columns.map(column => column.name.toLowerCase()));
+    const missing = AUDIT_COLUMNS.filter(name => !names.has(name));
+    if (missing.length === 0) return toast.info('This table already has created_at and updated_at');
+    const first = nextSortOrder();
+    addColumns(missing.map((name, index) => ({
+      id: crypto.randomUUID(), name, type: 'TIMESTAMP', is_pk: false, is_nullable: false,
+      default_value: normalizeColumnDefault(null, false), sort_order: first + index,
+    })));
   };
 
-  const normalizeColumns = () => {
-    // Sort PKs first, then everything else by their current sort order
-    const PKs = editingEntity.columns.filter(c => c.is_pk).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-    const nonPKs = editingEntity.columns.filter(c => !c.is_pk).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-    
-    const combined = [...PKs, ...nonPKs].map((col, index) => ({
-      ...col,
-      sort_order: index
-    }));
-
-    const updated = { ...editingEntity, columns: combined };
-    syncWithParent(updated, true); // CRITICAL: Immediate save for normalization
+  const moveKeysFirst = () => {
+    const keysFirst = [...sortedColumns.filter(({ is_pk }) => is_pk), ...sortedColumns.filter(({ is_pk }) => !is_pk)];
+    syncWithParent({ ...editingEntity, columns: keysFirst.map((column, index) => ({ ...column, sort_order: index })) }, true);
   };
 
-  /** The table with an edit of one column, as it is sent. */
-  const withColumn = (colId: string, updates: Partial<Column>): Entity => ({
-    ...editingEntity,
-    columns: editingEntity.columns.map(c => {
-      if (c.id !== colId) return c;
-      const next = { ...c, ...updates };
-      const defaultValue = normalizeColumnDefault(next.default_value, Boolean(next.is_nullable));
-      return Boolean(next.is_nullable) && !defaultValue
-        ? { ...next, default_value: 'NULL' }
-        : { ...next, default_value: defaultValue };
-    }),
-  });
+  const withColumn = (columnId: string, updates: Partial<Column>) => updateColumn(editingEntity, columnId, updates);
 
   /** Shows text that is still being typed; `left` is what leaving the field sends, the same as its `onBlur`. */
-  const updateColumnLocal = (colId: string, updates: Partial<Column>, left?: Entity) => {
+  function typeColumn(columnId: string, typed: Partial<Column>, left?: Partial<Column>) {
     typeText({
-      ...editingEntity,
-      columns: editingEntity.columns.map(c => c.id === colId ? { ...c, ...updates } : c),
-    }, left);
-  };
+      ...editingEntity!,
+      columns: editingEntity!.columns.map(column => column.id === columnId ? { ...column, ...typed } : column),
+    }, left && updateColumn(editingEntity!, columnId, left));
+  }
 
-  const updateColumnSync = (colId: string, updates: Partial<Column>, immediate: boolean = false) => {
+  const saveColumn = (columnId: string, updates: Partial<Column>, isClick = false) => {
     if ('type' in updates) {
-      const currentCol = editingEntity.columns.find(c => c.id === colId);
+      const current = editingEntity.columns.find(({ id }) => id === columnId);
       updates = {
         ...updates,
-        ...(/^varchar$/i.test(String(updates.type)) && currentCol?.max_length == null && { max_length: DEFAULT_VARCHAR_LENGTH }),
+        ...(/^varchar$/i.test(String(updates.type)) && current?.max_length == null && { max_length: DEFAULT_VARCHAR_LENGTH }),
         ...(!supportsColumnLength(updates.type) && { max_length: null }),
         ...(!supportsNumericPrecision(updates.type) && { numeric_precision: null, numeric_scale: null }),
       };
     }
-    syncWithParent(withColumn(colId, updates), immediate);
+    syncWithParent(withColumn(columnId, updates), isClick);
   };
 
-  const handleReorder = (reorderedColumns: Column[]) => {
-    const updated = { ...editingEntity, columns: reorderedColumns };
-    syncWithParent(updated, true); // Immediate sync on drop
-  };
-
-  const clearColumnDrag = () => {
-    draggedColumnIdRef.current = null;
-    dropTargetRef.current = null;
-    setDropTarget(null);
-    setDraggedColumnId(null);
-  };
-
-  const handleColumnPointerDown = (event: PointerEvent<HTMLButtonElement>, columnId: string) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    draggedColumnIdRef.current = columnId;
-    setDraggedColumnId(columnId);
-  };
-
-  const handleColumnPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
-    if (!draggedColumnIdRef.current) return;
-    event.preventDefault();
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-column-id]');
-    const id = target?.dataset.columnId;
-    if (!target || !id) return;
-    const rect = target.getBoundingClientRect();
-    const position = event.clientY < rect.top + rect.height / 2
-      ? 'before'
-      : 'after';
-    const next = { id, position } as const;
-    dropTargetRef.current = next;
-    setDropTarget(current => current?.id === id && current.position === position ? current : next);
-  };
-
-  const handleColumnPointerUp = (event: PointerEvent<HTMLButtonElement>, sourceId: string) => {
-    event.preventDefault();
-    const target = dropTargetRef.current;
-    const reordered = target && reorderColumns(editingEntity.columns, sourceId, target.id, target.position);
-    if (reordered) handleReorder(reordered);
-    clearColumnDrag();
-  };
-
-  const deleteColumn = (colId: string) => {
-    const columns = editingEntity.columns.filter(c => c.id !== colId);
-    const updated = { ...editingEntity, ...fitTableDetails(editingEntity, columns), columns };
-    syncWithParent(updated, true);
+  const deleteColumn = (columnId: string) => {
+    const columns = editingEntity.columns.filter(({ id }) => id !== columnId);
+    if (openColumnId === columnId) openColumn(null);
+    syncWithParent({ ...editingEntity, ...fitTableDetails(editingEntity, columns), columns }, true);
     // At once: the message with Undo follows the click, and an edit that comes next would take that Undo.
     sendWaitingEdit();
   };
 
+  const moveColumn = (columnId: string, target: NonNullable<typeof dropTarget>) => {
+    const columns = reorderColumns(editingEntity.columns, columnId, target.id, target.position);
+    if (columns) syncWithParent({ ...editingEntity, columns }, true);
+  };
+  const endDrag = () => {
+    dragRef.current = null;
+    setDropTarget(null);
+    setDraggedColumnId(null);
+  };
+  const drag: ColumnEditor['drag'] = {
+    id: draggedColumnId,
+    target: dropTarget,
+    onPointerDown: (event, columnId) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      dragRef.current = { id: columnId, target: null };
+      draggedRef.current = false;
+    },
+    onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
+      const dragged = dragRef.current;
+      if (!dragged) return;
+      event.preventDefault();
+      const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-column-id]');
+      const id = row?.dataset.columnId;
+      if (!row || !id || (id === dragged.id && !draggedRef.current)) return;
+      draggedRef.current = true;
+      const rect = row.getBoundingClientRect();
+      dragged.target = { id, position: event.clientY < rect.top + rect.height / 2 ? 'before' : 'after' };
+      setDraggedColumnId(dragged.id);
+      setDropTarget(dragged.target);
+    },
+    onPointerUp: (event, columnId) => {
+      event.preventDefault();
+      const target = dragRef.current?.target;
+      if (target) moveColumn(columnId, target);
+      endDrag();
+    },
+    onPointerCancel: endDrag,
+    // The handle lies over the icon of the row, so a click on it opens the column as well.
+    // The click that ends a drag does not. Enter and Space have no pointer, so their `detail` is 0.
+    onClick: (event, columnId) => { if (!draggedRef.current || event.detail === 0) editor.setOpen(columnId); },
+    onKeyDown: (event, columnId) => {
+      const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const target = sortedColumns[sortedColumns.findIndex(({ id }) => id === columnId) + step];
+      if (target) moveColumn(columnId, { id: target.id, position: step < 0 ? 'before' : 'after' });
+    },
+  };
+
+  /** Enter saves the text and stays in the field. Esc saves it and leaves the field. */
+  const handleFieldKeys = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      event.currentTarget.blur();
+    } else if (event.key === 'Enter' && event.currentTarget.tagName === 'INPUT') {
+      event.preventDefault();
+      sendWaitingEdit();
+    }
+  };
+  const focusField = (field: string, element: HTMLInputElement | null) => {
+    if (!element || focusRef.current !== field) return;
+    focusRef.current = null;
+    element.focus();
+    element.select();
+  };
+
+  const editor: ColumnEditor = {
+    openId: openColumnId,
+    setOpen: columnId => {
+      openColumn(columnId);
+      // The fields of the column that closes are removed before they lose the focus.
+      sendWaitingEdit();
+    },
+    type: typeColumn,
+    save: saveColumn,
+    saveShown: () => syncWithParent(editingEntity),
+    remove: deleteColumn,
+    onKeyDown: handleFieldKeys,
+    focusName: focusField,
+    drag,
+  };
+
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="shrink-0 border-b border-border bg-pane px-4 py-3">
-        <div className="mb-3 flex min-w-0 items-center gap-2 text-xs">
-          {onBackToTables ? <>
-            <button type="button" onClick={onBackToTables} className="flex shrink-0 items-center gap-1 font-medium text-muted-foreground hover:text-foreground">
-              <ArrowLeft className="size-3.5" /> Tables
-            </button>
-            <span className="text-muted-foreground">/</span>
-            <span className="truncate font-medium text-foreground">{editingEntity.name}</span>
-          </> : <span className="truncate font-medium text-foreground">{editingEntity.name}</span>}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="ml-auto shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-            title="Delete table"
-            aria-label={`Delete table ${editingEntity.name}`}
-            onClick={() => {
-              cancelPendingSync();
-              onDeleteEntity(editingEntity.id);
-            }}
-          >
-            <Trash2 className="size-4" />
-          </Button>
-          {headerActions}
-        </div>
-        {!propertiesOnly && <Tabs value={activeEditorTab} onValueChange={value => setActiveEditorTab(value as typeof activeEditorTab)}>
-          <TabsList aria-label="Table editor sections" className="w-full">
-            <TabsTrigger value="properties">Properties</TabsTrigger>
-            <TabsTrigger value="schema">Schema</TabsTrigger>
-            <TabsTrigger value="dbml" title="This table written as DBML text">As text</TabsTrigger>
-          </TabsList>
-        </Tabs>}
-      </div>
-
-      {!propertiesOnly && activeEditorTab !== 'properties' ? (
-        <TableCodePanel
-          entity={editingEntity}
-          mode={activeEditorTab}
-          dbmlReadOnly={dbmlReadOnly}
-          onUpdateEntity={(updated) => {
-            setEditingEntity(updated);
-            onUpdateEntity(updated);
-          }}
-        />
-      ) : (
-      <>
-      <div className="shrink-0 bg-pane pt-6 px-6 pb-4 border-b border-border shadow-pane z-10">
-        {/* Entity Settings */}
-        <section className="space-y-4">
-          <div className="space-y-2">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Table Name</Label>
-            <div className="relative">
-              <Type className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-10" />
-              <Input
-                aria-label="Table name"
-                type="text"
-                value={editingEntity.name}
-                onChange={(e) => handleEntityNameChange(e.target.value)}
-                onBlur={() => syncWithParent(editingEntity)}
-                data-table-name-input={editingEntity.id}
-                className="pl-10 h-8.5 transition-colors focus:ring-1"
-              />
-            </div>
+    <div className="@container/panel relative flex h-full min-h-0 flex-1 flex-col">
+      {renderHeader?.({
+        table: editingEntity,
+        onKeysFirst: moveKeysFirst,
+        onDelete: () => { cancelPendingSync(); onDeleteEntity(editingEntity.id); },
+      })}
+      <div className="custom-scrollbar grid min-h-0 flex-1 grid-cols-1 content-start gap-3.5 overflow-y-auto px-3 pt-0.5 pb-3.5 max-md:px-4">
+        <div className="grid gap-3.5 @min-[30rem]/panel:grid-cols-[minmax(0,1fr)_auto] @min-[30rem]/panel:items-center">
+          {/* On a phone the field takes the place of the title. */}
+          <div className={cn('grid gap-1.75', renderHeader && 'max-md:absolute max-md:top-1 max-md:right-26 max-md:left-14')}>
+            <Label htmlFor={`table-${editingEntity.id}-name`} className={cn('leading-tight @min-[30rem]/panel:sr-only', renderHeader && 'max-md:sr-only')}>Table name</Label>
+            <Input
+              id={`table-${editingEntity.id}-name`}
+              ref={element => focusField(TABLE_NAME, element)}
+              autoComplete="off"
+              spellCheck={false}
+              value={editingEntity.name}
+              onChange={event => typeText({ ...editingEntity, name: event.target.value })}
+              onBlur={() => syncWithParent(editingEntity)}
+              onKeyDown={handleFieldKeys}
+              data-table-name-input={editingEntity.id}
+            />
           </div>
-
-          <div className="space-y-2">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Theme Color</Label>
-            <div className="flex flex-wrap gap-2 pt-1">
-              {THEME_COLORS.map(color => (
+          <div role="group" aria-label="Theme color" className="flex justify-between gap-3 px-1 py-1 pointer-coarse:gap-1 @min-[30rem]/panel:justify-start">
+            {colorChoices(editingEntity.color).map(({ name, value }) => {
+              const isOn = value.toLowerCase() === editingEntity.color?.toLowerCase();
+              return (
                 <button
-                  aria-label={`Use table color ${color}`}
-                  key={color}
-                  onClick={() => handleColorChange(color)}
-                  className={cn(
-                    "w-7 h-7 rounded-full border-2 transition-colors ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                    editingEntity.color === color ? "border-foreground scale-110 shadow-card" : "border-transparent hover:scale-105"
-                  )}
-                  style={{ backgroundColor: color }}
-                />
-              ))}
-              <label
-                className={cn(
-                  "relative w-7 h-7 rounded-full border-2 transition-colors cursor-pointer ring-offset-background focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
-                  !THEME_COLORS.includes(editingEntity.color) ? "border-foreground scale-110 shadow-card" : "hover:scale-105"
-                )}
-                style={{
-                  borderColor: !THEME_COLORS.includes(editingEntity.color) ? undefined : editingEntity.color,
-                  backgroundColor: !THEME_COLORS.includes(editingEntity.color) ? editingEntity.color : 'transparent',
-                }}
-                title="Custom color"
-              >
-                <Input
-                  aria-label="Custom table color"
-                  type="color"
-                  value={editingEntity.color}
-                  onChange={(e) => handleColorChange(e.target.value)}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                />
-              </label>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      {/* Columns Settings Header */}
-      <div className="shrink-0 flex items-center justify-between bg-popover/95 py-2 px-6 border-b border-border z-10 shadow-pane">
-          <div className="flex items-center gap-2">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Columns ({editingEntity.columns.length})</Label>
-            <Button
-              aria-label="Normalize (PKs to top)"
-              variant="ghost"
-              size="icon"
-              onClick={normalizeColumns}
-              className="size-7 text-muted-foreground hover:text-primary transition-colors"
-              title="Normalize (PKs to top)"
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-            </Button>
-            <Popover open={auditColumnMenuOpen} onOpenChange={setAuditColumnMenuOpen}>
-              <PopoverTrigger
-                render={
-                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-primary" title="Generate audit columns" aria-label="Generate audit columns">
-                    <Clock3 className="w-3.5 h-3.5" />
-                  </Button>
-                }
-              />
-              <PopoverContent align="start" className="w-56 space-y-3">
-                <div>
-                  <p className="text-sm font-semibold">Generate audit columns</p>
-                  <p className="text-xs text-muted-foreground">Add common timestamp fields.</p>
-                </div>
-                <div className="space-y-2">
-                  {AUDIT_COLUMN_OPTIONS.map(column => {
-                    const exists = editingEntity.columns.some(current => current.name.toLowerCase() === column.name);
-                    return (
-                      <label key={column.name} className="flex items-center gap-2 text-xs">
-                        <Checkbox
-                          checked={auditColumnSelection[column.name]}
-                          disabled={exists}
-                          onCheckedChange={checked => setAuditColumnSelection(current => ({ ...current, [column.name]: checked === true }))}
-                        />
-                        <span className={cn(exists && 'text-muted-foreground line-through')}>{column.name}</span>
-                        {exists && <span className="ml-auto text-xs text-muted-foreground">Exists</span>}
-                      </label>
-                    );
-                  })}
-                </div>
-                <Button type="button" size="sm" className="w-full" onClick={generateAuditColumns}>
-                  Generate selected
-                </Button>
-              </PopoverContent>
-            </Popover>
-          </div>
-          <Button aria-label="Add column" 
-            onClick={addColumn}
-            className="size-8 rounded-full hover:shadow-card transition bg-primary text-primary-foreground hover:bg-primary/90"
-            size="icon"
-          >
-            <Plus className="w-4 h-4" />
-          </Button>
-        </div>
-
-      <section className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-2 min-h-0">
-        <div className="space-y-2">
-          {[...editingEntity.columns].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)).map((col) => (
-            <Card
-              key={col.id}
-              data-column-id={col.id}
-              className={cn(
-                'gap-1 p-2 bg-muted/50 border border-border shadow-none hover:border-primary/30 transition',
-                draggedColumnId === col.id && 'opacity-50',
-                dropTarget?.id === col.id && dropTarget.position === 'before' && 'border-t-2 border-t-primary',
-                dropTarget?.id === col.id && dropTarget.position === 'after' && 'border-b-2 border-b-primary',
-              )}
-            >
-              <div className="flex items-center gap-1.5">
-                <button
+                  key={value}
                   type="button"
-                  aria-label={`Drag ${col.name} to reorder`}
-                  title="Drag to reorder"
-                  onPointerDown={(event) => handleColumnPointerDown(event, col.id)}
-                  onPointerMove={handleColumnPointerMove}
-                  onPointerUp={(event) => handleColumnPointerUp(event, col.id)}
-                  onPointerCancel={clearColumnDrag}
-                  className="h-7 w-6 shrink-0 touch-none select-none cursor-grab rounded-sm text-muted-foreground hover:bg-primary/10 hover:text-primary active:cursor-grabbing"
+                  aria-label={name}
+                  title={name}
+                  aria-pressed={isOn}
+                  onClick={() => syncWithParent({ ...editingEntity, color: value }, true)}
+                  className="group/swatch grid size-6 shrink-0 place-items-center rounded-full outline-none pointer-coarse:h-11 pointer-coarse:w-9 pointer-coarse:@min-[30rem]/panel:w-11"
                 >
-                  <GripVertical className="mx-auto h-4 w-4" />
+                  <span
+                    className={cn('size-6 rounded-full ring-offset-2 ring-offset-pane group-focus-visible/swatch:ring-3 group-focus-visible/swatch:ring-ring/55', isOn && 'ring-2 ring-(--swatch)')}
+                    style={{ backgroundColor: value, '--swatch': value } as CSSProperties}
+                  />
                 </button>
-
-                <Input
-                  aria-label={`Name of column ${col.name}`}
-                  ref={(el) => {
-                    if (el && col.id === lastAddedIdRef.current) {
-                      el.focus();
-                      el.select();
-                      lastAddedIdRef.current = null;
-                    }
-                  }}
-                  placeholder="Column name"
-                  value={col.name}
-                  onChange={(e) => updateColumnLocal(col.id, { name: e.target.value }, withColumn(col.id, { name: e.target.value.trim() }))}
-                  onBlur={(e) => updateColumnSync(col.id, { name: e.target.value.trim() })}
-                  className="h-8 min-w-0 flex-1 text-xs font-bold bg-card border-border focus-visible:ring-1 transition-colors"
-                />
-                <Button
-                  aria-label="Delete column"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => deleteColumn(col.id)}
-                  className="size-8 text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
-                  title="Delete column"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
-
-              <div className={cn(
-                "grid gap-1",
-                supportsNumericPrecision(col.type)
-                  ? "grid-cols-[minmax(0,1fr)_3.75rem_3.75rem_2rem_2rem_2rem]"
-                  : supportsColumnLength(col.type)
-                    ? "grid-cols-[minmax(0,1fr)_3.75rem_2rem_2rem_2rem]"
-                    : "grid-cols-[minmax(0,1fr)_2rem_2rem_2rem]"
-              )}>
-                <ColumnTypeSelect
-                  value={col.type}
-                  onValueChange={(value) => updateColumnSync(col.id, { type: value }, true)}
-                  className="min-w-0"
-                />
-
-                {supportsColumnLength(col.type) && (
-                  <Input
-                    aria-label={`Maximum length of ${col.name}`}
-                    type="number"
-                    min={1}
-                    value={col.max_length ?? ''}
-                    onChange={(e) => {
-                      const typed = { max_length: optionalInt(e.target.value) };
-                      updateColumnLocal(col.id, typed, withColumn(col.id, typed));
-                    }}
-                    onBlur={(e) => updateColumnSync(col.id, { max_length: optionalInt(e.target.value) })}
-                    placeholder="Max"
-                    className="h-8 px-2 text-xs bg-card border-border"
-                  />
-                )}
-
-                {supportsNumericPrecision(col.type) && (
-                  <>
-                  <Input
-                    aria-label={`Precision of ${col.name}`}
-                    type="number"
-                    min={1}
-                    value={col.numeric_precision ?? ''}
-                    onChange={(e) => {
-                      const typed = { numeric_precision: optionalInt(e.target.value) };
-                      updateColumnLocal(col.id, typed, withColumn(col.id, typed));
-                    }}
-                    onBlur={(e) => updateColumnSync(col.id, { numeric_precision: optionalInt(e.target.value) })}
-                    placeholder="Prec"
-                    className="h-8 px-2 text-xs bg-card border-border"
-                  />
-                  <Input
-                    aria-label={`Scale of ${col.name}`}
-                    type="number"
-                    min={0}
-                    value={col.numeric_scale ?? ''}
-                    onChange={(e) => {
-                      const typed = { numeric_scale: optionalInt(e.target.value) };
-                      updateColumnLocal(col.id, typed, withColumn(col.id, typed));
-                    }}
-                    onBlur={(e) => updateColumnSync(col.id, { numeric_scale: optionalInt(e.target.value) })}
-                    placeholder="Scale"
-                    className="h-8 px-2 text-xs bg-card border-border"
-                  />
-                  </>
-                )}
-
-                <Button
-                  variant={col.is_pk ? "default" : "outline"}
-                  size="icon"
-                  onClick={() => updateColumnSync(col.id, { is_pk: !col.is_pk }, true)}
-                  className={cn(
-                    "size-8 transition-colors",
-                    col.is_pk ? "bg-primary hover:bg-primary/90 text-primary-foreground" : "text-muted-foreground hover:text-foreground bg-card"
-                  )}
-                  title={col.is_pk ? COLUMN_HINTS.primaryKeyOn : COLUMN_HINTS.primaryKeyOff}
-                  aria-label={`Primary key: ${col.name}`}
-                  aria-pressed={Boolean(col.is_pk)}
-                >
-                  <Key className="w-3.5 h-3.5" />
-                </Button>
-
-                <Button
-                  variant={!col.is_nullable ? "default" : "outline"}
-                  size="icon"
-                  onClick={() => updateColumnSync(col.id, { is_nullable: !Boolean(col.is_nullable) }, true)}
-                  className={cn(
-                    "size-8 transition-colors",
-                    !col.is_nullable ? "bg-primary hover:bg-primary/90 text-primary-foreground" : "text-muted-foreground hover:text-foreground bg-card"
-                  )}
-                  title={col.is_nullable ? COLUMN_HINTS.requiredOff : COLUMN_HINTS.requiredOn}
-                  aria-label={`Required: ${col.name}`}
-                  aria-pressed={!col.is_nullable}
-                >
-                  {col.is_nullable ? <X className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
-                </Button>
-
-                <Popover
-                  open={openAttributeColumnId === col.id}
-                  onOpenChange={(open) => {
-                    setOpenAttributeColumnId(open ? col.id : null);
-                    // Esc removes the fields before they lose the focus.
-                    if (!open) sendWaitingEdit();
-                  }}
-                >
-                  <PopoverTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        aria-expanded={openAttributeColumnId === col.id}
-                        className={cn(
-                          "size-8 transition-colors",
-                          openAttributeColumnId === col.id
-                            ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
-                            : "text-muted-foreground hover:text-foreground bg-card",
-                          col.comment && openAttributeColumnId !== col.id && "border-primary/60",
-                        )}
-                        title="More column settings: unique, default value, comment"
-                        aria-label={`More settings: ${col.name}`}
-                      >
-                        <MoreHorizontal className="w-3.5 h-3.5" />
-                      </Button>
-                    }
-                  />
-                  <PopoverContent align="end" side="left" className="w-72 space-y-2">
-                    <Label className="text-xs font-semibold">Column settings</Label>
-                    <div className="space-y-0.5">
-                      <label className="flex items-center gap-2 text-xs">
-                        <Checkbox
-                          checked={Boolean(col.is_unique)}
-                          onCheckedChange={(checked) => updateColumnSync(col.id, { is_unique: checked === true }, true)}
-                        />
-                        Unique
-                      </label>
-                      <p className="pl-6 text-xs leading-snug text-muted-foreground">{COLUMN_HINTS.unique}</p>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor={`default-${col.id}`} className="text-xs text-muted-foreground">Default value</Label>
-                      <p className="text-xs leading-snug text-muted-foreground">{COLUMN_HINTS.defaultValue}</p>
-                      <Input
-                        id={`default-${col.id}`}
-                        value={col.default_value ?? (Boolean(col.is_nullable) ? 'NULL' : '')}
-                        onChange={(e) => updateColumnLocal(col.id, { default_value: e.target.value }, withColumn(col.id, { default_value: e.target.value.trim() || null }))}
-                        onBlur={(e) => updateColumnSync(col.id, { default_value: e.target.value.trim() || null })}
-                        placeholder="NULL, 0, CURRENT_TIMESTAMP, 'pending'"
-                        className="h-8 text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor={`comment-${col.id}`} className="text-xs text-muted-foreground">Comment</Label>
-                      <p className="text-xs leading-snug text-muted-foreground">{COLUMN_HINTS.comment}</p>
-                      <Textarea
-                        id={`comment-${col.id}`}
-                        value={col.comment || ''}
-                        onChange={(e) => updateColumnLocal(col.id, { comment: e.target.value }, withColumn(col.id, { comment: e.target.value.trim() }))}
-                        onBlur={(e) => updateColumnSync(col.id, { comment: e.target.value.trim() })}
-                        placeholder="Add a comment"
-                        className="min-h-20 resize-y text-sm"
-                      />
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              </div>
-
-              {col.type === 'ENUM' && (
-                <Input
-                  aria-label={`Values of ${col.name}`}
-                  type="text"
-                  value={col.enum_values || ''}
-                  onChange={(e) => updateColumnLocal(col.id, { enum_values: e.target.value })}
-                  onBlur={() => syncWithParent(editingEntity)}
-                  placeholder="Enum values: active, inactive..."
-                  className="h-8 text-xs bg-card border-border"
-                />
-              )}
-
-            </Card>
-          ))}
-          <div ref={scrollRef} />
+              );
+            })}
+          </div>
         </div>
-      </section>
-      </>
-      )}
 
+        {!propertiesOnly && (
+          <Tabs value={tab} onValueChange={value => { sendWaitingEdit(); setTab(value as EditorTab); }}>
+            <TabsList aria-label="Table editor" className="w-full">
+              <TabsTrigger value="columns">Columns</TabsTrigger>
+              <TabsTrigger value="relationships">Relationships</TabsTrigger>
+              <TabsTrigger value="code">Code</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
+
+        {tab === 'columns' && <>
+          {sortedColumns.length > 0 && (
+            <div data-name-tips="left" className="rounded-tile border border-border bg-inset-surface">
+              {sortedColumns.map((column, index) => columnRow(column, index, editor))}
+            </div>
+          )}
+          <div ref={scrollRef} className="grid grid-cols-2 gap-2">
+            <LabelledButton label="Add column" onClick={addColumn}><Plus /></LabelledButton>
+            <LabelledButton label="Audit columns" title="Adds created_at and updated_at" onClick={addAuditColumns}><Clock /></LabelledButton>
+          </div>
+        </>}
+        {tab === 'relationships' && relationships}
+        {tab === 'code' && <TableCodePanel entity={editingEntity} />}
+      </div>
     </div>
   );
 }
