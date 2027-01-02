@@ -130,8 +130,12 @@ export const sqliteConnector: DbConnector = {
     const SQL = await getSql();
     const buffer = fs.readFileSync(info.database);
     const db = new SQL.Database(buffer);
-    db.run("SELECT 1");
-    db.close();
+    try {
+      // `SELECT 1` also works on a file that is no database, because SQLite reads the file only when it has to.
+      db.exec("SELECT count(*) FROM sqlite_master");
+    } finally {
+      db.close();
+    }
     return `OK (${Date.now() - start}ms)`;
   },
 

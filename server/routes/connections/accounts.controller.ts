@@ -1,5 +1,6 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { testConnection, getConnector } from "../../lib/db-connectors/registry.js";
+import { connectionProblem } from "../../lib/db-connectors/connection-problem.js";
 import { decrypt, encrypt } from "../../lib/crypto.js";
 import { prisma } from "../../lib/prisma.js";
 import { buildAccountConnectionInfo, buildTypedConnectionInfo, maskPassword } from "./middleware.js";
@@ -139,13 +140,21 @@ function databaseToTest(type: string, host: string): string {
   return type === "mysql" ? "information_schema" : "postgres";
 }
 
+/** The answer of a test that failed: `reason` for the app, and what the driver said. */
+function notConnected(error: unknown, type: string) {
+  const { reason, detail } = connectionProblem(error, type);
+  return { success: false, message: detail, reason };
+}
+
 export async function testAccountConnection(req: ExpressRequest, res: ExpressResponse) {
   const userId = (req as any).user.id;
   const { id } = req.params;
+  let type = "";
 
   try {
     const account = await accountsService.findAccountById(id, userId);
     if (!account) return res.status(404).json({ error: "Account not found" });
+    type = account.type;
 
     const firstCatalog = await accountsService.findFirstCatalog(id);
     const probeDb = firstCatalog?.databaseName || databaseToTest(account.type, account.host);
@@ -158,7 +167,7 @@ export async function testAccountConnection(req: ExpressRequest, res: ExpressRes
       res.json({ success: false, message: result });
     }
   } catch (err: any) {
-    res.json({ success: false, message: err.message });
+    res.json(notConnected(err, type));
   }
 }
 
@@ -181,7 +190,7 @@ export async function testRawCredentials(req: ExpressRequest, res: ExpressRespon
       res.json({ success: false, message: result });
     }
   } catch (err: any) {
-    res.json({ success: false, message: err.message });
+    res.json(notConnected(err, type));
   }
 }
 
@@ -211,17 +220,21 @@ export async function testAccountProbe(req: ExpressRequest, res: ExpressResponse
 export async function listDatabases(req: ExpressRequest, res: ExpressResponse) {
   const userId = (req as any).user.id;
   const { id } = req.params;
+  let type = "";
 
   try {
     const account = await accountsService.findAccountById(id, userId);
     if (!account) return res.status(404).json({ error: "Account not found" });
 
-    const type = (account as any).type;
+    type = (account as any).type;
     let databases: string[] = [];
 
     if (type === "postgresql") {
       const pgConn = getConnector("postgresql");
-      const { client, release } = await pgConn.connect(buildAccountConnectionInfo(account, "postgres"));
+      const info = buildAccountConnectionInfo(account, "postgres");
+      // `connect` waits minutes for a host that does not answer, `test` does not.
+      await testConnection(info);
+      const { client, release } = await pgConn.connect(info);
 
       try {
         const pgClient = client as any;
@@ -259,7 +272,7 @@ export async function listDatabases(req: ExpressRequest, res: ExpressResponse) {
     });
   } catch (err: any) {
     logger.error({ err }, "Error listing databases");
-    res.status(500).json({ error: `Failed to list databases: ${err.message}` });
+    res.status(500).json({ error: "Failed to list databases", ...connectionProblem(err, type) });
   }
 }
 
@@ -301,6 +314,6 @@ export async function createDatabase(req: ExpressRequest, res: ExpressResponse) 
     }
   } catch (err: any) {
     logger.error({ err }, "Error creating database");
-    res.status(/Safe Mode/.test(err.message) ? 403 : 500).json({ error: `Failed to create database: ${err.message}` });
+    res.status(/Safe Mode/.test(err.message) ? 403 : 500).json({ error: `Failed to create database: ${err.message}`, detail: connectionProblem(err, "").detail });
   }
 }

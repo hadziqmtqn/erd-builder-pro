@@ -1,5 +1,6 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { fetchSchema } from "../../lib/db-connectors/registry.js";
+import { connectionProblem } from "../../lib/db-connectors/connection-problem.js";
 import { prisma } from "../../lib/prisma.js";
 import { resolveNewFileProjectId } from "../../lib/security.js";
 import { buildCatalogConnectionInfo } from "./middleware.js";
@@ -114,6 +115,7 @@ export async function importSchema(req: ExpressRequest, res: ExpressResponse) {
   const userId = (req as any).user.id;
   const { id } = req.params;
   const { name, project_id } = req.body;
+  let type = "";
 
   if (!name?.trim()) {
     return res.status(400).json({ error: "Diagram name is required" });
@@ -122,6 +124,7 @@ export async function importSchema(req: ExpressRequest, res: ExpressResponse) {
   try {
     const catalog = await catalogsService.findCatalogById(id, userId);
     if (!catalog) return res.status(404).json({ error: "Catalog not found" });
+    type = catalog.account.type;
     const projectId = await resolveNewFileProjectId(prisma as any, userId, project_id);
 
     // 1. Fetch schema from the database
@@ -168,6 +171,6 @@ export async function importSchema(req: ExpressRequest, res: ExpressResponse) {
   } catch (err: any) {
     if (err?.status === 400 || err?.status === 404) return res.status(err.status).json({ error: err.message });
     logger.error({ err }, "Error importing schema");
-    res.status(500).json({ error: `Failed to import schema: ${err.message}` });
+    res.status(500).json({ error: `Failed to import schema: ${err.message}`, ...connectionProblem(err, type) });
   }
 }

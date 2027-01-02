@@ -10,7 +10,11 @@ export async function findAllCatalogs(userId: number | string, accountId?: numbe
       account: {
         select: { id: true, name: true, type: true, host: true, port: true },
       },
-      // Deleting a database or its account deletes these too, so the app names their number first (BUG-223).
+      // Deleting a database or its account deletes these too, the ones in the Trash as well, so the app names them first (BUG-223).
+      dbClients: {
+        select: { uid: true, name: true, isDeleted: true, createdAt: true, project: { select: { uid: true, name: true } } },
+        orderBy: { createdAt: "asc" },
+      },
       _count: { select: { dbClients: true } },
     },
     orderBy: { createdAt: "desc" },

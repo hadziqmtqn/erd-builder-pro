@@ -5,6 +5,8 @@ import { tlsOptions } from "./security.js";
 import { logger } from "../logger.js";
 
 const pools = new Map<string, pg.Pool>();
+/** A host that does not answer would otherwise keep a test waiting for minutes. Long enough for a server that has to wake up. */
+const TEST_TIMEOUT_MS = 10_000;
 
 // An idle pooled client can be closed by the server (restart, network drop, pg_terminate_backend, DROP DATABASE
 // WITH (FORCE)). pg emits that on the Pool; without a listener Node treats it as an unhandled 'error' and the
@@ -74,10 +76,13 @@ export const postgresqlConnector: DbConnector = {
       ...connectionConfig(info),
       max: 2,
       idleTimeoutMillis: 5000,
+      connectionTimeoutMillis: TEST_TIMEOUT_MS,
     }));
-    const client = await pool.connect();
-    client.release();
-    await pool.end();
+    try {
+      (await pool.connect()).release();
+    } finally {
+      await pool.end();
+    }
     return `OK (${Date.now() - start}ms)`;
   },
 

@@ -5,7 +5,6 @@ import {
   Lock, MoreHorizontal, Pencil, Plus, Search, Trash2,
 } from 'lucide-react';
 
-import { DBConnectPanel } from '@/components/db-connect/DBConnectPanel';
 import { useMoveToTrash } from '@/hooks/useMoveToTrash';
 import { useTrashVersion } from '@/lib/trashed-files';
 import { RenameDocumentDialog } from '@/components/modals/RenameDocumentDialog';
@@ -96,7 +95,6 @@ export function ProjectFilesRoute() {
   const [editing, setEditing] = useState<ProjectFileRow | null>(null);
   const [newName, setNewName] = useState('');
   const [renameProjectId, setRenameProjectId] = useState('none');
-  const [isDbPanelOpen, setIsDbPanelOpen] = useState(false);
   const reload = () => setRefreshKey((key) => key + 1);
 
   const { data, total, counts, locked, isFirstLoad, hasFailed } = useProjectFilePage({ projectId, type, page, perPage, q }, refreshKey + trashVersion);
@@ -220,9 +218,9 @@ export function ProjectFilesRoute() {
             </div>
             <div className="flex items-center gap-2">
               {isInstalledApp() && !isUnassigned && (
-                <Button variant="outline" size="sm" onClick={() => setIsDbPanelOpen(true)}>
+                <Button variant="outline" size="sm" onClick={() => handleOpenCreateDocument('db-client')}>
                   <DatabaseZap className="size-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Database connections</span>
+                  <span className="hidden sm:inline">New DB Client</span>
                 </Button>
               )}
               <DropdownMenu>
@@ -393,16 +391,6 @@ export function ProjectFilesRoute() {
         onMoveFlowchartToProject={moveFlowchartToProject}
         onRenameSuccess={async () => reload()}
       />
-
-      {isInstalledApp() && !isUnassigned && (
-        <DBConnectPanel
-          open={isDbPanelOpen}
-          onOpenChange={setIsDbPanelOpen}
-          projects={projects}
-          defaultProjectId={project ? String(project.id) : null}
-          onImportComplete={(uid) => navigate(`/db-client/${uid}`)}
-        />
-      )}
     </div>
   );
 }
