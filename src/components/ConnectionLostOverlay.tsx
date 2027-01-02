@@ -15,13 +15,13 @@ export function ConnectionLostOverlay({ isOnline }: ConnectionLostOverlayProps) 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-100 flex items-center justify-center bg-background/80 backdrop-blur-md px-4"
+          className="fixed inset-0 z-100 flex items-center justify-center bg-popover px-4"
         >
           <motion.div
             initial={{ scale: 0.9, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.9, opacity: 0, y: 20 }}
-            className="w-full max-w-lg overflow-hidden rounded-[2.5rem] border border-border bg-popover p-12 shadow-2xl"
+            className="w-full max-w-lg overflow-hidden rounded-3xl border border-border bg-popover p-12 shadow-float"
           >
             <div className="flex flex-col items-center text-center">
               {/* Icon Container */}
@@ -40,20 +40,20 @@ export function ConnectionLostOverlay({ isOnline }: ConnectionLostOverlayProps) 
               {/* Description */}
               <div className="mb-10 space-y-4 px-4 text-lg leading-relaxed text-muted-foreground">
                 <p>
-                  Your internet connection has been lost. Don't worry — our local <strong className="text-white">autosave</strong> feature is still active, saving changes on your device.
+                  Your internet connection has been lost. Don't worry — our local <strong className="text-foreground">autosave</strong> feature is still active, saving changes on your device.
                 </p>
-                <p className="text-sm border-t border-white/5 pt-4 opacity-80">
+                <p className="text-sm border-t pt-4">
                   For data safety, you cannot switch pages until the connection is restored.
                 </p>
               </div>
 
               {/* Reconnection Status */}
-              <div className="flex items-center gap-3 rounded-full bg-white/5 px-6 py-2 border border-white/10">
+              <div className="flex items-center gap-3 rounded-full bg-muted px-6 py-2 border">
                 <div className="relative flex h-2 w-2">
                   <div className="absolute inset-0 animate-ping rounded-full bg-destructive/40" />
                   <div className="relative h-2 w-2 rounded-full bg-destructive" />
                 </div>
-                <span className="text-sm font-medium tracking-wide text-destructive/80 animate-pulse uppercase">
+                <span className="text-sm font-medium tracking-wide text-destructive animate-pulse uppercase">
                   waiting for reconnection...
                 </span>
               </div>

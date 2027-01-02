@@ -30,7 +30,7 @@ function CloudFeatureUnavailable({ capability, teamName, ssoPortalUrl }: { capab
 
   return (
     <div className="flex flex-1 items-center justify-center px-6 py-10">
-      <section className="w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-sm">
+      <section className="w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-card">
         <div className="flex items-start gap-3">
           <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
             <CircleAlert className="size-5" aria-hidden="true" />

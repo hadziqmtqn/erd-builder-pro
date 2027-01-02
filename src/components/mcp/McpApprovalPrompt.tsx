@@ -139,7 +139,7 @@ export function McpApprovalPrompt() {
   const waiting = remaining > 1 ? ` ${remaining - 1} more request${remaining > 2 ? 's' : ''} waiting.` : '';
 
   const onceOnlyNotice = current.scope.once_only.length > 0 && (
-    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+    <div className="rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
       <p className="font-medium">Only "Allow once" is offered for this request:</p>
       <ul className="mt-1 list-disc space-y-0.5 pl-4">
         {current.scope.once_only.map(reason => <li key={reason}>{reason}</li>)}
@@ -183,7 +183,7 @@ export function McpApprovalPrompt() {
                     return (
                       <li key={index} className="flex items-start gap-2">
                         <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-                        <span className="min-w-0">{item.label.replace(/ in new Project ".*"$/, '')}{item.warnings.length > 0 && <span className="text-xs text-amber-700 dark:text-amber-400"> · {item.warnings.length} warning{item.warnings.length === 1 ? '' : 's'}</span>}</span>
+                        <span className="min-w-0">{item.label.replace(/ in new Project ".*"$/, '')}{item.warnings.length > 0 && <span className="text-xs text-warning"> · {item.warnings.length} warning{item.warnings.length === 1 ? '' : 's'}</span>}</span>
                       </li>
                     );
                   })}
@@ -218,19 +218,19 @@ export function McpApprovalPrompt() {
             {current.preview.map((item, index) => {
               const Icon = opIcon(item.op);
               return (
-                <li key={index} className="rounded-md border bg-background p-3">
+                <li key={index} className="rounded-md border bg-card p-3">
                   <div className="flex items-start gap-2">
                     <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
                     <div className="min-w-0 flex-1 space-y-1">
                       <p className="text-sm font-medium">{item.label}</p>
                       {item.detail && <p className="text-xs text-muted-foreground">{item.detail}</p>}
                       {item.excerpt && (
-                        <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed text-muted-foreground">{item.excerpt}</pre>
+                        <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-sm bg-muted/50 p-2 font-mono text-xs leading-relaxed text-muted-foreground">{item.excerpt}</pre>
                       )}
                       {item.warnings.length > 0 && (
                         <ul className="space-y-0.5">
                           {item.warnings.map(warning => (
-                            <li key={warning} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                            <li key={warning} className="flex items-start gap-1.5 text-xs text-warning">
                               <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
                               {warning}
                             </li>

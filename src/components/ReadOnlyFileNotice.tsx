@@ -18,7 +18,7 @@ export function ReadOnlyFileNotice() {
   const detail = notice.slice(split + 3);
   // Duplication exists for Notes and Drawings only; elsewhere the action just reports that it is disabled.
   const canDuplicate = !isGuest && (view === 'notes' || view === 'drawings');
-  return <div role="status" className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-3 py-1 text-xs text-muted-foreground">
+  return <div role="status" className="flex shrink-0 items-center gap-2 border-b bg-muted/50 px-3 py-1 text-xs text-muted-foreground">
     <Eye className="size-3.5 shrink-0" aria-hidden="true" />
     <p className="min-w-0 flex-1"><span className="font-medium text-foreground">{label}</span> · {detail}</p>
     {canDuplicate && <Button type="button" variant="ghost" size="xs" onClick={handleDuplicate}>Duplicate to edit</Button>}

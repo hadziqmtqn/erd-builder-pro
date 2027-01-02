@@ -11,7 +11,7 @@ export function PlaygroundBanner() {
   const [exportOpen, setExportOpen] = useState(false);
 
   return (
-    <div role="note" aria-label="Playground" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:px-4">
+    <div role="note" aria-label="Playground" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground sm:px-4">
       <p className="flex min-w-0 flex-1 basis-64 items-start gap-2">
         <FlaskConical className="mt-px size-3.5 shrink-0" aria-hidden="true" />
         <span>

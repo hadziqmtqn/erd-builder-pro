@@ -73,7 +73,7 @@ export function TrialSurveyPanel({ teamId }: { teamId: string }) {
   return (
     <section
       aria-labelledby="trial-survey-title"
-      className="fixed bottom-20 right-4 z-40 flex max-h-[calc(100dvh-6rem)] w-[min(22rem,calc(100vw-2rem))] flex-col rounded-xl bg-popover text-popover-foreground shadow-xl ring-1 ring-foreground/10 sm:right-6"
+      className="fixed bottom-20 right-4 z-40 flex max-h-[calc(100dvh-6rem)] w-[min(22rem,calc(100vw-2rem))] flex-col rounded-2xl bg-popover text-popover-foreground shadow-float ring-1 ring-foreground/10 sm:right-6"
     >
       <div className={`flex items-start gap-2 px-4 py-3 ${expanded ? "border-b" : "pb-0"}`}>
         <div className="min-w-0 flex-1">

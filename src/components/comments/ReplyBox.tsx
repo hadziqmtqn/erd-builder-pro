@@ -35,7 +35,7 @@ export function ReplyBox({ userName, value, onChange, onSubmit, disabled = false
   if (!expanded) {
     return (
       <button type="button" onClick={() => setOpen(true)}
-        className="flex w-full shrink-0 items-center gap-2.5 border-t border-border px-4 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted/50">
+        className="flex w-full shrink-0 items-center gap-2.5 border-t border-border px-4 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted">
         <CommentAvatar name={userName} className="size-7" />
         {placeholder}
       </button>
@@ -44,7 +44,7 @@ export function ReplyBox({ userName, value, onChange, onSubmit, disabled = false
 
   return (
     <form onSubmit={(event) => { event.preventDefault(); submit(); }} className="shrink-0 border-t border-border p-3">
-      <div className="flex items-end gap-1.5 rounded-lg border border-primary/60 bg-background px-2.5 py-1.5 ring-2 ring-primary/20">
+      <div className="flex items-end gap-1.5 rounded-lg border border-primary/60 bg-card px-2.5 py-1.5 ring-2 ring-primary/20">
         <textarea data-comment-draft
           ref={input}
           rows={1}

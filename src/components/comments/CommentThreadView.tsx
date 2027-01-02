@@ -8,12 +8,12 @@ import { cn } from '@/lib/utils';
 import { useCommentThread } from '@/hooks/useCommentThread';
 import type { CommentAnchorRef, CommentFileRef, CommentMessage } from '@/lib/fileComments';
 
-const AVATAR_COLORS = ['bg-teal-600', 'bg-sky-600', 'bg-violet-600', 'bg-rose-600', 'bg-amber-600', 'bg-emerald-600'];
+const AVATAR_COLORS = ['bg-avatar-1', 'bg-avatar-2', 'bg-avatar-3', 'bg-avatar-4', 'bg-avatar-5', 'bg-avatar-6', 'bg-avatar-7', 'bg-avatar-8'];
 
 export function CommentAvatar({ name, className }: { name: string; className?: string }) {
   const initial = (name.trim()[0] || '?').toUpperCase();
   const color = AVATAR_COLORS[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % AVATAR_COLORS.length];
-  return <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white', color, className)} aria-hidden="true">{initial}</span>;
+  return <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-avatar-foreground', color, className)} aria-hidden="true">{initial}</span>;
 }
 
 /** "5m", "3h", "2d", or "Sep 29": the short form used on cards. */
@@ -85,18 +85,18 @@ export function CommentThreadView({ file, anchor, autoFocus = false, showActions
     <div className={cn('flex min-h-0 flex-col gap-2', className)}>
       {showActions && <div className="flex items-center justify-end gap-0.5">
         {thread.threadId && (
-          <Button type="button" variant="ghost" size="icon" className="size-6" onClick={() => void thread.toggleResolved()}
+          <Button type="button" variant="ghost" size="icon" className="size-7" onClick={() => void thread.toggleResolved()}
             title={thread.status === 'open' ? 'Resolve' : 'Reopen'} aria-label={thread.status === 'open' ? 'Resolve comment' : 'Reopen comment'}>
             {thread.status === 'open' ? <Check className="size-3.5" /> : <RotateCcw className="size-3.5" />}
           </Button>
         )}
         {onExpand && (
-          <Button type="button" variant="ghost" size="icon" className="size-6" onClick={onExpand} title="Open in comments panel" aria-label="Open in comments panel">
+          <Button type="button" variant="ghost" size="icon" className="size-7" onClick={onExpand} title="Open in comments panel" aria-label="Open in comments panel">
             <Maximize2 className="size-3.5" />
           </Button>
         )}
         {onClose && (
-          <Button type="button" variant="ghost" size="icon" className="size-6" onClick={onClose} title="Close" aria-label="Close comment">
+          <Button type="button" variant="ghost" size="icon" className="size-7" onClick={onClose} title="Close" aria-label="Close comment">
             <X className="size-3.5" />
           </Button>
         )}
@@ -104,7 +104,7 @@ export function CommentThreadView({ file, anchor, autoFocus = false, showActions
 
       {thread.hasOlder && (
         <button type="button" disabled={thread.loading} onClick={() => void thread.showOlder()}
-          className="self-start rounded px-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-60">
+          className="self-start rounded-sm px-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-60">
           Show old comments
         </button>
       )}
@@ -112,22 +112,22 @@ export function CommentThreadView({ file, anchor, autoFocus = false, showActions
       <ul ref={list} className="flex max-h-72 flex-col gap-2.5 overflow-y-auto pr-1">
         {thread.messages.map((message, index) => (
           <li key={message.id} className="flex gap-2">
-            <CommentAvatar name={message.authorName} className="size-5 text-[10px]" />
+            <CommentAvatar name={message.authorName} className="size-5 text-xs" />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
                 <span className="truncate text-xs font-semibold">{message.authorName}</span>
-                <span className="shrink-0 text-[11px] text-muted-foreground">{shortCommentTime(message.createdAt)}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{shortCommentTime(message.createdAt)}</span>
                 {message.authorId === userId && editing?.id !== message.id && (
                   <button type="button" disabled={thread.sending} onClick={() => { setEditing(message); setEditDraft(message.body); }}
-                    className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground hover:underline disabled:opacity-60">Edit</button>
+                    className="shrink-0 text-xs text-muted-foreground hover:text-foreground hover:underline disabled:opacity-60">Edit</button>
                 )}
                 {index === 0 && !thread.hasOlder && thread.threadId && thread.createdBy === userId && editing?.id !== message.id && (
                   <button type="button" disabled={thread.sending} onClick={() => setConfirmDelete(true)}
-                    className="shrink-0 text-[11px] text-muted-foreground hover:text-destructive hover:underline disabled:opacity-60">Delete</button>
+                    className="shrink-0 text-xs text-muted-foreground hover:text-destructive hover:underline disabled:opacity-60">Delete</button>
                 )}
               </div>
               {editing?.id === message.id ? (
-                <form className="mt-1 flex items-end gap-1 rounded-md border bg-background px-2 py-1 focus-within:border-ring"
+                <form className="mt-1 flex items-end gap-1 rounded-md border bg-card px-2 py-1 focus-within:border-ring"
                   onSubmit={(event) => { event.preventDefault(); void saveEdit(); }}>
                   <textarea data-comment-draft autoFocus rows={1} maxLength={4000} value={editDraft} aria-label="Edit comment"
                     onChange={(event) => setEditDraft(event.target.value)}
@@ -137,9 +137,9 @@ export function CommentThreadView({ file, anchor, autoFocus = false, showActions
                     }}
                     className="max-h-[120px] min-h-5 min-w-0 flex-1 resize-none bg-transparent text-xs outline-none" />
                   <button type="button" aria-label="Cancel edit" disabled={thread.sending} onClick={() => setEditing(null)}
-                    className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground disabled:opacity-40"><X aria-hidden="true" className="size-3" /></button>
+                    className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground disabled:opacity-40"><X aria-hidden="true" className="size-3" /></button>
                   <button type="submit" aria-label="Save comment" disabled={!editDraft.trim() || thread.sending}
-                    className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white disabled:opacity-40"><Check aria-hidden="true" className="size-3" /></button>
+                    className="flex size-7 shrink-0 items-center justify-center rounded-full bg-info text-background disabled:opacity-40"><Check aria-hidden="true" className="size-3" /></button>
                 </form>
               ) : <p className="whitespace-pre-wrap break-words text-xs leading-snug">{message.body}</p>}
             </div>
@@ -152,7 +152,7 @@ export function CommentThreadView({ file, anchor, autoFocus = false, showActions
       {thread.error && <p role="alert" className="text-xs text-destructive">{thread.error}</p>}
 
       {thread.status === 'open' && (
-        <form className="mx-0.5 mb-0.5 flex items-end gap-1.5 rounded-lg border border-input bg-background px-2.5 py-1.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20"
+        <form className="mx-0.5 mb-0.5 flex items-end gap-1.5 rounded-lg border border-input bg-card px-2.5 py-1.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20"
           onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <textarea data-comment-draft
             ref={input}
@@ -169,7 +169,7 @@ export function CommentThreadView({ file, anchor, autoFocus = false, showActions
             className="max-h-[120px] min-h-6 flex-1 resize-none bg-transparent py-0.5 text-xs outline-none placeholder:text-muted-foreground"
           />
           <button type="submit" disabled={!draft.trim() || thread.sending} aria-label="Send comment"
-            className="flex size-6 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white disabled:opacity-40">
+            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-info text-background disabled:opacity-40">
             <ArrowUp className="size-3.5" />
           </button>
         </form>
