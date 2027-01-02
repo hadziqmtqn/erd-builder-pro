@@ -1,6 +1,6 @@
 import { isSsoAuthMode } from "./config.js";
 import { parseCloudEntitlement, parseStoredCloudEntitlement } from "./cloud-entitlement.js";
-import { assertStorageAvailable } from "./storage-usage.js";
+import { assertStorageAvailable, lockScope } from "./storage-usage.js";
 import { prisma } from "./prisma.js";
 import { currentTeamScope, fileScopeWhere } from "./team-scope.js";
 
@@ -93,6 +93,13 @@ async function assertTeamFileQuota(db: any, feature: PersonalFileFeature, teamId
 }
 
 /**
+ * Files of one Team or Personal Workspace are counted and created one at a time, under the lock of that scope, so a
+ * limit is never passed and other workspaces never wait. Keep ReadCommitted: each count then sees the files that were
+ * created while it waited for the lock. Serializable made PostgreSQL refuse creates of unrelated Teams.
+ */
+const QUOTA_TRANSACTION = { isolationLevel: "ReadCommitted", maxWait: 10_000, timeout: 15_000 } as const;
+
+/**
  * Creates a file under the Cloud quotas of the active scope: Personal files per feature, Trial Team files per feature,
  * the hidden Team ceiling, and refusal once the scope's storage is full. Self-host and Desktop create directly.
  */
@@ -112,15 +119,17 @@ export async function createPersonalFile<T>(
     const team = await (prisma as any).team.findUnique({ where: { id: teamId }, select: { cloudEntitlement: true } });
     const perFeatureLimit = parseStoredCloudEntitlement(team?.cloudEntitlement)?.limits.max_team_files_per_feature ?? null;
     return prisma.$transaction(async (db: any) => {
+      await lockScope(db, { type: "team", id: teamId });
       await assertTeamFileQuota(db, feature, teamId, perFeatureLimit);
       await assertStorageAvailable(db, { type: "team", id: teamId });
       return create(db);
-    }, { isolationLevel: "Serializable" });
+    }, QUOTA_TRANSACTION);
   }
 
   return prisma.$transaction(async (db: any) => {
+    await lockScope(db, { type: "user", id: userId });
     await assertPersonalFileQuota(db, feature, userId);
     await assertStorageAvailable(db, { type: "user", id: userId });
     return create(db);
-  }, { isolationLevel: "Serializable" });
+  }, QUOTA_TRANSACTION);
 }
