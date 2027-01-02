@@ -1,6 +1,7 @@
 import { deleteDesktopImages } from "../../lib/desktop-images.js";
 import { deleteEntityRevisions } from "../../lib/entity-history.js";
 import { notifyFileTrash } from "../../lib/file-notifications.js";
+import { cleanUpDeleted } from "../../lib/hold-in-trash.js";
 import { logger } from "../../lib/logger.js";
 import { prisma } from "../../lib/prisma.js";
 import { ownFilesWhere } from "../../lib/team-scope.js";
@@ -166,8 +167,8 @@ async function deleteFile(file: OwnFile, userId: string): Promise<boolean> {
   if (file.type === "db-client") return deleteDbClientForever(current, userId);
   if (file.type === "erd") return deleteTrashedDiagram(file.id);
   if ((await tableOf(file.type).deleteMany({ where })).count === 0) return false;
-  if (history) await deleteEntityRevisions(history, [file.id]);
-  await deleteDesktopImages(userId, file.type === "notes" ? extractR2KeysFromContent(current.content ?? "") : file.type === "drawings" ? extractR2KeysFromDrawingData(current.data ?? "") : []);
+  const images = file.type === "notes" ? extractR2KeysFromContent(current.content ?? "") : file.type === "drawings" ? extractR2KeysFromDrawingData(current.data ?? "") : [];
+  await cleanUpDeleted(...(history ? [deleteEntityRevisions(history, [file.id])] : []), deleteDesktopImages(userId, images));
   return true;
 }
 

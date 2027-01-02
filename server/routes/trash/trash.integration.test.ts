@@ -270,6 +270,21 @@ describe.skipIf(!enabled)("ERD-014.22 Trash with a Manager, a member, a stranger
     expect(Object.keys(await state())).toEqual(["Plan"]);
   });
 
+  it("says that an item is gone when only the cleanup of its versions fails", async () => {
+    const shop = await project("Shop", ann);
+    const plan = await note("Plan", ann, shop.id, earlier);
+    const erd = await fixture.db.diagram.create({ data: { uid: randomUUID(), name: "Schema", userId: ann, projectId: shop.id, isDeleted: true, deletedAt: earlier } });
+    const gone = await project("Gone", ann, teamA, { isDeleted: true, deletedAt: earlier });
+    await note("Inside", ann, gone.id, earlier);
+    const items = [{ type: "notes" as const, id: plan.id }, { type: "erd" as const, id: erd.id }, { type: "project" as const, id: gone.id }];
+    const cleanup = vi.spyOn(fixture.db.entityChange, "deleteMany").mockRejectedValue(new Error("no connection"));
+    const outcome = await inTeam(() => deleteItems(ann, items));
+    expect(cleanup).toHaveBeenCalledTimes(3);
+    cleanup.mockRestore();
+    expect(outcome).toEqual({ deleted: items, failed: [] });
+    expect([await state(), await fixture.db.diagram.count(), await fixture.db.project.count()]).toEqual([{}, 0, 1]);
+  });
+
   it("takes the day of deletion from the server, with the extra days of a Team that became active again", async () => {
     await note("Team", ann, (await project("Shop", ann)).id, earlier);
     await note("Personal", ann, null, earlier);

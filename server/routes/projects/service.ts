@@ -6,7 +6,7 @@ import { isDesktopMode } from "../../lib/config.js";
 import { currentTeamScope, fileScopeWhere, projectScopeWhere } from "../../lib/team-scope.js";
 import { canAddFilesRole, projectRolesFor } from "../../lib/project-access.js";
 import { deleteEntityRevisions } from "../../lib/entity-history.js";
-import { holdInTrash } from "../../lib/hold-in-trash.js";
+import { cleanUpDeleted, holdInTrash } from "../../lib/hold-in-trash.js";
 import { extractR2KeysFromContent } from "../notes/service.js";
 import { projectRefusal, type ProjectRefusal } from "./refusal.js";
 
@@ -254,13 +254,13 @@ async function deleteProjectRows(tx: Prisma.TransactionClient, projectId: number
 
 /** What belongs to the deleted files outside their tables. */
 async function cleanUpAfter({ diagrams, notes, drawings, flowcharts }: ProjectRows, userId: string) {
-  await deleteDesktopImages(userId, notes.flatMap((note) => extractR2KeysFromContent(note.content ?? "")));
-  await Promise.all([
+  await cleanUpDeleted(
+    deleteDesktopImages(userId, notes.flatMap((note) => extractR2KeysFromContent(note.content ?? ""))),
     deleteEntityRevisions("diagrams", diagrams),
     deleteEntityRevisions("notes", notes.map((note) => Number(note.id))),
     deleteEntityRevisions("drawings", drawings),
     deleteEntityRevisions("flowcharts", flowcharts),
-  ]);
+  );
 }
 
 // ── Siblings (AI context) ──

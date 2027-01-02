@@ -255,10 +255,10 @@ export async function purgeExpiredTrash(now = new Date()): Promise<number> {
     await deleteEntityRevisions("flowcharts", flowcharts.map((row: any) => row.id));
   }
   const diagrams = await db.diagram.findMany({ where: { ...expired, ...purgeable }, select: { id: true } });
-  const { permanentDeleteDiagram } = await import("../routes/diagrams/delete-service.js");
-  for (const diagram of diagrams) await permanentDeleteDiagram(diagram.id);
+  const { deleteTrashedDiagram } = await import("../routes/diagrams/delete-service.js");
+  for (const diagram of diagrams) if (await deleteTrashedDiagram(diagram.id)) purged++;
 
-  purged += notes.length + drawings.length + flowcharts.length + diagrams.length;
+  purged += notes.length + drawings.length + flowcharts.length;
   return purged;
 }
 

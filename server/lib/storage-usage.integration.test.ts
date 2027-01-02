@@ -257,6 +257,21 @@ describe.skipIf(!enabled)("CLD-010 storage accounting in an isolated PostgreSQL 
     expect(await fixture.db.entityChange.count()).toBe(0);
   });
 
+  it("does not purge an ERD that is restored at that moment (ERD-014.22)", async () => {
+    const erd = await fixture.db.diagram.create({ data: { uid: id(), name: "back", userId: users.owner, isDeleted: true, deletedAt: new Date(Date.now() - 31 * DAY) } });
+    await fixture.db.entity.create({ data: { id: id(), name: "orders", x: 0, y: 0, diagramId: erd.id } });
+    const other = await pool.connect();
+    try {
+      await other.query("BEGIN");
+      await other.query(`UPDATE "${schema}"."diagrams" SET "is_deleted" = false, "deleted_at" = NULL WHERE "id" = $1`, [erd.id]);
+      const purged = maintenance.purgeExpiredTrash();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await other.query("COMMIT");
+      expect(await purged).toBe(0);
+    } finally { other.release(); }
+    expect([await fixture.db.diagram.count({ where: { id: erd.id } }), await fixture.db.entity.count({ where: { diagramId: erd.id } })]).toEqual([1, 1]);
+  });
+
   it("reports storage per Team organization for telemetry without content", async () => {
     await fixture.db.note.create({ data: { uid: id(), title: "", content: "z".repeat(40), projectId: project.id, userId: users.owner } });
     await upload("erd-builder-pro/team/x/notes/t.png", 25);
