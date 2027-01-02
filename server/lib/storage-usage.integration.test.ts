@@ -36,6 +36,7 @@ let created = false;
 let usage: typeof import("./storage-usage.js");
 let maintenance: typeof import("./storage-maintenance.js");
 let quota: typeof import("./personal-file-quota.js");
+let library: typeof import("./library.js");
 let project: any;
 
 const entitlement = (limits: Record<string, unknown>) => JSON.stringify({
@@ -70,7 +71,7 @@ describe.skipIf(!enabled)("CLD-010 storage accounting in an isolated PostgreSQL 
     const { PrismaClient } = require(process.env.PRISMA_PG_LOCAL_CLIENT || "@erdbpro/prisma-pg-local");
     // Raw recompute SQL is unqualified like production (public), so the test schema goes on the search_path too.
     fixture.db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.toString(), max: 6, options: `-c search_path=${schema}` }, { schema }) });
-    [usage, maintenance, quota] = await Promise.all([import("./storage-usage.js"), import("./storage-maintenance.js"), import("./personal-file-quota.js")]);
+    [usage, maintenance, quota, library] = await Promise.all([import("./storage-usage.js"), import("./storage-maintenance.js"), import("./personal-file-quota.js"), import("./library.js")]);
   }, 30000);
 
   beforeEach(async () => {
@@ -211,7 +212,7 @@ describe.skipIf(!enabled)("CLD-010 storage accounting in an isolated PostgreSQL 
     await fixture.db.storageObject.updateMany({ data: { status: "committed" } });
     await fixture.db.note.create({ data: { uid: id(), title: "Spec", content: `<img src="/api/serve/${used}">`, projectId: project.id, userId: users.owner, isDeleted: true, deletedAt: new Date() } });
 
-    const listed = await usage.listScopeObjects({ type: "team", id: teamId }, { unusedOnly: false, sort: "size", take: 50, skip: 0 });
+    const listed = await inTeam(() => library.listLibrary({ type: "team", id: teamId }, users.member, false, { tab: "all", sort: "size", q: "", take: 50, skip: 0 }));
     expect(listed.items.map((item) => item.key)).toEqual([spare, used]);
 
     expect(await usage.requestObjectDeletion(users.member, used)).toBe("in_use");

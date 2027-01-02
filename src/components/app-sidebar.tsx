@@ -166,6 +166,19 @@ export const AppSidebar = React.memo(({
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 {notificationBell}
+                {user?.isSso && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      tooltip="Library"
+                      isActive={location.pathname === "/library"}
+                      disabled={!isOnline}
+                      onClick={() => navigate("/library")}
+                    >
+                      <Library aria-hidden="true" />
+                      <span>Library</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
                 {isSelfHosted && canManageInstance && (
                   <SidebarMenuItem>
                     <DropdownMenu>
@@ -201,19 +214,6 @@ export const AppSidebar = React.memo(({
                     <SidebarMenuButton tooltip="Manage account & billing" onClick={openSaaS}>
                       <ExternalLink aria-hidden="true" />
                       <span>Manage account & billing</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                )}
-                {user?.isSso && (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      tooltip="Library"
-                      isActive={location.pathname === "/library"}
-                      disabled={!isOnline}
-                      onClick={() => navigate("/library")}
-                    >
-                      <Library aria-hidden="true" />
-                      <span>Library</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 )}
