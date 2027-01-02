@@ -73,6 +73,9 @@ export function ProjectFilesRoute() {
   const actionsOf = useListedFileActions(setEditing);
 
   const { data, total, counts, locked, isFirstLoad, hasFailed } = useProjectFilePage({ projectId, type, page, perPage, q }, `${attempt}:${trashVersion}:${fileEdits}`);
+  // The last file of the last page went away: the page before it is the last one now.
+  const lastPage = Math.max(1, Math.ceil(total / perPage));
+  const isPastEnd = !isFirstLoad && data.length === 0 && total > 0 && page > lastPage;
   const projectName = isUnassigned ? 'Unassigned' : project?.name ?? null;
   const files = useMemo(() => data.map(row => toProjectFile(row, { userId: user?.id, projectName: isUnassigned ? null : projectName })), [data, user?.id, isUnassigned, projectName]);
 
@@ -86,6 +89,7 @@ export function ProjectFilesRoute() {
     }, { replace: true });
   };
 
+  useEffect(() => { if (isPastEnd) updateParams({ page: lastPage > 1 ? String(lastPage) : null }); }, [isPastEnd, lastPage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSearch(q); }, [projectKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Browser tab title: "<project name> | ERD Builder Pro".
   useEffect(() => {
@@ -128,7 +132,7 @@ export function ProjectFilesRoute() {
   const isTypeLocked = type !== 'all' && locked.includes(type);
   const ssoPortalUrl = user?.isSso ? (user.ssoPortalUrl ?? user.sso_portal_url) : null;
   const openConnections = isInstalledApp() && !isUnassigned ? () => setIsDbPanelOpen(true) : undefined;
-  const list = { files, isLoading: isFirstLoad, actionsOf, onOpen: (file: ListedFile) => navigate(filePath(file)) };
+  const list = { files, isLoading: isFirstLoad || isPastEnd, actionsOf, onOpen: (file: ListedFile) => navigate(filePath(file)) };
 
   const emptyAction = () => {
     if (type === 'db-client') return openConnections && <Button onClick={openConnections}>Database connections</Button>;

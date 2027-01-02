@@ -9,6 +9,7 @@ import { createdPaneFile, createInFilePane, paneKey } from '@/lib/file-panes'
 import { isTrashed, trashVersion, useTrashVersion } from '@/lib/trashed-files'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { apiFetch } from '@/lib/api'
+import { fileEditVersion, useFileEdits } from '@/lib/file-edits'
 import { splitBlockedReason } from '@/lib/file-tabs'
 import { rememberFiles } from '@/lib/known-files'
 import { copyFilePath, FILE_ROUTES } from '@/lib/listed-file'
@@ -74,8 +75,8 @@ export function mergeProjectFiles(...groups: WorkspaceFile[][]): WorkspaceFile[]
 
 async function loadWorkspaceTabs(projectId: string | number, userId: string | number) {
   const projectKey = String(projectId)
-  // A list from before the last change of the Trash is too old.
-  const cacheKey = `${userId}:${projectKey}:${trashVersion()}`
+  // A list from before the last change of the Trash, or of a name in another list, is too old.
+  const cacheKey = `${userId}:${projectKey}:${trashVersion()}:${fileEditVersion()}`
   const cached = workspaceTabsCache.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) return cached
   const pending = workspaceTabsRequests.get(cacheKey)
@@ -111,6 +112,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
   const [searchParams] = useSearchParams()
 
   const trashCount = useTrashVersion()
+  const fileEdits = useFileEdits()
   const pinAction = usePinAction()
   const workspace = useWorkspace()
   const {
@@ -181,7 +183,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
 
     loadFiles()
     return () => { cancelled = true }
-  }, [projectId, isGuest, user?.id, trashCount])
+  }, [projectId, isGuest, user?.id, trashCount, fileEdits])
 
   const projectFiles = useMemo((): ProjectTab[] => {
     if (!projectId) return []
