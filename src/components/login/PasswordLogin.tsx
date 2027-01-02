@@ -68,7 +68,7 @@ export function PasswordLogin({ onLogin, onGuest }: { onLogin: (user?: unknown) 
 
   return (
     <EntryPage footer={
-      <a href={HELP_URL} target="_blank" rel="noreferrer" className="rounded-xs text-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/55 pointer-coarse:-my-3 pointer-coarse:py-3">
+      <a href={HELP_URL} target="_blank" rel="noreferrer" className="rounded-sm text-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/55 pointer-coarse:-my-3 pointer-coarse:py-3">
         Help and documentation
       </a>
     }>

@@ -90,6 +90,10 @@ describe("Cloud SSO", () => {
 
     expect(await redirectFor({ error: "access_denied", state: "state-1" })).toBe("cancelled");
     expect(await redirectFor({ error: "access_denied", state: "forged" })).toBe("expired");
+    expect(await redirectFor({ state: "state-1" })).toBe("expired");
+    const logError = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    expect(await redirectFor({ error: "invalid_scope" })).toBe("failed");
+    expect(logError.mock.calls[0][0]).toEqual({ phase: "validate_callback", err: "invalid_scope" });
   });
 
   it("reports the HTTP status when a proxy redirects the issuer requests", async () => {

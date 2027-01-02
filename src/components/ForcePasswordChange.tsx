@@ -5,6 +5,9 @@ import { apiFetch } from '@/lib/api';
 import { problemOfStatus, UNREACHABLE, type Problem } from '@/lib/login-problems';
 
 const MIN_LENGTH = 8;
+/** The server refuses anything longer before it looks at it. */
+const MAX_LENGTH = 128;
+const NOT_TEMPORARY = 'This is not the temporary password you were given.';
 const FIELDS = ['temporary', 'next', 'repeated'] as const;
 type FieldName = typeof FIELDS[number];
 type Texts = Record<FieldName, string>;
@@ -12,7 +15,9 @@ type Texts = Record<FieldName, string>;
 function whatIsWrong({ temporary, next, repeated }: Texts): Partial<Texts> {
   const wrong: Partial<Texts> = {};
   if (!temporary) wrong.temporary = 'Enter the temporary password you were given.';
+  if (temporary.length > MAX_LENGTH) wrong.temporary = NOT_TEMPORARY;
   if (next.length < MIN_LENGTH) wrong.next = 'Use at least 8 characters.';
+  if (next.length > MAX_LENGTH) wrong.next = 'Use at most 128 characters.';
   if (repeated !== next) wrong.repeated = 'This does not match the new password.';
   return wrong;
 }
@@ -40,7 +45,7 @@ export function ForcePasswordChange({ user, onComplete }: { user: any; onComplet
     });
     const body = await response.json().catch(() => ({}));
     if (response.ok) return onComplete({ ...user, ...body.user, mustChangePassword: false });
-    if (body.code === 'CURRENT_PASSWORD_INCORRECT') return refuse({ temporary: 'This is not the temporary password you were given.' });
+    if (body.code === 'CURRENT_PASSWORD_INCORRECT') return refuse({ temporary: NOT_TEMPORARY });
     setProblem(problemOfStatus(response.status));
   };
 

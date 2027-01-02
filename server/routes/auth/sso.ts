@@ -192,6 +192,12 @@ export async function finishSso(req: Request, res: Response): Promise<void> {
     res.redirect(outcomeUrl(config.appUrl, "cancelled"));
     return;
   }
+  // Any other error, such as a scope the account site does not know, does not go away with another try.
+  if (req.query.error && req.query.error !== "access_denied") {
+    logger.error({ phase, err: String(req.query.error).slice(0, 100) }, "Cloud SSO callback failed");
+    res.redirect(outcomeUrl(config.appUrl, "failed"));
+    return;
+  }
   if (!code || !state || !expectedState || state !== expectedState || !verifier) {
     res.redirect(outcomeUrl(config.appUrl, "expired"));
     return;

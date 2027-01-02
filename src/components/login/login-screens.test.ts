@@ -264,6 +264,14 @@ describe('ERD-014.23 required password change', () => {
     expect(api.apiFetch).not.toHaveBeenCalled();
   });
 
+  it('refuses a password that is too long for the server before it is sent', async () => {
+    const screen = await open();
+    const long = 'x'.repeat(129);
+    await fill(screen, long, long, long);
+    expect(errors(screen.tree)).toEqual(['This is not the temporary password you were given.', 'Use at most 128 characters.', undefined]);
+    expect(api.apiFetch).not.toHaveBeenCalled();
+  });
+
   it('saves eight characters and opens the app', async () => {
     const screen = await open();
     api.apiFetch.mockResolvedValue(answer(200, { user: { name: 'Rani' } }));

@@ -17,6 +17,11 @@ describe('ERD-014.23 why a login is refused', () => {
     expect(loginProblem(403, code)?.title).toBe(title);
   });
 
+  it('does not blame the license for a 403 of a proxy or a firewall', () => {
+    expect(loginProblem(403)?.title).toBe('The server could not finish this');
+    expect(loginProblem(403, 'SOMETHING_ELSE')?.title).toBe('The server could not finish this');
+  });
+
   it('tells too many attempts from a server that failed', () => {
     expect(loginProblem(429)?.title).toBe('Too many attempts');
     expect(loginProblem(500)?.title).toBe('The server could not finish this');

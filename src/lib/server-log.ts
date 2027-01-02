@@ -9,6 +9,13 @@ export function osOf(userAgent: string): Os {
   return /mac/i.test(userAgent) ? 'macos' : 'linux';
 }
 
+/** The system the CLI runs on, which the page of its server names: the browser can be on another one, as with WSL. */
+export function cliOs(): Os {
+  const platform = (window as { ERD_CLI_PLATFORM?: string }).ERD_CLI_PLATFORM;
+  if (!platform) return osOf(navigator.userAgent);
+  return platform === 'win32' ? 'windows' : platform === 'darwin' ? 'macos' : 'linux';
+}
+
 /** Where Tauri's `app_log_dir` is when the app itself cannot be asked. */
 const DESKTOP_LOG_DIR: Record<Os, string> = {
   macos: `~/Library/Logs/${APP_ID}`,

@@ -52,7 +52,7 @@ export function OAuthConsent() {
     <EntryPage className="max-w-120 gap-5">
       <EntryCard title={TITLE}>
         {couldNotLoad
-          ? <EntryProblem title="This request could not be loaded" text="Nothing was allowed. Start the connection again from the app that sent you here." />
+          ? <EntryProblem title="This request could not be loaded" text="Start the connection again from the app that sent you here." />
           : <ConsentSkeleton />}
       </EntryCard>
     </EntryPage>

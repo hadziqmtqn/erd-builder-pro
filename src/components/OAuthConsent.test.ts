@@ -36,10 +36,12 @@ beforeEach(() => { api.apiFetch.mockReset(); assign.mockReset(); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ERD-014.23 MCP consent', () => {
-  it('allows nothing when the request cannot be loaded or the address has none', async () => {
+  it('has no answer to give when the request cannot be loaded or the address has none', async () => {
     api.apiFetch.mockResolvedValueOnce(answer(404));
     const failed = (await run(OAuthConsent, page())).result.current;
     expect(problem(failed).title).toBe('This request could not be loaded');
+    // An approved request cannot be loaded either, so the page does not know whether something was allowed.
+    expect(problem(failed).text).toBe('Start the connection again from the app that sent you here.');
     expect(find(failed, Button)).toHaveLength(0);
     const empty = (await run(OAuthConsent, page(''))).result.current;
     expect(problem(empty).title).toBe('This request could not be loaded');

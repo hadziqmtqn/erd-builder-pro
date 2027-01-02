@@ -26,8 +26,9 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function start() {
   const onLogin = vi.fn();
-  const screen = await run(() => InstalledAppStart({ onLogin }));
-  return { onLogin, get tree() { return screen.result.current as ReactElement; }, pass: (ms: number) => step(() => vi.advanceTimersByTimeAsync(ms)) };
+  // A new function with every render, as `App` gives it.
+  const screen = await run(() => InstalledAppStart({ onLogin: user => onLogin(user) }));
+  return { onLogin, get tree() { return screen.result.current as ReactElement; }, again: screen.render, pass: (ms: number) => step(() => vi.advanceTimersByTimeAsync(ms)) };
 }
 /** What the failed start says, from the component that the failure of this mode returns. */
 async function failure(tree: ReactElement) {
@@ -59,6 +60,16 @@ describe('ERD-014.23 start of Desktop and the CLI', () => {
       cause: 'The local server did not answer.',
       logFile: 'C:\\Users\\Rani\\AppData\\Local\\com.erdbuilderpro.app\\logs\\server-startup.log',
     });
+  });
+
+  it('does not start the attempts again when the app renders again', async () => {
+    api.apiFetch.mockImplementation(noAnswer);
+    const screen = await start();
+    await screen.pass(10_000);
+    await screen.again();
+    await screen.pass(9_500);
+    expect(screen.tree.type).not.toBe(Connecting);
+    expect(api.apiFetch).toHaveBeenCalledTimes(20);
   });
 
   it('stops at once when the database driver cannot load', async () => {

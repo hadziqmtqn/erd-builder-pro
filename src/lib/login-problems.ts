@@ -13,6 +13,8 @@ const REFUSED: Record<string, Problem> = {
   MEMBER_INACTIVE: { title: 'Your membership is not active', text: 'Ask your administrator to restore your access.' },
   TEAM_INACTIVE: { title: 'Your team is not active', text: 'Ask your administrator to make it active again.' },
   INSTANCE_CAPACITY_EXCEEDED: { title: 'This server has more users than its license allows', text: 'Ask your administrator to check the license.' },
+  LICENSE_EXPIRED_OR_INVALID: LICENSE,
+  TEAM_INTEGRITY_UNAVAILABLE: LICENSE,
 };
 
 export const UNREACHABLE = NET;
@@ -26,6 +28,6 @@ export const problemOfStatus = (status: number): Problem => status === 429 ? MAN
  */
 export function loginProblem(status: number, code?: string): Problem | null {
   if (status === 400 || status === 401) return null;
-  if (status === 403) return REFUSED[code ?? ''] ?? LICENSE;
-  return problemOfStatus(status);
+  // A 403 without one of these codes comes from a proxy, a firewall or the check of the origin.
+  return (status === 403 && REFUSED[code ?? '']) || problemOfStatus(status);
 }
