@@ -93,6 +93,8 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
   const [isExportAllOpen, setIsExportAllOpen] = useState(false);
   const [discussionTarget, setDiscussionTarget] = useState<HTMLSpanElement | null>(null);
   const [activeDbClient, setActiveDbClient] = useState<any>(null);
+  // "Try again" on the DB Client page loads this copy again too: the AI Assistant takes the Project from it (BUG-227).
+  const [dbClientLoads, setDbClientLoads] = useState(0);
   const { isPlayground } = useAuth();
   const { rightPanelMode, setRightPanelMode, pendingPrompt, clearPrompt, pendingAction, clearPendingAction } = useAIAction();
 
@@ -134,7 +136,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
       })
       .catch(() => { if (!cancelled) setActiveDbClient(null); });
     return () => { cancelled = true; };
-  }, [entityContext, root.user?.id]);
+  }, [entityContext, root.user?.id, dbClientLoads]);
 
   const {
     view, sidebarView,
@@ -649,7 +651,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
               <p className="mt-4 text-sm font-medium text-muted-foreground">Loading workspace…</p>
             </div>
           ) : (
-            <FileWorkspace root={root} mainAI={mainAI} teamState={teamState} discussionTarget={discussionTarget} onFocusedSession={onFocusedSession} paneAIRef={paneAIRef}><Outlet key={teamScopeVersion} context={teamState} /></FileWorkspace>
+            <FileWorkspace root={root} mainAI={mainAI} teamState={teamState} discussionTarget={discussionTarget} onFocusedSession={onFocusedSession} paneAIRef={paneAIRef}><Outlet key={teamScopeVersion} context={{ ...teamState, loadDbClientAgain: () => setDbClientLoads(count => count + 1) }} /></FileWorkspace>
           )}
         </div>
 

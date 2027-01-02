@@ -39,6 +39,7 @@ A save must send the version of the content its own editor shows, or the server 
 - A silent reload that fails changes nothing on screen and sets no failure. Only the load of the file opened last may end `isItemLoading` or change the active file; a late answer for a file that was left does neither.
 - Keep the same elements around the route in `FileWorkspace` whether or not a file is open. Another element tree mounts the route again each time a load closes the file, and the new route loads it again without end.
 - `handleFlowchartChange` ignores the canvas while the flowchart's `data` is `undefined`, because the canvas also reports itself before the file is loaded.
+- A DB Client is not in the workspace: `DbClientEditorRoute` loads it and keeps its own failure, and `AppLayout` loads a second copy for the AI Assistant. "Try again" has to load both. After a change of user a failed load closes the DB Client, because what is on screen gives no access.
 
 ## A save that fails
 
