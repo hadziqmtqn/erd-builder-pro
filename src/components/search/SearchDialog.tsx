@@ -49,7 +49,7 @@ export function SearchDialog({ isOpen, onOpenChange, query, onQueryChange, filte
     items, scope: `${filter}:${text}`, state: !isOpen || hasFailed ? 'off' : isWaiting ? 'waiting' : 'ready',
     onRun: (item, isBeside) => close(isBeside && item.openBeside ? item.openBeside : item.open),
   });
-  const optionId = (item: SearchItem) => `${listId}-${item.key.replace(/[^\w-]/g, '_')}`;
+  const optionId = (item: SearchItem) => `${listId}-${encodeURIComponent(item.key)}`;
   const noteName = text.slice(0, 40);
 
   return (

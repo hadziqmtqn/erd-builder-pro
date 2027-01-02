@@ -40,14 +40,14 @@ describe('useSearchSources (ERD-014.14)', () => {
     ['diagrams', { type: 'erd' as const }], ['notes', {}], ['flowcharts', { type: 'flowchart' as const }], ['drawings', { type: 'drawings' as const }], ['db-client', { type: 'db-client' as const }],
   ])('opens a file on /%s', async (route, rest) => {
     const { files } = await sources({ files: [found('f1', rest)] });
-    files[0].open();
+    files[0].open!();
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(`/${route}/f1?pid=4`);
   });
 
   it('names a file without a Project, and opens it without one', async () => {
     const { files } = await sources({ files: [found('f1', { project: null })] });
     expect(files[0].detail).toBe('Unassigned');
-    files[0].open();
+    files[0].open!();
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/notes/f1');
   });
 
@@ -55,9 +55,10 @@ describe('useSearchSources (ERD-014.14)', () => {
     mocks.openPanes = ['notes:n1'];
     const { files } = await sources({ files: [found('e1', { type: 'erd', updatedAt: '2026-12-01' }), found('n1')], inUse: erd });
     expect(files.map(({ detail, time, isOpen }) => [detail, time, isOpen])).toEqual([['Open now', undefined, true], ['Open now', undefined, true]]);
-    files[0].open();
-    expect([mocks.navigate, mocks.requestFilePane].map(call => call.mock.calls.length)).toEqual([0, 0]);
-    files[1].open();
+    // Search only closes, so the focus goes back to the file.
+    expect(files[0].open).toBeUndefined();
+    files[1].open!();
+    expect(mocks.navigate).not.toHaveBeenCalled();
     expect(mocks.requestFilePane).toHaveBeenCalledExactlyOnceWith({ type: 'notes', uid: 'n1', title: 'n1', projectId: '4' });
   });
 
@@ -82,7 +83,7 @@ describe('useSearchSources (ERD-014.14)', () => {
     mocks.nodes = [{ id: 't1', data: { name: 'orders', columns: [1, 2] } }, { id: 't2', data: { name: 'users', columns: [1] } }];
     const { tables, tablesTitle } = await sources({ inUse: erd });
     expect([tablesTitle, ...tables.map(({ name, detail }) => `${name}: ${detail}`)]).toEqual(['Tables in Shop schema', 'orders: 2 columns', 'users: 1 column']);
-    tables[1].open();
+    tables[1].open!();
     expect(mocks.goToTable).toHaveBeenCalledExactlyOnceWith({ file: 'erd:e1', table: 't2' });
   });
 
@@ -97,7 +98,7 @@ describe('useSearchSources (ERD-014.14)', () => {
   it('lists the tables of a DB Client by their names', async () => {
     mocks.schema = { schema: [{ table_name: 'orders', columns: [1] }] };
     const { tables } = await sources({ inUse: { ...erd, type: 'db-client', databaseId: 9 } });
-    tables[0].open();
+    tables[0].open!();
     expect(mocks.goToTable).toHaveBeenCalledExactlyOnceWith({ file: 'db-client:e1', table: 'orders' });
   });
 
@@ -108,7 +109,7 @@ describe('useSearchSources (ERD-014.14)', () => {
     expect(await names()).toEqual(expect.arrayContaining(['AI Configuration', 'Database Backup', 'Team', 'Users']));
     mocks.access = { ...mocks.access, isDesktopApp: true };
     expect(await names()).not.toEqual(expect.arrayContaining(['Users']));
-    (await sources()).settings.find(({ name }) => name === 'Keymap')!.open();
+    (await sources()).settings.find(({ name }) => name === 'Keymap')!.open!();
     expect(mocks.workspace.setSettingsTab).toHaveBeenCalledExactlyOnceWith('keymap');
     expect(mocks.workspace.setIsSettingsOpen).toHaveBeenCalledExactlyOnceWith(true);
   });
@@ -117,7 +118,7 @@ describe('useSearchSources (ERD-014.14)', () => {
     const onCreate = vi.fn();
     const { create } = await sources({ onCreate });
     expect(create.map(({ name, detail }) => [name, detail])).toEqual([['New ERD', 'In Shop'], ['New note', 'In Shop']]);
-    create[1].open();
+    create[1].open!();
     expect(onCreate).toHaveBeenCalledExactlyOnceWith('notes', 'Untitled note');
   });
 });

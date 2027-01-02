@@ -22,7 +22,8 @@ export interface SearchItem {
   time?: string;
   /** Other words for the same thing. They count from the second letter. */
   words?: string;
-  open: () => void;
+  /** Left out for the file in use: Search only closes, and the focus goes back to where it was. */
+  open?: () => void;
   /** Left out when it cannot be opened beside the file in use. */
   openBeside?: () => void;
 }

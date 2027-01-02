@@ -57,7 +57,7 @@ export function useSearchSources({ answer, isOpen, inUse, newIn, newTypes, onCre
       key: fileKey(file), type, name, icon: FILE_TYPE_LOOK[type].icon, iconColor: FILE_TYPE_LOOK[type].color, isOpen: isShown,
       detail: isShown ? 'Open now' : project?.name ?? 'Unassigned',
       time: isShown ? undefined : shortFileTime(file.updatedAt),
-      open: () => { if (!isShown) navigate(fileUrl(file)); else if (!isInUse && pane) requestFilePane(pane); },
+      open: isInUse ? undefined : () => { if (!isShown) navigate(fileUrl(file)); else if (pane) requestFilePane(pane); },
       openBeside: fitsBeside ? () => requestFilePane(pane) : undefined,
     };
   }), [answer.files, isOpen, inUse, navigate]);

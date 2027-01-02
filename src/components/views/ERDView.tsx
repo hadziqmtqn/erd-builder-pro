@@ -346,8 +346,9 @@ const ERDViewComponent = ({
   const [showChecklist, setShowChecklist] = useState(false);
   const panels = useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled: !isProductionDb, diffPending: pendingDiff !== null });
   useGoToTable(activeDiagram && !isProductionDb ? `erd:${activeDiagram.uid ?? activeDiagram.id}` : null, id => {
-    if (canEdit) { void panels.editTable(id); return; }
-    panels.openExplorer();
+    // The review of a diff hides the Explorer and blocks the table editor, so only the canvas moves then.
+    if (canEdit && !pendingDiff) { void panels.editTable(id); return; }
+    if (!pendingDiff) panels.openExplorer();
     panels.highlightTarget({ type: 'table', id });
   });
 

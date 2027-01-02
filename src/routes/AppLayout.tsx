@@ -360,7 +360,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
   };
   const createFromSearch = async (type: NewFileType, name: string) => {
     const project = newFileProject ?? await addProject('General');
-    if (project) await createFile(fileCreators, type, name, String(project.id));
+    if (project) await createFile(fileCreators, type, name, String(project.id), session?.file.projectId ?? null, navigate);
   };
 
   const discussionFileContext = useMemo(() => {
@@ -684,7 +684,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
             onOpenDbConnections={() => setIsDbConnectOpen(true)}
             onCreate={async (title, projectId) => {
               const type = NEW_FILE_TYPES.find(type => type === createDialogView);
-              return type ? createFile(fileCreators, type, title, projectId) : null;
+              return type ? createFile(fileCreators, type, title, projectId, session?.file.projectId ?? null, navigate) : null;
             }}
             onRenameSuccess={undefined}
           />
