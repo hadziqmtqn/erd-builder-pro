@@ -3,7 +3,7 @@ import { DraftType } from '../types';
 import { fakeIndexedDB } from './__tests__/fake-indexed-db';
 import { isUploadConflicted, isUploadFailing, noteConflictedUpload, noteFailedUpload } from './draft-uploads';
 import { localPersistence } from './localPersistence';
-import { forgetDraftStates, isDraftUnsent, noteDraftState } from './unsent-drafts';
+import { draftSignal, forgetDraftStates, isDraftUnsent, noteDraftState } from './unsent-drafts';
 
 const browser = fakeIndexedDB();
 const ID = 'n1';
@@ -49,6 +49,23 @@ describe('ERD-014.2 what is known about the draft of a file', () => {
     expect(isUnsent()).toBe(true);
     await writing;
     expect(isUnsent()).toBe(true);
+  });
+
+  it.each([
+    ['an upload is marked', async () => { await localPersistence.markSynced(await draft(), 2); }],
+    ['the old draft is deleted', () => localPersistence.deleteDraft(DraftType.NOTES, ID)],
+  ])('an edit that is saved while %s still has to be sent', async (_what, finish) => {
+    await save('first');
+    const states: (boolean | undefined)[] = [];
+    const stop = draftSignal.subscribe(() => states.push(isUnsent()));
+    const finishing = finish();
+    await new Promise(resolve => setImmediate(resolve));
+    const writing = save('second');
+    await Promise.all([finishing, writing]);
+    stop();
+    expect(states).not.toContain(false);
+    expect(isUnsent()).toBe(true);
+    expect((await draft()).data).toBe('second');
   });
 
   it('leaves a draft whose write began before the read', async () => {

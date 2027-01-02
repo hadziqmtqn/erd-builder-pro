@@ -39,6 +39,16 @@ export function beginDraftWrite(owner: string, type: string, id: Id): () => void
 }
 
 /**
+ * Call it before a stored draft is changed or deleted, and the function that it returns to note the result. An edit that was
+ * saved since then knows better, so the result is left out.
+ */
+export function resultOfDraft(owner: string, type: string, id: Id): (isUnsent: boolean) => void {
+  const key = keyOf(owner, type, id);
+  const write = writes.get(key);
+  return isUnsent => { if (writes.get(key) === write) noteDraftState(owner, type, id, isUnsent); };
+}
+
+/**
  * Every tab of this browser sends the drafts of all of them, but tells only itself. Call it before the pending drafts are
  * read, and the function that it returns with what was read: a file that is not among them any more was sent by another
  * tab. A file with a write since then keeps its state, because the read may have missed that draft.

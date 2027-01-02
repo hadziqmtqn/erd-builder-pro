@@ -13,7 +13,7 @@ const DB_VERSION = 3;
 import { DraftType } from '../types';
 import { draftChain, draftLineage, nextDraftTime, type DraftBase } from './draft-lineage';
 import { forgetUpload, forgetUploads } from './draft-uploads';
-import { beginDraftWrite, forgetDraftStates, isDraftUnsent, noteDraftState, noticeSentDrafts } from './unsent-drafts';
+import { beginDraftWrite, forgetDraftStates, isDraftUnsent, noteDraftState, noticeSentDrafts, resultOfDraft } from './unsent-drafts';
 
 export interface Draft {
   id: string | number;
@@ -127,16 +127,17 @@ class LocalPersistence {
     const before = isDraftUnsent(owner, type, id);
     // Before the write, so the file never counts as saved in between.
     const endWrite = beginDraftWrite(owner, type, id);
+    const noteResult = resultOfDraft(owner, type, id);
     if (sync_pending) noteDraftState(owner, type, id, true);
     try {
       await this.writeDraft(type, id, data, sync_pending, base, updated_at);
     } catch (error) {
-      if (before !== undefined) noteDraftState(owner, type, id, before);
+      if (before !== undefined) noteResult(before);
       throw error;
     } finally {
       endWrite();
     }
-    if (!sync_pending) noteDraftState(owner, type, id, false);
+    if (!sync_pending) noteResult(false);
   }
 
   private async writeDraft(type: Draft['type'], id: string | number, data: string, sync_pending: boolean, base: DraftBase | undefined, updated_at: number): Promise<void> {
@@ -179,6 +180,7 @@ class LocalPersistence {
 
   /** Rewrites the stored draft with `change` when it is `sent`, or was edited on top of it. Any other draft stays. */
   private async continueDraft(sent: Draft, change: (stored: Draft, unchanged: boolean) => Draft): Promise<Draft | null> {
+    const noteResult = resultOfDraft(currentOwner, sent.type, sent.id);
     const db = await this.init();
     const transaction = db.transaction(STORE_NAME, 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
@@ -187,7 +189,7 @@ class LocalPersistence {
     const next = change(stored, stored.updated_at === sent.updated_at);
     store.put(next);
     await transactionDone(transaction);
-    noteDraftState(currentOwner, sent.type, sent.id, next.sync_pending);
+    noteResult(next.sync_pending);
     return next;
   }
 
@@ -227,13 +229,14 @@ class LocalPersistence {
   }
 
   async deleteDraft(type: Draft['type'], id: string | number): Promise<void> {
+    const noteResult = resultOfDraft(currentOwner, type, id);
     const db = await this.init();
     const transaction = db.transaction(STORE_NAME, 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
     for (const key of this.keys(type, id)) store.delete(key);
     await transactionDone(transaction);
     for (const [owner_user_id] of this.keys(type, id)) forgetUpload({ type, id, owner_user_id });
-    noteDraftState(currentOwner, type, id, false);
+    noteResult(false);
   }
 
   /** Pending drafts that may be sent with the current session: the user's own and unowned ones. */
