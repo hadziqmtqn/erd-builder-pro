@@ -3,8 +3,6 @@ import { PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { prisma } from "../../lib/prisma.js";
 import { logger } from "../../lib/logger.js";
 import { isDesktopMode } from "../../lib/config.js";
-import { emptyTrash, fetchTrashItems } from "./service.js";
-import { isSsoAuthMode } from "../../lib/config.js";
 import { StorageConfig, buildS3Client, uploadToS3, deleteFromS3, getEnvStorageConfig, generateSignedUrl, serveFromS3, objectExists } from "../../lib/storage.js";
 import { DocumentImageBudgetError, StorageQuotaError, requestObjectDeletion, reserveUpload, resolveStorageScope, settleUpload } from "../../lib/storage-usage.js";
 import { detectUploadImageType, getStorageAssetAccess, normalizeStorageKey, requiresPrivateStorage } from "../../lib/storage-access.js";
@@ -47,30 +45,6 @@ export async function resolveStorage(userId: string): Promise<{
   }
 
   return null;
-}
-
-export async function getTrash(req: ExpressRequest, res: ExpressResponse): Promise<void> {
-  const userId = (req as any).user.id;
-  try {
-    const result = await fetchTrashItems(userId);
-    res.json(result);
-  } catch (err: any) {
-    logger.error({ err }, "Trash fetch error:");
-    res.status(500).json({ error: "Failed to fetch trash items" });
-  }
-}
-
-export async function emptyTrashHandler(req: ExpressRequest, res: ExpressResponse): Promise<void> {
-  if (!isSsoAuthMode()) {
-    res.status(404).json({ error: "Not available" });
-    return;
-  }
-  try {
-    res.json({ deleted: await emptyTrash((req as any).user.id) });
-  } catch (err: any) {
-    logger.error({ err }, "Empty trash error:");
-    res.status(500).json({ error: "Failed to empty trash" });
-  }
 }
 
 export async function testR2(req: ExpressRequest, res: ExpressResponse): Promise<void> {

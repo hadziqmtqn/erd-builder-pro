@@ -42,7 +42,7 @@ let project: any;
 const entitlement = (limits: Record<string, unknown>) => JSON.stringify({
   product_type: "cloud",
   revision: "a".repeat(64),
-  capabilities: {},
+  capabilities: { notes: true },
   limits: { max_members: 5, ai_credits: 0, ...limits },
   period_start: null,
   period_end: null,
@@ -226,18 +226,19 @@ describe.skipIf(!enabled)("CLD-010 storage accounting in an isolated PostgreSQL 
   });
 
   it("lists the active Team Trash and empties only the caller's items in that scope", async () => {
-    const { fetchTrashItems, emptyTrash } = await import("../routes/common/service.js");
+    const { listTrash } = await import("../routes/trash/list.js");
+    const { deleteItems } = await import("../routes/trash/actions.js");
     const mine = await fixture.db.note.create({ data: { uid: id(), title: "mine", projectId: project.id, userId: users.owner, isDeleted: true, deletedAt: new Date() } });
     const colleague = await fixture.db.note.create({ data: { uid: id(), title: "colleague", projectId: project.id, userId: users.member, isDeleted: true, deletedAt: new Date() } });
     const personal = await fixture.db.note.create({ data: { uid: id(), title: "personal", userId: users.owner, isDeleted: true, deletedAt: new Date() } });
     const otherProject = await fixture.db.project.create({ data: { name: "Other", teamId: otherTeamId, userId: users.owner } });
     const other = await fixture.db.note.create({ data: { uid: id(), title: "other", projectId: otherProject.id, userId: users.owner, isDeleted: true, deletedAt: new Date() } });
 
-    const teamTrash = await inTeam(() => fetchTrashItems(users.owner));
-    expect(teamTrash.notes.map((note: any) => note.id).sort()).toEqual([mine.id, colleague.id].sort());
-    const personalTrash = await runWithTeamScope({ mode: "personal", teamId: null }, () => fetchTrashItems(users.owner));
-    expect(personalTrash.notes.map((note: any) => note.id)).toEqual([personal.id]);
-    expect(await inTeam(() => emptyTrash(users.owner))).toBe(1);
+    const teamTrash = await inTeam(() => listTrash(users.owner));
+    expect(teamTrash.items.map((note: any) => note.id).sort()).toEqual([mine.id, colleague.id].sort());
+    const personalTrash = await runWithTeamScope({ mode: "personal", teamId: null }, () => listTrash(users.owner));
+    expect(personalTrash.items.map((note: any) => note.id)).toEqual([personal.id]);
+    expect((await inTeam(() => deleteItems(users.owner, teamTrash.items.filter((item) => item.lock === null).map(({ type, id }) => ({ type, id }))))).deleted).toEqual([{ type: "notes", id: mine.id }]);
     expect((await fixture.db.note.findMany()).map((note: any) => note.id).sort()).toEqual([colleague.id, personal.id, other.id].sort());
   });
 
@@ -254,6 +255,21 @@ describe.skipIf(!enabled)("CLD-010 storage accounting in an isolated PostgreSQL 
     expect((await fixture.db.note.findMany({ select: { id: true } })).map((row: any) => row.id).sort()).toEqual([recent.id, locked.id].sort());
     expect(await fixture.db.drawing.count({ where: { id: personal.id } })).toBe(0);
     expect(await fixture.db.entityChange.count()).toBe(0);
+  });
+
+  it("does not purge an ERD that is restored at that moment (ERD-014.22)", async () => {
+    const erd = await fixture.db.diagram.create({ data: { uid: id(), name: "back", userId: users.owner, isDeleted: true, deletedAt: new Date(Date.now() - 31 * DAY) } });
+    await fixture.db.entity.create({ data: { id: id(), name: "orders", x: 0, y: 0, diagramId: erd.id } });
+    const other = await pool.connect();
+    try {
+      await other.query("BEGIN");
+      await other.query(`UPDATE "${schema}"."diagrams" SET "is_deleted" = false, "deleted_at" = NULL WHERE "id" = $1`, [erd.id]);
+      const purged = maintenance.purgeExpiredTrash();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await other.query("COMMIT");
+      expect(await purged).toBe(0);
+    } finally { other.release(); }
+    expect([await fixture.db.diagram.count({ where: { id: erd.id } }), await fixture.db.entity.count({ where: { diagramId: erd.id } })]).toEqual([1, 1]);
   });
 
   it("reports storage per Team organization for telemetry without content", async () => {

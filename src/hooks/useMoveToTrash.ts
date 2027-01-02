@@ -44,7 +44,6 @@ export function useMoveToTrash() {
       return;
     }
     markTrashed(key, true);
-    void workspace.fetchTrash();
     const isSplit = pane ? pane.isSplit : Boolean(panes && panes.files.length > 1);
     if (open && pane?.isSplit) pane.close();
     else if (open && isSplit) panes!.close(open.file as PaneFile);
@@ -56,7 +55,6 @@ export function useMoveToTrash() {
         return;
       }
       markTrashed(key, false);
-      void workspace.fetchTrash();
       if (open && !isSplit && window.location.pathname === open.next) navigate(urlOf(open.file), { replace: true });
     };
     notify.success(named(name, 'moved to Trash'), { id: `trash:${key}`, action: { label: 'Undo', onClick: () => void undo() } });

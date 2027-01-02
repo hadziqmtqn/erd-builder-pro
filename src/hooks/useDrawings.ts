@@ -336,60 +336,6 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
     }
   }, []);
 
-  const restoreDrawing = async (uid: string) => {
-    if (isGuestCheck()) {
-      let drawing = await localPersistence.getResource(uid);
-      if (!drawing) {
-        const all = await localPersistence.getAllResources('drawings');
-        drawing = all.find((d: any) => matchesDrawingId(d, uid)) || null;
-      }
-      if (drawing) {
-        drawing.is_deleted = false;
-        drawing.deleted_at = undefined;
-        await localPersistence.saveResource(drawing);
-        setDrawings(prev => prev.map(d => matchesDrawingId(d, uid) ? { ...d, is_deleted: false } : d));
-        toast.success('Drawing restored locally');
-      }
-      return;
-    }
-
-    try {
-      const drawing = drawingsRef.current.find(d => matchesDrawingId(d, uid));
-      const identifier = drawing?.uid || uid;
-      const res = await apiFetch(`/api/drawings/${identifier}/restore`, { method: 'POST' });
-      if (res.ok) {
-        setDrawings(prev => prev.map(d => matchesDrawingId(d, uid) ? { ...d, is_deleted: false } : d));
-        toast.success('Drawing restored successfully');
-      }
-    } catch (err) {}
-  };
-
-  const deleteDrawingPermanent = async (uid: string) => {
-    if (isGuestCheck()) {
-      let drawing = await localPersistence.getResource(uid);
-      if (!drawing) {
-        const all = await localPersistence.getAllResources('drawings');
-        drawing = all.find((d: any) => matchesDrawingId(d, uid)) || null;
-      }
-      const resourceId = drawing ? drawing.id : uid;
-      await localPersistence.deleteResource(resourceId);
-      await localPersistence.clearDraft(DraftType.DRAWINGS, resourceId);
-      setDrawings(prev => prev.filter(d => !matchesDrawingId(d, uid)));
-      return true;
-    }
-
-    try {
-      const drawing = drawingsRef.current.find(d => matchesDrawingId(d, uid));
-      const identifier = drawing?.uid || uid;
-      const res = await apiFetch(`/api/drawings/${identifier}/permanent`, { method: 'DELETE' });
-      if (res.ok) {
-        setDrawings(prev => prev.filter(d => !matchesDrawingId(d, uid)));
-        return true;
-      }
-    } catch { /* The dialog says that nothing was deleted. */ }
-    return false;
-  };
-
   /**
    * Opens a file, or with `silent` reloads the open one. A reload keeps strokes that are newer than what it brings;
    * `keepUnsaved` keeps them even when the file was replaced, because another tab only saved it earlier than this one will.
@@ -505,8 +451,6 @@ export function useDrawings(isGuest: boolean = false, shownDocuments?: ShownDocu
     deleteDrawing,
     moveDrawingToProject,
     saveDrawing,
-    restoreDrawing,
-    deleteDrawingPermanent,
     hasMoreDrawings,
     drawingsTotal,
     duplicateDrawing,

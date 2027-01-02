@@ -29,7 +29,8 @@ export interface UseFlowchartChangeHandlerParams {
 // Return type
 // ──────────────────────────────────────────
 export interface UseFlowchartChangeHandlerReturn {
-  handleFlowchartChange: (nodesData: any[], edgesData: any[]) => void;
+  /** Gives the write of the local draft, which is false when the browser did not store it. */
+  handleFlowchartChange: (nodesData: any[], edgesData: any[]) => void | Promise<unknown>;
   /** Timeout ref for auto-save — shared with useAutoSave for flushPendingSaves */
   flowchartsSaveTimeoutRef: React.MutableRefObject<NodeJS.Timeout | null>;
   /** Drops the edit of this flowchart that is not uploaded yet */
@@ -81,6 +82,8 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
     edits.revision += 1;
     edits.loaded = null;
 
+    // Before the page has rendered this edit, a save that starts now has to find it here.
+    flowchartsRef.current = flowchartsRef.current.map(f => f === stored ? { ...f, data: dataString } : f);
     // Skip if data hasn't actually changed (prevents re-render loop)
     setFlowcharts(prev => {
       const existing = prev.find(f => String(f.id) === String(flowchartId) || (f.uid && String(f.uid) === String(flowchartId)));
@@ -97,8 +100,9 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
 
     // Write the local draft now: a reload inside the delay below used to drop the last edit (BUG-047).
     // The timer saves again with the latest title before it uploads.
+    let writing: Promise<unknown> | undefined;
     if (stored && !isFlowchartItemLoading && edits.replacing !== String(flowchartId)) {
-      edits.writing = Promise.resolve(saveFlowchart({ ...stored, data: dataString }));
+      writing = edits.writing = Promise.resolve(saveFlowchart({ ...stored, data: dataString }));
     }
 
     const save = async () => {
@@ -136,6 +140,7 @@ export function useFlowchartChangeHandler(params: UseFlowchartChangeHandlerParam
     };
     edits.waiting = String(flowchartId);
     flowchartsSaveTimeout.current = setTimeout(save, 1500);
+    return writing;
   }, [activeFlowchartId, saveFlowchart, setFlowcharts, triggerDebouncedSync, isFlowchartItemLoading, edits, broadcastMessage, isIncomingSyncRef, flowchartsRef, lastLoadedFlowchartIdRef, lastSaveCallRef, setIsLocalSaving]);
 
   const cancelPendingFlowchartSave = useCallback((id: string) => {

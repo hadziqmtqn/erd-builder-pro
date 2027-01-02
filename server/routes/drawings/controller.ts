@@ -1,14 +1,13 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { parseExpectedVersion } from "../../lib/versioned-write.js";
 import { parseSaveId } from "../../lib/last-save.js";
-import { s3Client, R2_BUCKET_NAME, isDesktopMode } from "../../lib/config.js";
+import { deleteDesktopImages } from "../../lib/desktop-images.js";
 import { handleError } from "../../lib/utils.js";
 import { resolveNewFileProjectId, resolveOwnedProjectId } from "../../lib/security.js";
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { logger } from "../../lib/logger.js";
 import { prisma } from "../../lib/prisma.js";
 import * as drawingsService from "./service.js";
-import { generateSignedUrl, getStorageClientForUser } from "../../lib/storage.js";
+import { generateSignedUrl } from "../../lib/storage.js";
 import { privateStorageKeysFromDrawingData, replacePrivateStorageUrlsInDrawingData } from "../../lib/storage-access.js";
 import { resolveStorage } from "../common/controller.js";
 import { fileAccessRole } from "../../lib/project-access.js";
@@ -130,22 +129,8 @@ export async function permanentDelete(req: ExpressRequest, res: ExpressResponse)
     const drawing = await drawingsService.getDrawingForPermanentDelete(req.params.uid, userId);
     if (!drawing) { res.status(404).json({ error: "Drawing not found" }); return; }
 
-    // Desktop and CLI only; PostgreSQL modes leave objects to background cleanup (CLD-010 S0).
-    const userStorage = await getStorageClientForUser(userId, prisma);
-    const cleanupClient = userStorage?.client ?? s3Client;
-    const cleanupBucket = userStorage?.bucketName ?? R2_BUCKET_NAME;
-    if (isDesktopMode() && drawing.data && cleanupClient && cleanupBucket) {
-      const keys = drawingsService.extractR2KeysFromDrawingData(drawing.data);
-      if (keys.length > 0) {
-        logger.info(`Deleting ${keys.length} images from storage for drawing ${req.params.uid}`);
-        await Promise.all(keys.map(key =>
-          cleanupClient!.send(new DeleteObjectCommand({ Bucket: cleanupBucket as string, Key: key }))
-            .catch(err => logger.error({ err }, `Failed to delete storage object ${key}`))
-        ));
-      }
-    }
-
     await drawingsService.permanentDeleteDrawing(Number(drawing.id));
+    await deleteDesktopImages(userId, drawingsService.extractR2KeysFromDrawingData(drawing.data ?? ""));
     res.json({ success: true });
   } catch (err: any) {
     handleError(res, err, "Failed to permanently delete drawing");

@@ -1,9 +1,10 @@
-import React, { useState, memo, useMemo, createContext, useContext } from 'react';
+import { createContext, Fragment, memo, useContext, useMemo } from 'react';
 import { Handle, Position, NodeResizer } from '@xyflow/react';
 import { MessageSquare, Trash2 } from 'lucide-react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { CommentMarker, OPEN_COMMENT_EVENT } from '@/components/diagram/ERDComments';
-import { DEFAULT_FLOWCHART_COLOR } from './flowchart/flowchartColors';
+import { symbolInk } from './flowchart/flowchartConstants';
+import { FlowchartShapeBody } from './flowchart/FlowchartShapeBody';
 
 export type FlowchartShape = 'rectangle' | 'oval' | 'diamond' | 'parallelogram' | 'database' | 'document' | 'cloud' | 'circle';
 
@@ -16,19 +17,20 @@ export interface FlowchartNodeData extends Record<string, unknown> {
   _commentsEnabled?: boolean;
   /** View-only file: no resize handles (DATA-004). */
   _readOnly?: boolean;
+  /** The panel shows this symbol. */
+  _isOpen?: boolean;
 }
 
 /** Actions the canvas offers from a symbol's context menu; absent on view-only canvases. */
 export const FlowchartNodeActions = createContext<{ requestDelete?: (id: string) => void }>({});
 
-const FlowchartNode = ({ data, id, selected }: { data: FlowchartNodeData, id: string, selected?: boolean }) => {
-  const [isHovered, setIsHovered] = useState(false);
+const SIDES = [['top', Position.Top], ['bottom', Position.Bottom], ['right', Position.Right], ['left', Position.Left]] as const;
+/** The dots to draw a connector from, see `src/index.css`. */
+const HANDLE = 'flowchart-handle';
+
+const FlowchartNode = ({ data, id, selected, isConnectable }: { data: FlowchartNodeData, id: string, selected?: boolean, isConnectable?: boolean }) => {
   const { requestDelete } = useContext(FlowchartNodeActions);
-  const displayColor = !data.color || data.color === DEFAULT_FLOWCHART_COLOR
-    ? 'var(--flowchart-node-border)'
-    : data.color;
-  
-  const handleClasses = "!w-1.5 !h-1.5 !bg-[var(--flowchart-node-handle)] !border-none opacity-0 group-hover:opacity-100 transition-opacity z-20 cursor-crosshair";
+  const ink = symbolInk(data.color);
 
   // Different padding/width based on shape to ensure text doesn't overflow
   const containerClasses = useMemo(() => {
@@ -61,130 +63,14 @@ const FlowchartNode = ({ data, id, selected }: { data: FlowchartNodeData, id: st
     }
   }, [data.shape]);
 
-  const shapeBackground = useMemo(() => {
-    const baseStyle: React.CSSProperties = {
-      background: 'var(--flowchart-node-fill)',
-      borderColor: displayColor,
-      borderWidth: '1.5px',
-      borderStyle: 'solid',
-      boxShadow: 'none',
-      transition: 'border-color 150ms ease, background-color 150ms ease',
-    };
-
-    const svgFill = 'var(--flowchart-node-fill)';
-    const svgStroke = displayColor;
-    const svgStrokeWidth = '1.5';
-
-    const pathStyle: React.CSSProperties = {
-      filter: 'none',
-      transition: 'stroke 150ms ease, fill 150ms ease',
-    };
-
-    switch (data.shape) {
-      case 'diamond':
-        return (
-          <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <path 
-              d="M50,2 L98,50 L50,98 L2,50 Z" 
-              fill={svgFill} 
-              stroke={svgStroke} 
-              strokeWidth={svgStrokeWidth} 
-              vectorEffect="non-scaling-stroke"
-              strokeLinejoin="round"
-              style={pathStyle}
-            />
-          </svg>
-        );
-      case 'parallelogram':
-        return (
-          <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <path 
-              d="M20,2 L98,2 L80,98 L2,98 Z" 
-              fill={svgFill} 
-              stroke={svgStroke} 
-              strokeWidth={svgStrokeWidth} 
-              vectorEffect="non-scaling-stroke"
-              strokeLinejoin="round"
-              style={pathStyle}
-            />
-          </svg>
-        );
-      case 'oval':
-        return <div className="absolute inset-0 pointer-events-none" style={{ ...baseStyle, borderRadius: 50 }} />;
-      case 'circle':
-        return (
-          <div 
-            className="absolute inset-0 rounded-full pointer-events-none flex items-center justify-center" 
-            style={baseStyle}
-          />
-        );
-      case 'database':
-        return (
-          <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <path 
-              d="M2,15 L2,85 C2,95 98,95 98,85 L98,15" 
-              fill={svgFill} 
-              stroke={svgStroke} 
-              strokeWidth={svgStrokeWidth} 
-              vectorEffect="non-scaling-stroke"
-              strokeLinejoin="round"
-              style={pathStyle}
-            />
-            <path 
-              d="M2,15 C2,5 98,5 98,15 C98,25 2,25 2,15 Z" 
-              fill="var(--flowchart-node-fill-muted)"
-              stroke={svgStroke} 
-              strokeWidth={svgStrokeWidth} 
-              vectorEffect="non-scaling-stroke"
-            />
-            <path d="M2,50 C2,60 98,60 98,50" fill="none" stroke={svgStroke} strokeWidth={svgStrokeWidth} vectorEffect="non-scaling-stroke" opacity="0.3" />
-          </svg>
-        );
-      case 'document':
-        return (
-          <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <path 
-              d="M2,2 L70,2 L98,30 L98,85 C98,93 90,98 85,98 L15,98 C7,98 2,93 2,85 Z" 
-              fill={svgFill} 
-              stroke={svgStroke} 
-              strokeWidth={svgStrokeWidth} 
-              vectorEffect="non-scaling-stroke"
-              strokeLinejoin="round" 
-              style={pathStyle}
-            />
-            <path d="M70,2 V30 H98" fill="none" stroke={svgStroke} strokeWidth={svgStrokeWidth} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-          </svg>
-        );
-      case 'cloud':
-        return (
-          <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <path 
-              d="M20,80 C5,80 5,60 15,50 C10,20 40,15 55,25 C65,5 95,10 95,40 C105,50 105,80 80,80 Z" 
-              fill={svgFill} 
-              stroke={svgStroke} 
-              strokeWidth={svgStrokeWidth} 
-              vectorEffect="non-scaling-stroke"
-              strokeLinecap="round" 
-              strokeLinejoin="round" 
-              style={pathStyle}
-            />
-          </svg>
-        );
-      case 'rectangle':
-      default:
-        return <div className="absolute inset-0 rounded-md pointer-events-none" style={baseStyle} />;
-    }
-  }, [data.shape, displayColor]);
-
   const content = (
     <div 
       className={`relative group flex h-full w-full items-center justify-center cursor-pointer ${containerClasses}`}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       style={{ aspectRatio: data.shape === 'circle' ? '1 / 1' : 'auto' }}
     >
+      {/* Always a boolean: React Flow shows the frame when it gets `undefined`, as in the export preview. */}
       <NodeResizer 
-        isVisible={!data._readOnly && (selected || isHovered)} 
+        isVisible={Boolean(!data._readOnly && (selected || data._isOpen))}
         keepAspectRatio={data.shape === 'circle'}
         minWidth={minDimensions.width}
         minHeight={minDimensions.height}
@@ -193,33 +79,27 @@ const FlowchartNode = ({ data, id, selected }: { data: FlowchartNodeData, id: st
           height: 8, 
           borderRadius: 0, 
           backgroundColor: 'var(--flowchart-node-handle)',
-          border: `1.5px solid ${displayColor}`,
+          border: `1.5px solid ${ink}`,
           zIndex: 50
         }}
-        lineStyle={{ border: `1px dashed ${displayColor}` }}
+        lineStyle={{ border: `1px dashed ${ink}` }}
       />
       
-      {/* Background Shape */}
-      {shapeBackground}
+      <FlowchartShapeBody shape={data.shape} color={data.color} />
 
-      {/* Above the resize handles (z-50) that share this corner, or they take the click and open Symbol Properties. */}
+      {/* Above the resize handles (z-50) that share this corner, or they take the click and open its editor. */}
       {data._commentsEnabled && <div className="absolute -right-2 -top-2 z-60">
         <CommentMarker anchor={{ type: 'shape', id }} />
       </div>}
 
-      {/* Universal Handles: All 4 directions support both incoming and outgoing connections */}
-      <Handle id="top" type="target" position={Position.Top} className={handleClasses} />
-      <Handle id="top" type="source" position={Position.Top} className={handleClasses} />
-      
-      <Handle id="bottom" type="target" position={Position.Bottom} className={handleClasses} />
-      <Handle id="bottom" type="source" position={Position.Bottom} className={handleClasses} />
-      
-      <Handle id="right" type="target" position={Position.Right} className={handleClasses} />
-      <Handle id="right" type="source" position={Position.Right} className={handleClasses} />
-      
-      <Handle id="left" type="target" position={Position.Left} className={handleClasses} />
-      <Handle id="left" type="source" position={Position.Left} className={handleClasses} />
-      
+      {/* Every side can start a connector and receive one. */}
+      {SIDES.map(([side, position]) => (
+        <Fragment key={side}>
+          <Handle id={side} type="target" position={position} isConnectable={isConnectable} className={HANDLE} />
+          <Handle id={side} type="source" position={position} isConnectable={isConnectable} className={HANDLE} />
+        </Fragment>
+      ))}
+
       {/* Label Container: breaks long text and restricts it from touching edges */}
       <div className="relative z-10 text-center text-sm font-semibold text-foreground wrap-break-word whitespace-pre-wrap max-w-full flex-1">
         {data.label}
@@ -242,7 +122,7 @@ const FlowchartNode = ({ data, id, selected }: { data: FlowchartNodeData, id: st
       <ContextMenuContent className="min-w-36" positionerClassName="z-[210]">
         {data._commentsEnabled && (
           <ContextMenuItem onClick={(e) => {
-            // The menu is portaled, but React still bubbles the click to the node, which would open Symbol Properties.
+            // The menu is portaled, but React still bubbles the click to the node, which would open its editor.
             e.preventDefault();
             e.stopPropagation();
             window.dispatchEvent(new CustomEvent(OPEN_COMMENT_EVENT, { detail: { type: "shape", id } }));

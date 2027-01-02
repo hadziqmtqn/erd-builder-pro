@@ -34,7 +34,8 @@ export interface UseAutoSaveParams {
   /** Also turns the "Saving" state off, once no stroke waits (`useDrawingChangeHandler`). */
   saveDrawing: (drawing: any) => Promise<boolean>;
   activeFlowchartId: any;
-  flowcharts: any[];
+  /** The newest content, also of an edit that the page has not rendered yet. */
+  flowchartsRef: { current: any[] };
   saveFlowchart: (flowchart: any) => Promise<any>;
   // For flushPendingSaves
   flowchartsSaveTimeoutRef: { current: NodeJS.Timeout | null };
@@ -56,7 +57,7 @@ export function useAutoSave(params: UseAutoSaveParams) {
     isRefreshing, isERDItemLoading,
     activeNoteUid, notes, saveNote,
     activeDrawingId, drawings, saveDrawing,
-    activeFlowchartId, flowcharts, saveFlowchart,
+    activeFlowchartId, flowchartsRef, saveFlowchart,
     flowchartsSaveTimeoutRef, flowchartEdits,
     syncDrafts,
   } = params;
@@ -97,7 +98,7 @@ export function useAutoSave(params: UseAutoSaveParams) {
             saveDrawing(d).then(isSaved => { if (isSaved) triggerDebouncedSync(); });
           }
         } else if (view === 'flowchart' && activeFlowchartId) {
-          const f = flowcharts.find(f => String(f.id) === String(activeFlowchartId) || (f.uid && String(f.uid) === String(activeFlowchartId)));
+          const f = flowchartsRef.current.find(f => String(f.id) === String(activeFlowchartId) || (f.uid && String(f.uid) === String(activeFlowchartId)));
           if (f) {
             saveFlowchart(f).then(isSaved => {
               setIsLocalSaving(false);
@@ -114,7 +115,7 @@ export function useAutoSave(params: UseAutoSaveParams) {
   }, [
     view, activeDiagramId, activeNoteUid, activeDrawingId, activeFlowchartId,
     nodes, edges, saveDiagram, saveNote, saveDrawing, saveFlowchart,
-    triggerDebouncedSync, notes, drawings, flowcharts,
+    triggerDebouncedSync, notes, drawings, flowchartsRef,
     isLocalSavingRef, setIsLocalSaving, viewportRef,
   ]);
 
@@ -219,7 +220,7 @@ export function useAutoSave(params: UseAutoSaveParams) {
   async function flushFlowchart(id: string | number) {
     const timer = flowchartsSaveTimeoutRef.current;
     if (timer) clearTimeout(timer);
-    const f = flowcharts.find(f => String(f.id) === String(id) || (f.uid && String(f.uid) === String(id)));
+    const f = flowchartsRef.current.find(f => String(f.id) === String(id) || (f.uid && String(f.uid) === String(id)));
     if (f && !await saveFlowchart(f)) {
       // Its edit waits for `FailedSaves` now, not for a timer (BUG-200).
       if (flowchartsSaveTimeoutRef.current === timer) flowchartsSaveTimeoutRef.current = null;

@@ -1,14 +1,12 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { parseExpectedVersion } from "../../lib/versioned-write.js";
 import { parseSaveId } from "../../lib/last-save.js";
-import { s3Client, R2_BUCKET_NAME, isDesktopMode } from "../../lib/config.js";
+import { deleteDesktopImages } from "../../lib/desktop-images.js";
 import { handleError } from "../../lib/utils.js";
 import { resolveNewFileProjectId, resolveOwnedProjectId } from "../../lib/security.js";
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { logger } from "../../lib/logger.js";
 import { prisma } from "../../lib/prisma.js";
 import * as notesService from "./service.js";
-import { getStorageClientForUser } from "../../lib/storage.js";
 import { generateSignedUrl } from "../../lib/storage.js";
 import { privateStorageKeysFromMarkup, replacePrivateStorageUrls } from "../../lib/storage-access.js";
 import { resolveStorage } from "../common/controller.js";
@@ -141,20 +139,8 @@ export async function permanentDelete(req: ExpressRequest, res: ExpressResponse)
     const note = await notesService.getNoteForPermanentDelete(req.params.uid, userId);
     if (!note) { res.status(404).json({ error: "Note not found" }); return; }
 
-    // Desktop and CLI own their bucket and share nothing, so they still delete images here;
-    // PostgreSQL modes leave objects to background cleanup because other documents may still use them (CLD-010 S0).
-    const userStorage = await getStorageClientForUser(userId, prisma);
-    const cleanupClient = userStorage?.client ?? s3Client;
-    const cleanupBucket = userStorage?.bucketName ?? R2_BUCKET_NAME;
-    if (isDesktopMode() && note.content && cleanupClient && cleanupBucket) {
-      const keys = notesService.extractR2KeysFromContent(note.content);
-      await Promise.all(keys.map(key =>
-        cleanupClient!.send(new DeleteObjectCommand({ Bucket: cleanupBucket as string, Key: key }))
-          .catch(err => logger.error({ err }, "Failed to delete image from storage during note deletion:"))
-      ));
-    }
-
     await notesService.permanentDeleteNote(Number(note.id));
+    await deleteDesktopImages(userId, notesService.extractR2KeysFromContent(note.content ?? ""));
     res.json({ success: true });
   } catch (err: any) {
     handleError(res, err, "Failed to permanently delete note");

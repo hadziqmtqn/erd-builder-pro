@@ -36,6 +36,13 @@ describe('BUG-015 Flowchart history shortcuts', () => {
     expect(undo).toHaveBeenCalledOnce();
   });
 
+  it('also supports Ctrl+Y for Redo, as in an ERD', () => {
+    const { handle } = setup();
+    handle(key({ key: 'y', ctrlKey: true, metaKey: false }));
+    expect(redo).toHaveBeenCalledOnce();
+    expect(undo).not.toHaveBeenCalled();
+  });
+
   it('does not register shortcuts when read-only, loading, or a canvas dialog is open', () => {
     setup(false);
     expect(add).not.toHaveBeenCalled();
@@ -61,7 +68,7 @@ describe('BUG-015 Flowchart history shortcuts', () => {
     expect(undo).not.toHaveBeenCalled();
     expect(redo).not.toHaveBeenCalled();
   });
-  it.each([{ ctrlKey: false }, { altKey: true }, { isComposing: true }, { defaultPrevented: true }, { key: 'y' }])('ignores unrelated or consumed shortcuts: %j', overrides => {
+  it.each([{ ctrlKey: false }, { altKey: true }, { isComposing: true }, { defaultPrevented: true }, { key: 'y', ctrlKey: false, metaKey: true }])('ignores unrelated or consumed shortcuts: %j', overrides => {
     const { handle } = setup();
     const event = key(overrides);
     handle(event);

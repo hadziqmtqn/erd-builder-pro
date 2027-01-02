@@ -8,7 +8,7 @@ const kinds = {
     read: (file: any) => describeTables(file.entities), shown: () => describeTables(page.tables) },
   Note: { uid: 'plan', trash: () => step(() => { void page.workspace.deleteNote('plan').catch(() => {}); }), type: 'notes', path: '/notes/plan', edited: '<p>New</p>', edit: () => step(() => page.workspace.handleNoteChange('<p>New</p>')),
     read: (file: any) => file.content, shown: () => page.workspace.activeNote?.content },
-  Flowchart: { uid: 'flow', trash: () => step(() => { void page.workspace.deleteFlowchart('flow').catch(() => {}); }), type: 'flowchart', path: '/flowcharts/flow', edited: flow, edit: () => step(() => page.workspace.handleFlowchartChange([{ id: 'start' }], [])),
+  Flowchart: { uid: 'flow', trash: () => step(() => { void page.workspace.deleteFlowchart('flow').catch(() => {}); }), type: 'flowchart', path: '/flowcharts/flow', edited: flow, edit: () => step(() => { void page.workspace.handleFlowchartChange([{ id: 'start' }], []); }),
     read: (file: any) => file.data, shown: () => page.workspace.activeFlowchart?.data },
   Drawing: { uid: 'sketch', trash: () => step(() => { void page.workspace.deleteDrawing('sketch').catch(() => {}); }), type: 'drawings', path: '/drawings/sketch', edited: sketch, edit: () => step(() => page.workspace.handleDrawingChange(sketch)),
     read: (file: any) => file.data, shown: () => page.workspace.activeDrawing?.data },

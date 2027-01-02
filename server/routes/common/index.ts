@@ -22,8 +22,6 @@ const upload = multer({
 
 const router = Router();
 
-router.get("/trash", authenticate, ctrl.getTrash);
-router.delete("/trash", authenticate, ctrl.emptyTrashHandler);
 router.get("/test-r2", authenticate, ctrl.testR2);
 router.post("/upload", authenticate, upload.single("image"), validate(uploadSchema), ctrl.uploadFile);
 router.delete("/upload", authenticate, validate(deleteUploadSchema), ctrl.deleteFile);

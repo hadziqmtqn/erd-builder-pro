@@ -1,29 +1,30 @@
 import { DEFAULT_FLOWCHART_COLOR } from './flowchartColors';
+import type { FlowchartShape } from '../FlowchartNode';
 
-export const COLOR_PALETTE = [
-  DEFAULT_FLOWCHART_COLOR, '#6366f1', '#8b5cf6', '#ef4444', '#eab308',
-  '#22c55e', '#a855f7', '#ec4899', '#0ea5e9'
+/** The symbols of a flowchart, by what they mean. The size is the one a new symbol gets. */
+export const SYMBOL_SHAPES: { shape: FlowchartShape; name: string; width: number; height: number }[] = [
+  { shape: 'rectangle', name: 'Process', width: 140, height: 80 },
+  { shape: 'oval', name: 'Start or end', width: 174, height: 80 },
+  { shape: 'diamond', name: 'Decision', width: 130, height: 130 },
+  { shape: 'parallelogram', name: 'Input or output', width: 206, height: 80 },
+  { shape: 'database', name: 'Database', width: 140, height: 100 },
+  { shape: 'document', name: 'Document', width: 140, height: 90 },
+  { shape: 'cloud', name: 'External system', width: 194, height: 90 },
+  { shape: 'circle', name: 'Connector', width: 110, height: 110 },
+];
+/** A shape that this version does not know is drawn as a rectangle. */
+export const symbolShape = (shape: string | undefined) => SYMBOL_SHAPES.find(item => item.shape === shape) ?? SYMBOL_SHAPES[0];
+
+export const SYMBOL_COLORS = [
+  { name: 'Default', color: DEFAULT_FLOWCHART_COLOR },
+  { name: 'Indigo', color: '#6366f1' },
+  { name: 'Violet', color: '#8b5cf6' },
+  { name: 'Pink', color: '#ec4899' },
+  { name: 'Blue', color: '#0ea5e9' },
+  { name: 'Green', color: '#22c55e' },
+  { name: 'Yellow', color: '#eab308' },
+  { name: 'Red', color: '#ef4444' },
 ];
 
-export const SHAPE_LABELS: Record<string, string> = {
-  rectangle: 'Rectangle (Process)',
-  oval: 'Oval (Start/End)',
-  diamond: 'Diamond (Decision)',
-  parallelogram: 'Parallelogram (Input/Output)',
-  database: 'Cylinder (Database)',
-  document: 'Document',
-  cloud: 'Cloud (External System)',
-  circle: 'Circle (Connector)'
-};
-
-export const LINE_STYLE_LABELS: Record<string, string> = {
-  solid: 'Solid Line',
-  dashed: 'Dashed Line'
-};
-
-export const ARROW_STYLE_LABELS: Record<string, string> = {
-  end: 'Arrow at End',
-  start: 'Arrow at Start (Reverse)',
-  both: 'Arrows Both Ends',
-  none: 'No Arrows (Line only)'
-};
+/** The color a symbol is drawn in. The default one follows the theme. */
+export const symbolInk = (color: string | undefined) => !color || color === DEFAULT_FLOWCHART_COLOR ? 'var(--flowchart-node-border)' : color;

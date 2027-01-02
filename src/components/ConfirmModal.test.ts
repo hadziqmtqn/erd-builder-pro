@@ -7,7 +7,7 @@ import { AlertDialogAction, AlertDialogCancel } from '@/components/ui/alert-dial
 import { Alert } from '@/components/ui/alert';
 import { elements, run, step, text } from '@/lib/testing-react';
 import ConfirmModal from './ConfirmModal';
-import { DeleteForeverDialog, MoveProjectToTrashDialog } from './modals/TrashDialogs';
+import { MoveProjectToTrashDialog } from './modals/TrashDialogs';
 
 type Props = Parameters<typeof ConfirmModal>[0];
 async function open(props: Partial<Props>) {
@@ -79,12 +79,5 @@ describe('ERD-014.2 Trash dialogs', () => {
     expect(onMove).toHaveBeenLastCalledWith(7);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(text(toast.success.mock.calls[0][0])).toBe('Billing moved to Trash');
-  });
-
-  it.each([[false, 'this server'], [true, 'this browser']])('names what is deleted forever, as a guest: %s', (isGuest, where) => {
-    const dialog = (item: { type: string; name?: string }) => DeleteForeverDialog({ item, isOpen: true, isGuest, onDelete: vi.fn(), onClose: vi.fn() }).props;
-    expect(dialog({ type: 'notes', name: 'Plan' })).toMatchObject({ title: 'Delete Plan forever?', message: `It is removed from ${where} and cannot be restored.` });
-    expect(dialog({ type: 'project', name: 'Billing' }).message).toBe(`The project and every note, ERD, drawing and flowchart in it are removed from ${where} and cannot be restored.`);
-    expect(dialog({ type: 'erd' }).title).toBe('Delete this ERD forever?');
   });
 });

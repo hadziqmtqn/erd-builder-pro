@@ -29,7 +29,6 @@ import { PlaygroundBanner } from '@/components/PlaygroundBanner';
 import { McpApprovalPrompt } from '@/components/mcp/McpApprovalPrompt';
 import { TrialSurveyPanel } from '@/components/TrialSurveyPanel';
 import { NotificationBell } from '@/components/NotificationBell';
-import { DeleteForeverDialog } from '@/components/modals/TrashDialogs';
 import { RenameDocumentDialog } from '@/components/modals/RenameDocumentDialog';
 import { DuplicateDocumentDialog } from '@/components/modals/DuplicateDocumentDialog';
 import { ImportSQLModal } from '@/components/modals/ImportSQLModal';
@@ -171,16 +170,14 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     handleSidebarDiagramCreate, handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate,
     isRenameDialogOpen, setIsRenameDialogOpen,
     isDuplicateDialogOpen, setIsDuplicateDialogOpen,
-    isPermanentDeleteConfirmOpen, setIsPermanentDeleteConfirmOpen,
     isImportNoteModalOpen, setIsImportNoteModalOpen,
     isExportNoteModalOpen, setIsExportNoteModalOpen,
     newName, setNewName, renameProjectId, setRenameProjectId,
     duplicateName, setDuplicateName,
-    itemToDelete,
     createDialogOpen, setCreateDialogOpen,
     createDialogView, setCreateDialogView,
     editDialogNote, setEditDialogNote,
-    executeDuplicate, confirmPermanentDelete,
+    executeDuplicate,
     handleEdgeUpdate: handleEdgeUpdate2,
     handleEdgeFlip: handleEdgeFlip2,
     breadcrumbLabel,
@@ -648,9 +645,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
         {user?.isSso && teamState.activeTeamId && !isPublicView && <TrialSurveyPanel teamId={teamState.activeTeamId} />}
 
         {!isPublicView && !isGuest && <McpApprovalPrompt />}
-
-        <DeleteForeverDialog item={itemToDelete} isOpen={isPermanentDeleteConfirmOpen} isGuest={isGuest}
-          onDelete={confirmPermanentDelete} onClose={() => setIsPermanentDeleteConfirmOpen(false)} />
 
         {!isPublicView && (
           <RenameDocumentDialog

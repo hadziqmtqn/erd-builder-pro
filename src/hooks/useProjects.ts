@@ -188,7 +188,8 @@ export function useProjects(isGuest: boolean = false) {
         const types = ['erd', 'notes', 'drawings', 'flowchart'];
         for (const type of types) {
           const items = await localPersistence.getAllResources(type);
-          const projectItems = items.filter(item => String(item.project_id) === String(id));
+          // A file that is already in the Trash keeps its own moment, so it does not come back with the Project (ERD-014.22).
+          const projectItems = items.filter(item => !item.is_deleted && String(item.project_id) === String(id));
           for (const item of projectItems) {
             item.is_deleted = true;
             item.deleted_at = deleted_at;
@@ -209,52 +210,6 @@ export function useProjects(isGuest: boolean = false) {
     return true;
   };
 
-  const restoreProject = async (id: number | string) => {
-    if (isGuestCheck()) {
-      const project = await localPersistence.getResource(id);
-      if (project) {
-        project.is_deleted = false;
-        project.deleted_at = undefined;
-        await localPersistence.saveResource(project);
-
-        // Cascading restore for local resources
-        const types = ['erd', 'notes', 'drawings', 'flowchart'];
-        for (const type of types) {
-          const items = await localPersistence.getAllResources(type);
-          const projectItems = items.filter(item => String(item.project_id) === String(id));
-          for (const item of projectItems) {
-            item.is_deleted = false;
-            item.deleted_at = undefined;
-            await localPersistence.saveResource(item);
-          }
-        }
-
-        fetchProjects();
-        toast.success('Project and its items restored locally');
-      }
-      return;
-    }
-    const answer = await requestProject(`/api/projects/${id}/restore`, 'POST', 'Could not restore the Project. Please try again.');
-    if (answer !== true) {
-      toast.error(answer);
-      return;
-    }
-    fetchProjects();
-  };
-
-  const deleteProjectPermanent = async (id: number | string): Promise<true | string> => {
-    if (isGuestCheck()) {
-      await deleteGuestProjectFiles(id);
-      await localPersistence.deleteResource(id);
-      setProjects(prev => prev.filter(p => p.id !== id));
-      return true;
-    }
-    const answer = await requestProject(`/api/projects/${id}/permanent`, 'DELETE', 'The server did not answer. Try again.');
-    if (answer !== true) return answer;
-    setProjects(prev => prev.filter(p => p.id !== id));
-    return true;
-  };
-
   return {
     projects,
     setProjects,
@@ -266,8 +221,6 @@ export function useProjects(isGuest: boolean = false) {
     createProject,
     updateProject,
     deleteProject,
-    restoreProject,
-    deleteProjectPermanent,
     hasMoreProjects,
     projectsTotal,
     isLoading

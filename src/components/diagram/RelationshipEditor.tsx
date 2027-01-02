@@ -61,7 +61,7 @@ export function RelationshipEditor({ edge, nodes, actions, onOpenTable, onBack, 
 interface End { table: Entity; column?: Column }
 
 /** Enter and Esc save the text. Esc also leaves the field. */
-const leaveOnKeys = (event: KeyboardEvent<HTMLInputElement>) => {
+export const leaveOnKeys = (event: KeyboardEvent<HTMLInputElement>) => {
   if (event.nativeEvent.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
   event.preventDefault();
   event.stopPropagation();

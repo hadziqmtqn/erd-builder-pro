@@ -232,10 +232,15 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 
 ## Flowchart Architecture
 
+### Panel and edits (ERD-014.8)
+- `FlowchartView` only puts the parts together. `useFlowchartContent` loads and saves the canvas and holds its Undo history, `useFlowchartEdits` has every edit that is not a drag, `useFlowchartPanels` says what the panel shows.
+- An edit goes through `content.apply`: one step of Undo, and saved at once from the refs. The editor in the panel sends text that is still being typed while the file closes, when nothing renders anymore. That text waits in `waitingTableEditRef`, as in the table editor (BUG-188). `handleFlowchartChange` puts the edit in `flowchartsRef` at once for the same reason.
+- React Flow's `selected` is only for symbols marked with Shift+drag or Move group. The symbol in the panel has `_isOpen` in the data that is drawn, or dragging another symbol would move it too. Data that starts with `_` is added by `useStyledFlowchart` and never saved.
+
 ### Section/Group Feature
 - Start nodes have "Group Title" — stored as `section` in node data.
 - `groupId` auto-generated (`grp_quickstart`). AI context groups symbols by section via BFS from Start.
-- Delete Group: deletes all nodes sharing same `section`. Move Group: BFS selects all member nodes → multi-drag.
+- Delete group and Move group take every symbol that can be reached from the ones with the title (`groupMembers`).
 
 ### AI Content
 - `MAX_AI_NODES = 60`, `MAX_AI_EDGES = 120` — hard limits.
@@ -247,7 +252,7 @@ CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used i
 ### Drag Performance
 - Position changes NOT blocked during drag (matched ERD pattern). Only filter `select` changes.
 - `setActionContextData` debounced 500ms during drag — prevents heavy syntax highlighting re-renders.
-- `emptySetRef` for stable Set reference — prevents unnecessary `memoizedNodes` recompute.
+- `useStyledFlowchart` keeps the drawn object of every symbol that did not change, so a drag makes a new one only for the symbol that moves.
 
 ## DB Mode Detection
 
@@ -310,6 +315,14 @@ Local web development uses `npm run dev:pg:local` and `npm run test:pg`. `DB_VAR
 
 - A PostgreSQL constraint name is unique per table only. Read keys from `pg_constraint` by table id, never by name from `information_schema`, and look them up per table: a CTE with the keys of every table is read again for each table.
 - The column form sends the foreign key of its column with every save. `foreignKeyStatements` (`structure-foreign-key.ts`) leaves one that did not change alone, refuses to change one over several columns, and keeps a replaced one `DEFERRABLE`.
+
+## Trash (ERD-014.22)
+
+- A file belongs to the deletion of its Project when both have the same `deletedAt`. So `softDeleteProject` writes one moment, only to files that are not in the Trash yet, and `restoreProject` brings back only files with that moment. The same rule is in IndexedDB for Guests (`src/lib/guest-trash.ts`).
+- `/api/trash` (`server/routes/trash/`) lists, restores, undoes and deletes in every mode. The server decides for each item whether it belongs to the user in the active workspace; anything else is `not_found`. Empty Trash sends the items that its question named, never a moment: Undo gives an item its old moment back, so a moment cannot say what the user has seen.
+- Whatever deletes an item of the Trash for good calls `holdInTrash` (`server/lib/hold-in-trash.ts`) first in its transaction, before it removes related rows. Without it a restore at the same moment loses the file.
+- Undo is all or nothing. It is refused when an item has changed since.
+- Only one file restored alone sends `file.restored`; several files or a Project send nothing.
 
 ## Public Share Links (BUG-142)
 

@@ -3,6 +3,7 @@ import { handleError } from "../../lib/utils.js";
 import { resolveNewFileProjectId } from "../../lib/security.js";
 import { decrypt } from "../../lib/crypto.js";
 import { prisma } from "../../lib/prisma.js";
+import { deleteTrashedDiagram } from "./delete-service.js";
 import * as diagService from "./service.js";
 import * as saveService from "./save-service.js";
 import type { ConnectionInfo } from "../../lib/db-connectors/types.js";
@@ -95,9 +96,7 @@ export async function permanentDelete(req: ExpressRequest, res: ExpressResponse)
   try {
     const userId = (req as any).user.id;
     const diagram = await diagService.getDiagramForPermanentDelete(req.params.uid, userId);
-    if (!diagram) { res.status(404).json({ error: "Diagram not found" }); return; }
-
-    await diagService.permanentDeleteDiagram(Number(diagram.id));
+    if (!diagram || !await deleteTrashedDiagram(Number(diagram.id))) { res.status(404).json({ error: "Diagram not found" }); return; }
     res.json({ success: true });
   } catch (err: any) {
     handleError(res, err, "Failed to permanently delete diagram");

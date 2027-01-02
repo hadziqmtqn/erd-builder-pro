@@ -40,17 +40,13 @@ afterEach(() => vi.unstubAllGlobals());
 
 const actions = [
   ['deleteProject', '/api/projects/1', 'DELETE'],
-  ['restoreProject', '/api/projects/1/restore', 'POST'],
-  ['deleteProjectPermanent', '/api/projects/1/permanent', 'DELETE'],
 ] as const;
-/** The dialogs of the two deletes show the reason themselves; a restore has no dialog, so its reason is a message. */
-const reasonOf = (action: string, answer: unknown) => action === 'restoreProject' ? toast.error.mock.calls.map(([text]) => text).join() : answer;
 
 describe.each(actions)('BUG-139 %s', (action, url, method) => {
   it('shows why the server refused and keeps the Project in the list', async () => {
     vi.mocked(apiFetch).mockResolvedValue(answer(403, { error: reason }));
 
-    expect(reasonOf(action, await render()[action](1))).toBe(reason);
+    expect(await render()[action](1)).toBe(reason);
 
     expect(apiFetch).toHaveBeenCalledTimes(1);
     expect(apiFetch).toHaveBeenCalledWith(url, { method });
@@ -64,7 +60,7 @@ describe.each(actions)('BUG-139 %s', (action, url, method) => {
   ])('still says it failed when %s', async (_case, response) => {
     vi.mocked(apiFetch).mockImplementation(response);
 
-    expect(reasonOf(action, await render()[action](1))).toMatch(/again\.$/);
+    expect(await render()[action](1)).toMatch(/again\.$/);
 
     expect(ids()).toEqual([1, 2]);
   });
@@ -82,25 +78,9 @@ describe('Project actions that go through', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('drops a permanently deleted Project from the list', async () => {
-    vi.mocked(apiFetch).mockResolvedValue(answer(200, { success: true }));
-    await render().deleteProjectPermanent(1);
-    expect(ids()).toEqual([2]);
-    expect(toast.error).not.toHaveBeenCalled();
-  });
-
-  it('reloads the list after a restore', async () => {
-    vi.mocked(apiFetch).mockResolvedValue(answer(200, { success: true, data: [] }));
-    await render().restoreProject(1);
-    expect(vi.mocked(apiFetch).mock.calls.map(([url]) => url)).toEqual(['/api/projects/1/restore', '/api/projects?limit=100&offset=0']);
-    expect(toast.error).not.toHaveBeenCalled();
-  });
-
   it('never asks the server in Guest mode', async () => {
     vi.mocked(localPersistence.getResource).mockResolvedValue({ id: 1, name: 'Shared' } as any);
     expect(await render(true).deleteProject(1)).toBe(true);
-    await render(true).restoreProject(1);
-    await render(true).deleteProjectPermanent(1);
     expect(apiFetch).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });
