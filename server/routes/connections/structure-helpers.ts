@@ -1,6 +1,7 @@
 import { assertIdentifier, quoteIdentifier, tableSqlFor } from "./record-helpers.js";
 import { sqlTextWriter, type SqlTextWriter } from "./sql-literals.js";
 import { foreignKeyStatements, type StructureForeignKeyPatch } from "./structure-foreign-key.js";
+import { sequenceSql, type ColumnSequence } from "./postgresql-table-sql.js";
 import { createIndexSql, type StructureIndexPatch } from "./structure-index.js";
 import { splitIndexColumns, uniqueIndexesDroppedWithColumn } from "../../../shared/db-client-indexes.js";
 import {
@@ -439,15 +440,22 @@ export function buildConstraintStatements(type: string, tableSchema: any, patch:
     : [`ALTER TABLE ${tableNameSql} DROP CHECK ${quoteIdentifier(type, currentName)}, ${addCheck}`];
 }
 
-export function buildCreateTableSql(type: string, tableSchema: any) {
+/** The SQL that creates a table, without its foreign keys. PostgreSQL needs the `sequences` of the columns for that. */
+export function buildCreateTableSql(type: string, tableSchema: any, sequences: ColumnSequence[] = []) {
   const tableName = baseName(tableSchema);
   assertIdentifier(tableName, "table name");
   const sqlText = sqlTextWriter(type);
+  const numbered = sequenceSql(tableSchema, sequences);
   const lines = (tableSchema.columns || []).map((column: any) => {
     const name = quoteIdentifier(type, column.name);
-    const typeName = ddlColumnType(column);
+    const fromSequence = numbered.columns.get(column.name);
+    const typeName = fromSequence?.type ?? ddlColumnType(column);
     const nullable = column.is_nullable ? "" : " NOT NULL";
-    const defaultValue = column.default_sql ? ` DEFAULT ${column.default_sql}` : defaultSql(type, column.column_default, typeName, sqlText);
+    const defaultValue = fromSequence?.value
+      ?? (column.generated_sql ? ` ${column.generated_sql}`
+        : column.default_sql ? ` DEFAULT ${column.default_sql}`
+          // PostgreSQL stores DEFAULT NULL as a default of its own, in front of the default of a domain.
+          : type === "postgresql" && column.column_default == null ? "" : defaultSql(type, column.column_default, typeName, sqlText));
     return `  ${name} ${typeName}${nullable}${defaultValue}${commentSql(type, column.comment, sqlText)}`;
   });
   const tableIndexes: any[] = tableSchema.indexes || [];
@@ -473,8 +481,10 @@ export function buildCreateTableSql(type: string, tableSchema: any) {
   const indexes = tableIndexes
     .filter(index => index.definition || (type === "postgresql" && !index.is_primary))
     .map(index => `${index.definition ?? createIndexSql(type, tableSqlFor(type, tableSchema), index.name, splitIndexColumns(index.column_name), index)};`);
-  const comment = tableSchema.comment && type === "postgresql"
-    ? `COMMENT ON TABLE ${tableSql(type, tableSchema.table_schema, tableName)} IS ${sqlText(tableSchema.comment)};`
-    : "";
-  return [createTable, ...indexes, comment].filter(Boolean).join("\n\n");
+  const comments = type === "postgresql" ? [
+    tableSchema.comment && `COMMENT ON TABLE ${tableSql(type, tableSchema.table_schema, tableName)} IS ${sqlText(tableSchema.comment)};`,
+    ...(tableSchema.columns || []).map((column: any) =>
+      column.comment && `COMMENT ON COLUMN ${tableSql(type, tableSchema.table_schema, tableName)}.${quoteIdentifier(type, column.name)} IS ${sqlText(column.comment)};`),
+  ] : [];
+  return [...numbered.before, createTable, ...numbered.after, ...indexes, ...comments].filter(Boolean).join("\n\n");
 }

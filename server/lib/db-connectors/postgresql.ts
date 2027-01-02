@@ -39,6 +39,12 @@ function getPool(info: ConnectionInfo) {
   return pool;
 }
 
+/**
+ * The `table_name` of a table. Non-public tables are keyed as schema.table so same-named tables in different schemas stay distinct.
+ * shortcut: a public table literally named "a.b" would collide with table b in schema a; rare, upgrade to a separate key field if it appears.
+ */
+export const postgresqlTableKey = (schema: string, table: string) => schema && schema !== "public" ? `${schema}.${table}` : table;
+
 export const postgresqlConnector: DbConnector = {
   async connect(info: ConnectionInfo): Promise<ConnectorClient> {
     const pool = getPool(info);
@@ -97,6 +103,12 @@ export const postgresqlConnector: DbConnector = {
                   WHEN c.is_generated = 'ALWAYS' THEN 'generated'
                   ELSE ''
                 END,
+                -- PostgreSQL 11 and older do not have attgenerated, so it is read by name.
+                'generated_sql', CASE
+                  WHEN c.is_identity = 'YES' THEN 'GENERATED ' || c.identity_generation || ' AS IDENTITY'
+                  WHEN c.is_generated = 'ALWAYS' THEN 'GENERATED ALWAYS AS (' || c.generation_expression || ') ' || CASE to_jsonb(a) ->> 'attgenerated' WHEN 'v' THEN 'VIRTUAL' ELSE 'STORED' END
+                END,
+                'comment', col_description(cl.oid, a.attnum),
                 'is_pk', EXISTS (SELECT 1 FROM pg_constraint pk WHERE pk.conrelid = cl.oid AND pk.contype = 'p' AND a.attnum = ANY (pk.conkey)),
                 'is_nullable', c.is_nullable = 'YES',
                 'sort_order', c.ordinal_position,
@@ -211,16 +223,13 @@ export const postgresqlConnector: DbConnector = {
         AND cd.table_name = td.table_name
       ORDER BY td.table_name
     `);
-    // Non-public tables are keyed as schema.table so same-named tables in different schemas stay distinct.
-    // shortcut: a public table literally named "a.b" would collide with table b in schema a; rare, upgrade to a separate key field if it appears.
-    const key = (schema: string, table: string) => schema && schema !== "public" ? `${schema}.${table}` : table;
     return result.rows.map((row: any) => ({
-      table_name: key(row.table_schema, row.table_name),
+      table_name: postgresqlTableKey(row.table_schema, row.table_name),
       base_name: row.table_name,
       table_schema: row.table_schema,
       comment: row.table_comment || null,
       columns: row.columns || [],
-      foreign_keys: (row.foreign_keys || []).map(({ ref_schema, ...fk }: any) => ({ ...fk, ref_table: key(ref_schema, fk.ref_table) })),
+      foreign_keys: (row.foreign_keys || []).map(({ ref_schema, ...fk }: any) => ({ ...fk, ref_table: postgresqlTableKey(ref_schema, fk.ref_table) })),
       indexes: (row.indexes || []).map(readPostgresqlIndex),
       checks: row.checks || [],
     }));

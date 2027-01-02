@@ -7,6 +7,7 @@ import { parseSQLToERD } from './sqlParser.js';
 import { autoLayoutERD } from './autoLayoutERD.js';
 import { alignErdHandles } from './erd-geometry.js';
 import { blankDBMLChecks, readDBMLChecks } from './dbml-checks.js';
+import { hideDBMLLineBreaks, restoreDBMLLineBreaks, writtenDBMLLineNumbers } from './dbml-line-breaks.js';
 import { fitTableDetails } from './table-details.js';
 import { canRelateTypes } from './relation-types.js';
 import {
@@ -21,6 +22,7 @@ import {
   readDBMLEnumNames,
   recommendedDBMLEnumName,
   restoreDefaultBackticks,
+  restoreNoteBackticks,
 } from './dbml-utils.js';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(t => t.toUpperCase()));
@@ -52,7 +54,8 @@ function normalizeGeneratedEnumName(tableName: string, columnName: string): stri
 }
 
 function parseColumnLine(line: string): { prefix: string; columnName: string; typeName: string; suffix: string } | null {
-  const match = line.match(/^(\s*(?:"([^"]+)"|(\w+))\s+)(.+)$/);
+  // A comment in the line can have any line break, such as the one of Windows.
+  const match = line.match(/^(\s*(?:"([^"]+)"|(\w+))\s+)([\s\S]+)$/);
   if (!match) return null;
 
   const rest = match[4];
@@ -176,21 +179,16 @@ function normalizeDBMLForParser(text: string): string {
   return normalizedLines.join('\n').trim();
 }
 
+/** Empties the lines instead of removing them, so an error after the block keeps its line number. */
 export function removeEmptyDBMLIndexes(text: string): string {
   const lines = text.split(/\r?\n/);
-  const normalized: string[] = [];
   for (let index = 0; index < lines.length; index += 1) {
-    if (/^\s*Indexes\s*\{\s*$/.test(lines[index])) {
-      let closingIndex = index + 1;
-      while (closingIndex < lines.length && !lines[closingIndex].trim()) closingIndex += 1;
-      if (lines[closingIndex]?.trim() === '}') {
-        index = closingIndex;
-        continue;
-      }
-    }
-    normalized.push(lines[index]);
+    if (!/^\s*Indexes\s*\{\s*$/.test(lines[index])) continue;
+    let closingIndex = index + 1;
+    while (closingIndex < lines.length && !lines[closingIndex].trim()) closingIndex += 1;
+    if (lines[closingIndex]?.trim() === '}') lines.fill('', index, closingIndex + 1);
   }
-  return normalized.join('\n');
+  return lines.join('\n');
 }
 
 export function normalizeDBMLIndexSyntax(text: string): string {
@@ -222,22 +220,18 @@ export function normalizeDBMLIndexSyntax(text: string): string {
   return normalized.join('\n');
 }
 
-function readDBMLColumnMetadata(text: string): Map<string, { comment?: string; max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }> {
-  const columns = new Map<string, { comment?: string; max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }>();
+function readDBMLColumnMetadata(text: string): Map<string, { max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }> {
+  const columns = new Map<string, { max_length?: number | null; numeric_precision?: number | null; numeric_scale?: number | null }>();
   const tableBlock = /^\s*Table\s+(?:"([^"]+)"|(\w+))\s*\{([\s\S]*?)^\s*\}/gim;
 
   for (const match of text.matchAll(tableBlock)) {
     const tableName = (match[1] || match[2]).toLowerCase();
     for (const line of match[3].split('\n')) {
-      // DBML has no columns below `Indexes`, and `email [unique]` there would replace the length and note of the column.
+      // DBML has no columns below `Indexes`, and `email [unique]` there would replace the length of the column.
       if (/^\s*Indexes\s*(?:[{/]|$)/i.test(line)) break;
       const column = parseColumnLine(line);
       if (!column) continue;
-      const note = column.suffix.match(/note\s*:\s*(?:'((?:\\'|[^'])*)'|"((?:\\"|[^"])*)")/i);
-      columns.set(`${tableName}\u0000${column.columnName.toLowerCase()}`, {
-        comment: note ? (note[1] || note[2] || '').replace(/\\'/g, "'").replace(/\\"/g, '"') : undefined,
-        ...parseTypeModifiers(column.typeName),
-      });
+      columns.set(`${tableName}\u0000${column.columnName.toLowerCase()}`, parseTypeModifiers(column.typeName));
     }
   }
 
@@ -320,8 +314,9 @@ function readDBMLModelMetadata(model: any, sourceText = '') {
       });
     }
     tables.set(String(table.name).toLowerCase(), {
-      comment: table.note || null,
+      comment: restoreNoteBackticks(table.note || '') || null,
       fields: new Map(tableFields.map((field: any) => [String(field.name).toLowerCase(), {
+        comment: restoreNoteBackticks(field.note || ''),
         default_value: dbmlValue(field.dbdefault),
         is_unique: Boolean(field.unique),
       }])),
@@ -352,6 +347,7 @@ function readDBMLRefMetadata(model: any) {
 function findTypeErrors(text: string): string[] {
   const errors: string[] = [];
   const lines = text.split('\n');
+  const lineNumbers = writtenDBMLLineNumbers(lines);
   const enumNames = readDBMLEnumNames(lines);
   let currentTable = '';
   let inTable = false;
@@ -359,7 +355,6 @@ function findTypeErrors(text: string): string[] {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const lineNum = i + 1;
     const trimmed = line.trim();
 
     const tableName = parseDBMLTableName(line);
@@ -395,7 +390,7 @@ function findTypeErrors(text: string): string[] {
         const normalizedTypeName = normalizeDBMLTypeName(typeName);
         if (normalizedTypeName && !VALID_TYPES.has(normalizedTypeName.toUpperCase()) && !enumNames.has(normalizedTypeName.toLowerCase())) {
           errors.push(
-            `Line ${lineNum}: Invalid type "${typeName}" in table "${currentTable}" column "${colName}"`,
+            `Line ${lineNumbers[i]}: Invalid type "${typeName}" in table "${currentTable}" column "${colName}"`,
           );
         }
       }
@@ -418,7 +413,7 @@ function readDBMLEnums(text: string): Map<string, string> {
       .filter(line => line && !line.startsWith('//'))
       .map(line => line.split(/\s+\[/, 1)[0].trim())
       .filter(Boolean);
-    if (values.length) enums.set(name, values.join(', '));
+    if (values.length) enums.set(name, restoreDBMLLineBreaks(values.join(', ')));
   }
 
   return enums;
@@ -475,14 +470,15 @@ function findRefTypeErrors(text: string): string[] {
  * Tables become Entity nodes, Refs become relationship edges.
  */
 export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edge[] } {
-  const withoutChecks = blankDBMLChecks(dbmlText);
+  const withoutChecks = hideDBMLLineBreaks(blankDBMLChecks(dbmlText));
   const normalizedDBML = normalizeDBMLForParser(withoutChecks);
 
   // ── Pre-scan: find type errors ──
   const typeErrors = findTypeErrors(normalizedDBML);
   const refTypeErrors = findRefTypeErrors(normalizedDBML);
+  const lineNumbers = writtenDBMLLineNumbers(normalizedDBML.split('\n'));
   const enumNameErrors = findEnumNamingErrors(normalizedDBML).map(error =>
-    `Line ${error.line}: Enum type "${error.actual}" in "${error.table}.${error.column}" must be named "${error.expected}"`,
+    `Line ${lineNumbers[error.line - 1]}: Enum type "${error.actual}" in "${error.table}.${error.column}" must be named "${error.expected}"`,
   );
 
   // ── DBML → SQL via @dbml/core ──
@@ -491,7 +487,7 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
   let normalizedModel: any = null;
   const { Parser, ModelExporter } = dbmlCore();
   try {
-    const db = Parser.parse(normalizedDBML, 'dbml');
+    const db = Parser.parse(restoreDBMLLineBreaks(normalizedDBML), 'dbml');
     normalizedModel = db.normalize();
     // Defaults are read from the model, so they stay out of the SQL. There, a `#` or `--` in one could be taken for a
     // comment and drop the columns and tables after it.
@@ -550,13 +546,13 @@ export function dbmlToERD(dbmlText: string): { nodes: Node<Entity>[]; edges: Edg
     for (const column of node.data.columns) {
       const metadata = columnMetadata.get(`${node.data.name.toLowerCase()}\u0000${column.name.toLowerCase()}`);
       if (metadata) {
-        column.comment = metadata.comment || '';
         column.max_length = metadata.max_length;
         column.numeric_precision = metadata.numeric_precision;
         column.numeric_scale = metadata.numeric_scale;
       }
       const modelColumn = tableMetadata?.fields.get(column.name.toLowerCase());
       if (modelColumn) {
+        column.comment = modelColumn.comment;
         column.default_value = normalizeColumnDefault(modelColumn.default_value, Boolean(column.is_nullable));
         column.is_unique = modelColumn.is_unique;
       }
@@ -727,7 +723,7 @@ export function erdToDBML(nodes: Node<Entity>[], edges: Edge[]): string {
       if (col.is_unique) settings.push('unique');
       const defaultValue = normalizeColumnDefault(col.default_value, Boolean(col.is_nullable));
       if (defaultValue) settings.push(`default: ${formatDBMLDefault(defaultValue)}`);
-      if (col.comment) settings.push(`note: '${col.comment.replace(/'/g, "\\'")}'`);
+      if (col.comment) settings.push(`note: ${quoteDBMLNote(col.comment)}`);
       const suffix = settings.length ? ` [${settings.join(', ')}]` : '';
       const colName = needsQuote(col.name) ? `"${col.name}"` : col.name;
       // Use enum name instead of raw ENUM type
@@ -775,7 +771,7 @@ export function erdToDBML(nodes: Node<Entity>[], edges: Edge[]): string {
       }
       lines.push('  }');
     }
-    if (node.data.comment) lines.push(`  Note: '${String(node.data.comment).replace(/'/g, "\\'")}'`);
+    if (node.data.comment) lines.push(`  Note: ${quoteDBMLNote(String(node.data.comment))}`);
     lines.push('}');
     lines.push('');
   }
@@ -822,6 +818,15 @@ export function erdToDBML(nodes: Node<Entity>[], edges: Edge[]): string {
 /** Quote only if name contains non-identifier chars */
 function needsQuote(name: string): boolean {
   return !/^[a-zA-Z_]\w*$/.test(name);
+}
+
+/**
+ * A comment as DBML text. In '…' a backslash at the end would escape the closing quote, so such a comment goes in '''…'''.
+ * There the parser takes one backslash out of every row of them, so each row gets one more.
+ */
+function quoteDBMLNote(text: string): string {
+  if (!text.endsWith('\\')) return `'${text.replace(/'/g, "\\'")}'`;
+  return `'''${text.replace(/\\+'?|'/g, part => (part.endsWith("'") ? `${part.slice(0, -1)}\\'` : `${part}\\`))}'''`;
 }
 
 function formatIdentifier(name: string): string {

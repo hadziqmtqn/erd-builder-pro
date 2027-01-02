@@ -1,4 +1,5 @@
 import { linter, type Diagnostic } from '@codemirror/lint';
+import { Text } from '@codemirror/state';
 import { COLUMN_TYPES } from '@/lib/utils';
 import {
   buildDBMLTableDefinitions,
@@ -13,25 +14,27 @@ import {
 import { blankDBMLChecks } from '@/lib/dbml-checks';
 import { normalizeDBMLIndexSyntax, removeEmptyDBMLIndexes } from '@/lib/dbml-converter';
 import { loadDbmlCore } from '@/lib/dbml-core';
+import { hideDBMLLineBreaks, restoreDBMLLineBreaks } from '@/lib/dbml-line-breaks';
 import { DBML_ERRORS } from '@/lib/erd-plain-labels';
 import { canRelateTypes } from '@/lib/relation-types';
-import { stripDBMLQuotesAndComments } from './dbml-editor-utils';
+import { isStructurallyComplete } from './dbml-editor-utils';
 
 const VALID_TYPES = new Set(COLUMN_TYPES.map(type => type.toUpperCase()));
 
 export function createDBMLLinter() {
   return linter(async view => {
-    const doc = view.state.doc;
-    // As `dbmlToERD` reads it. Every line keeps its place, so the positions fit the document.
-    const text = blankDBMLChecks(doc.toString());
+    // As `dbmlToERD` reads it. Every character keeps its place, so the positions fit the document.
+    const text = hideDBMLLineBreaks(blankDBMLChecks(view.state.doc.toString()));
     const diagnostics: Diagnostic[] = [];
     const lines = text.split('\n');
+    const doc = Text.of(lines);
     const enumNames = readDBMLEnumNames(lines);
 
     addTypeDiagnostics(lines, doc, enumNames, diagnostics);
     addRelationshipDiagnostics(lines, doc, enumNames, diagnostics);
     addEnumDiagnostics(text, lines, doc, diagnostics);
-    await addParserDiagnostics(text, lines, doc, diagnostics);
+    // The parser counts lines as they are in the editor.
+    await addParserDiagnostics(text, view.state.doc, diagnostics);
 
     return diagnostics;
   }, { delay: 500 });
@@ -155,25 +158,19 @@ function addEnumDiagnostics(
 
 async function addParserDiagnostics(
   text: string,
-  lines: string[],
-  doc: { line: (line: number) => { from: number } },
+  doc: Text,
   diagnostics: Diagnostic[],
 ) {
-  let depth = 0;
-  for (const character of stripDBMLQuotesAndComments(text)) {
-    if (character === '{') depth += 1;
-    if (character === '}') depth -= 1;
-  }
-  if (depth !== 0 || !/\bTable\b/i.test(text)) return;
+  if (!isStructurallyComplete(restoreDBMLLineBreaks(text))) return;
 
   const { Parser } = await loadDbmlCore();
   try {
-    Parser.parse(hideDefaultBackticks(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text))), 'dbml');
+    Parser.parse(restoreDBMLLineBreaks(hideDefaultBackticks(normalizeDBMLIndexSyntax(removeEmptyDBMLIndexes(text)))), 'dbml');
   } catch (error: any) {
     for (const diagnostic of error?.diags || []) {
       const line = diagnostic.location?.start?.line;
       const column = (diagnostic.location?.start?.column || 1) - 1;
-      if (!line || line > lines.length) continue;
+      if (!line || line > doc.lines) continue;
       const lineFrom = doc.line(line).from;
       diagnostics.push({
         from: lineFrom + column,

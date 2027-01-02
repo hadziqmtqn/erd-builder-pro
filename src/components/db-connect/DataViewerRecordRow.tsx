@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/context-menu';
 import { createColumnHelpers, DEFAULT_VALUE, draftValue, formatRawCellValue, isDefaultValue, quoteTableName } from './data-viewer-utils';
 import { DataViewerTableActions } from './DataViewerTableActions';
-import { insertColumns, insertStatement, jsonRow } from '@/lib/db-row-export';
+import { identityOverride, insertColumns, insertStatement, jsonRow } from '@/lib/db-row-export';
 import { pinRecordColumns, type ColumnWindow } from '@/lib/record-column-window';
 
 const csvCell = (value: any) => {
@@ -113,7 +113,7 @@ export const DataViewerRecordRow = memo(function DataViewerRecordRow({
             : format === 'csv-header'
               ? [columns.join(','), ...rows.map(item => rowValues(item, columns).map(csvCell).join(','))].join('\n')
               : format === 'insert'
-                ? rows.map(item => insertStatement(dbType, quoteTableName(dbType, tableSchema || { table_name: activeTable }), insertColumns(tableSchema, columns), item)).join('\n')
+                ? rows.map(item => insertStatement(dbType, quoteTableName(dbType, tableSchema || { table_name: activeTable }), insertColumns(tableSchema, columns), item, identityOverride(tableSchema, columns))).join('\n')
                 : rows.map(item => rowValues(item, columns).map(formatRawCellValue).join('\t')).join('\n');
     copyText(text);
   };
