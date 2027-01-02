@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { LogIn } from "lucide-react";
-import { apiFetch, getApiBaseUrl } from "@/lib/api";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { toast } from "sonner";
+import { useEffect, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
+import { EntryCard, EntryPage, EntryProblem } from '@/components/entry/EntryPage';
+import { EntryHint } from '@/components/entry/EntryField';
+import { LinkAccount } from '@/components/login/LinkAccount';
+import { Alert, AlertText } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { getApiBaseUrl } from '@/lib/api';
+import { SSO_OUTCOMES, ssoOutcomeOf, type SsoOutcome } from '@/lib/sso-problems';
 
 interface SsoLoginProps {
   configured: boolean;
@@ -13,95 +14,61 @@ interface SsoLoginProps {
   onLogin: (userData?: unknown) => void;
 }
 
+const addressParam = (name: string) =>
+  typeof window === 'undefined' ? null : new URL(window.location.href).searchParams.get(name);
+
+/** So a reload, a bookmark or a shared address does not show it again. */
+function forgetAddressParam(name: string) {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(name)) return;
+  url.searchParams.delete(name);
+  window.history.replaceState({}, document.title, `${url.pathname}${url.search}`);
+}
+
+/** Cloud has no password of its own: one button to the account site, and what that site or the server answered. */
 export function SsoLogin({ configured, loginUrl, onLogin }: SsoLoginProps) {
-  const [linkRequired, setLinkRequired] = useState(false);
-  const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [isLinking, setIsLinking] = useState(() => addressParam('sso_link') === 'required');
+  const [outcome, setOutcome] = useState<SsoOutcome | null>(() => ssoOutcomeOf(addressParam('sso_error')));
+  useEffect(() => forgetAddressParam('sso_error'), []);
 
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    setLinkRequired(url.searchParams.get("sso_link") === "required");
-    const error = url.searchParams.get("error");
-    if (!error) return;
-    toast.error(error);
-    url.searchParams.delete("error");
-    window.history.replaceState({}, document.title, `${url.pathname}${url.search}`);
-  }, []);
-
-  const clearLinkState = () => {
-    setLinkRequired(false);
-    setPassword("");
-    const url = new URL(window.location.href);
-    url.searchParams.delete("sso_link");
-    window.history.replaceState({}, document.title, `${url.pathname}${url.search}`);
+  const stopLinking = () => {
+    forgetAddressParam('sso_link');
+    setIsLinking(false);
   };
 
-  const handleLink = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setLoading(true);
-    try {
-      const response = await apiFetch("/api/sso/link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        toast.error(data.error || "Unable to link the existing Cloud account");
-        return;
-      }
-      clearLinkState();
-      onLogin(data.user);
-      toast.success("Existing Cloud account linked successfully");
-    } catch {
-      toast.error("Unable to link the existing Cloud account");
-    } finally {
-      setLoading(false);
-    }
-  };
+  if (isLinking) {
+    return (
+      <LinkAccount
+        onLinked={user => { stopLinking(); onLogin(user); }}
+        onLeave={hasFailed => { stopLinking(); setOutcome(hasFailed ? 'failed' : null); }}
+      />
+    );
+  }
 
   return (
-    <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>{linkRequired ? "Link your existing Cloud account" : "Sign in to ERD Builder Pro Cloud"}</CardTitle>
-          <CardDescription>
-            {linkRequired
-              ? "This verified SSO email already belongs to a Cloud account. Enter that account's current password to confirm ownership."
-              : "Design database diagrams, flowcharts and notes in one place."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {linkRequired ? (
-            <form onSubmit={handleLink}>
-              <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="sso-link-password">Current Cloud password</FieldLabel>
-                  <Input id="sso-link-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
-                  <FieldDescription>Your ERDBPro SaaS password is not requested here.</FieldDescription>
-                </Field>
-                <Field className="flex flex-col gap-3">
-                  <Button type="submit" disabled={loading} className="w-full">
-                    {loading ? "Verifying account..." : "Verify and link account"}
-                  </Button>
-                  <Button type="button" variant="outline" className="w-full" onClick={clearLinkState}>Cancel</Button>
-                </Field>
-              </FieldGroup>
-            </form>
-          ) : (
-            <>
-              <Button className="w-full" disabled={!configured} onClick={() => window.location.assign(`${getApiBaseUrl()}${loginUrl}`)}>
-                <LogIn data-icon="inline-start" />
-                Sign in or create an account
-              </Button>
-              <p className="mt-3 text-center text-sm text-muted-foreground">
-                You continue on the ERD Builder Pro account site (ERDBPro SSO), then come back here. Your account and plan are managed there.
-              </p>
-              {!configured && <p className="mt-3 text-center text-sm text-destructive">SSO configuration is incomplete.</p>}
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <EntryPage>
+      <EntryCard title="Sign in to ERD Builder Pro Cloud" description="Design database diagrams, flowcharts, and notes in one place.">
+        <SignInNotice configured={configured} outcome={outcome} />
+        <div className="grid gap-3">
+          <Button
+            size="lg" className="w-full" variant={outcome === 'conflict' ? 'outline' : 'default'} disabled={!configured}
+            onClick={() => window.location.assign(`${getApiBaseUrl()}${loginUrl}`)}
+          >
+            Sign in or create an account<ExternalLink aria-hidden data-icon="inline-end" className="size-4" />
+          </Button>
+          <EntryHint className="text-center text-balance">
+            You continue on the ERD Builder Pro account site, then come back here. Your account and plan are managed there.
+          </EntryHint>
+        </div>
+      </EntryCard>
+    </EntryPage>
   );
+}
+
+function SignInNotice({ configured, outcome }: { configured: boolean; outcome: SsoOutcome | null }) {
+  if (!configured) return <EntryProblem title="Sign-in is not available yet" text="SSO configuration is incomplete." />;
+  if (!outcome) return null;
+  const { title, text } = SSO_OUTCOMES[outcome];
+  if (outcome === 'cancelled') return <Alert><AlertText title={title}>{text}</AlertText></Alert>;
+  return <EntryProblem title={title} text={text} />;
 }

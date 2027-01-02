@@ -248,7 +248,8 @@ describe.each([
     const account = (input: Record<string, string>) => call("/api/account", { method: "PUT", token: body.token, body: input });
 
     expect((await account({ newPassword: "next-password" })).status).toBe(400);
-    expect((await account({ currentPassword: "wrong-password", newPassword: "next-password" })).status).toBe(400);
+    expect(await account({ currentPassword: "wrong-password", newPassword: "next-password" }))
+      .toMatchObject({ status: 400, body: { code: "CURRENT_PASSWORD_INCORRECT" } });
     expect((await account({ currentPassword: OWNER.password, newPassword: "next-password" })).status).toBe(200);
     expect((await login(OWNER.email, OWNER.password)).status).toBe(401);
     expect((await login(OWNER.email, "next-password")).status).toBe(200);

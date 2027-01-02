@@ -51,6 +51,13 @@ If the sources disagree, or a screen has no reference, stop and ask. Existing sc
 - The tab bar shows only the tabs that fit (`src/lib/file-tabs.ts`); the other files are in the list next to it. The order never changes and the open file always has a tab.
 - A new tab bar uses `Tabs` from `src/components/ui/tabs.tsx`, so the arrow keys work.
 
+## Screens before the app opens (ERD-014.23)
+
+- Login, Cloud sign-in, linking, the required password change, the MCP consent and a failed start are one card: `EntryPage`, `EntryCard` and `EntryForm` in `src/components/entry/`, with `EntryField`, `PasswordField` and `EntrySubmit`. Use the same parts for Setup (ERD-014.4).
+- A mistake in one field is the `error` of that field. Everything else is an `EntryProblem` in the card. Neither clears what was typed, and nothing here uses a toast.
+- The text of a refusal comes from a code of the server, never from its message or from the address: `login-problems.ts`, `sso-problems.ts` and `start-failure.ts` in `src/lib/`. The server gives a reason such as an inactive Team only after the password was right. A wrong password, an unknown email and a locked account look the same.
+- While the browser waits for the first answer it shows `Connecting`, and only after 300 ms. `server-log.ts` names the log file for each system.
+
 ## Messages
 
 | What happened | Use |

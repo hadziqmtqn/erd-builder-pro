@@ -65,9 +65,10 @@ function clearLinkCookie(res: Response): void {
   res.clearCookie(LINK_TOKEN_COOKIE, { ...linkCookieOptions(), maxAge: undefined });
 }
 
-function redirectError(res: Response, appUrl: string, message: string): void {
-  res.redirect(`${appUrl}/?error=${encodeURIComponent(message)}`);
-}
+/** The login page has the text for each code (`src/lib/sso-problems.ts`); it never shows text from the address. */
+export type SsoOutcome = "cancelled" | "expired" | "conflict" | "failed";
+
+const outcomeUrl = (appUrl: string, outcome: SsoOutcome) => `${appUrl}/?sso_error=${outcome}`;
 
 export function ssoFailureRedirect(error: unknown, appUrl: string, issuerUrl: string): string {
   if (error instanceof SsoIdentityError && error.code === "EMAIL_UNVERIFIED") {
@@ -75,7 +76,7 @@ export function ssoFailureRedirect(error: unknown, appUrl: string, issuerUrl: st
     url.searchParams.set("source", "cloud_sso");
     return url.toString();
   }
-  return `${appUrl}/?error=${encodeURIComponent("Unable to complete SSO login")}`;
+  return outcomeUrl(appUrl, "failed");
 }
 
 export function startSso(req: Request, res: Response): void {
@@ -149,8 +150,11 @@ async function syntheticAccountHasData(db: any, userId: string): Promise<boolean
   return counts.some((count) => count > 0);
 }
 
+/** The login page decides by these codes what it shows; the messages are for the log and other clients. */
+type SsoLinkCode = "SSO_LINK_EXPIRED" | "SSO_LINK_PASSWORD" | "SSO_LINK_ACCOUNT_TAKEN" | "SSO_LINK_IDENTITY_TAKEN" | "SSO_LINK_FAILED";
+
 class SsoLinkError extends Error {
-  constructor(message: string, readonly status = 409) {
+  constructor(message: string, readonly code: SsoLinkCode, readonly status = 409) {
     super(message);
   }
 }
@@ -185,11 +189,17 @@ export async function finishSso(req: Request, res: Response): Promise<void> {
   clear();
   // The user pressed "Cancel" on the SaaS consent screen; that is not an invalid response.
   if (req.query.error === "access_denied" && state && state === expectedState) {
-    redirectError(res, config.appUrl, "Sign-in was cancelled");
+    res.redirect(outcomeUrl(config.appUrl, "cancelled"));
+    return;
+  }
+  // Any other error, such as a scope the account site does not know, does not go away with another try.
+  if (req.query.error && req.query.error !== "access_denied") {
+    logger.error({ phase, err: String(req.query.error).slice(0, 100) }, "Cloud SSO callback failed");
+    res.redirect(outcomeUrl(config.appUrl, "failed"));
     return;
   }
   if (!code || !state || !expectedState || state !== expectedState || !verifier) {
-    redirectError(res, config.appUrl, "Invalid or expired SSO response");
+    res.redirect(outcomeUrl(config.appUrl, "expired"));
     return;
   }
 
@@ -227,7 +237,7 @@ export async function finishSso(req: Request, res: Response): Promise<void> {
     ]);
     const action = resolveSsoAccountAction(subjectUser, emailUser, remote);
     if (action === "conflict") {
-      redirectError(res, config.appUrl, "This SSO identity conflicts with another Cloud account. Contact the Cloud administrator.");
+      res.redirect(outcomeUrl(config.appUrl, "conflict"));
       return;
     }
     if (action === "link") {
@@ -270,7 +280,7 @@ export async function linkSsoAccount(req: Request, res: Response): Promise<void>
   const config = getSsoConfig();
   const accessToken = req.cookies[LINK_TOKEN_COOKIE] as string | undefined;
   if (!isSsoAuthMode() || !config.configured || !accessToken) {
-    res.status(401).json({ error: "The SSO linking request has expired. Start SSO login again." });
+    res.status(401).json({ error: "The SSO linking request has expired. Start SSO login again.", code: "SSO_LINK_EXPIRED" satisfies SsoLinkCode });
     return;
   }
 
@@ -279,7 +289,7 @@ export async function linkSsoAccount(req: Request, res: Response): Promise<void>
     const users = prisma as any;
     const user = await users.user.findUnique({ where: { email: remote.email } });
     if (!user || !verifyPassword(req.body.password, user.password || "")) {
-      res.status(401).json({ error: "Unable to verify the existing Cloud account." });
+      res.status(401).json({ error: "Unable to verify the existing Cloud account.", code: "SSO_LINK_PASSWORD" satisfies SsoLinkCode });
       return;
     }
 
@@ -287,17 +297,17 @@ export async function linkSsoAccount(req: Request, res: Response): Promise<void>
       const target = await db.user.findUnique({ where: { id: user.id } });
       const subjectOwner = await db.user.findUnique({ where: { ssoSubject: remote.id } });
       if (!target || !verifyPassword(req.body.password, target.password || "")) {
-        throw new SsoLinkError("Unable to verify the existing Cloud account.", 401);
+        throw new SsoLinkError("Unable to verify the existing Cloud account.", "SSO_LINK_PASSWORD", 401);
       }
       if (target.ssoSubject && target.ssoSubject !== remote.id) {
-        throw new SsoLinkError("This Cloud account is already linked to another SSO identity.");
+        throw new SsoLinkError("This Cloud account is already linked to another SSO identity.", "SSO_LINK_ACCOUNT_TAKEN");
       }
       if (subjectOwner && subjectOwner.id !== target.id) {
         const replaceable = subjectOwner.email === ssoStorageEmail(remote.id)
           && subjectOwner.ssoEmail?.toLowerCase() === remote.email
           && !subjectOwner.isSuperAdmin;
         if (!replaceable || await syntheticAccountHasData(db, subjectOwner.id)) {
-          throw new SsoLinkError("Automatic linking stopped because the SSO identity already owns another Cloud account or data.");
+          throw new SsoLinkError("Automatic linking stopped because the SSO identity already owns another Cloud account or data.", "SSO_LINK_IDENTITY_TAKEN");
         }
         await db.user.delete({ where: { id: subjectOwner.id } });
       }
@@ -325,10 +335,10 @@ export async function linkSsoAccount(req: Request, res: Response): Promise<void>
     });
   } catch (error) {
     if (error instanceof SsoLinkError) {
-      res.status(error.status).json({ error: error.message });
+      res.status(error.status).json({ error: error.message, code: error.code });
       return;
     }
     logger.error({ err: error instanceof Error ? error.message : "Unknown SSO link error" }, "Cloud SSO account linking failed");
-    res.status(401).json({ error: "The SSO linking request is invalid or expired." });
+    res.status(401).json({ error: "The SSO linking request is invalid or expired.", code: "SSO_LINK_FAILED" satisfies SsoLinkCode });
   }
 }
