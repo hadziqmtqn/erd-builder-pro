@@ -1,13 +1,14 @@
 import { useCallback, useRef, type RefObject } from 'react';
 import { useReactFlow, type Node, type Viewport } from '@xyflow/react';
 import type { Entity } from '@/types';
+import { reducesMotion } from '@/lib/appearance';
 import { tableSize } from '@/lib/erd-geometry';
 import { moveIntoView, type PanelRect } from '@/lib/erd-panel-geometry';
 import { showTable } from '@/lib/erd-fit';
 
 const MOVE_MS = 400;
 // Glide to the target, or jump straight there when the viewer asked for reduced motion.
-const moveDuration = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : MOVE_MS;
+const moveDuration = () => reducesMotion() ? 0 : MOVE_MS;
 
 export const tableRect = (node: Node<Entity>): PanelRect => ({ ...node.position, ...tableSize(node) });
 /** After the canvas got its new size and the code that watches that size has run. */

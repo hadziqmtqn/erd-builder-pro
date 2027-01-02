@@ -100,7 +100,7 @@ export function NavUser({
                 <div className="relative">
                   <Avatar className="h-8 w-8 rounded-lg">
                     <AvatarImage src={avatar} alt={name} />
-                    <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
+                    <AvatarFallback className="rounded-lg text-foreground">{initials}</AvatarFallback>
                   </Avatar>
                   {showOutdatedBadge && (
                     <span
@@ -140,7 +140,7 @@ export function NavUser({
                         <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                           <Avatar className="h-8 w-8 rounded-lg">
                             <AvatarImage src={avatar} alt={name} />
-                            <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
+                            <AvatarFallback className="rounded-lg text-foreground">{initials}</AvatarFallback>
                           </Avatar>
                           <div className="grid flex-1 text-left text-sm leading-tight">
                             <span className="truncate font-semibold">{name}</span>
@@ -158,7 +158,7 @@ export function NavUser({
               <DropdownMenuGroup>
                 {/* Settings - always shown */}
                 <DropdownMenuItem 
-                  onClick={() => handleOpenSettings(isGuest || user.isSso ? 'appearance' : 'account')}
+                  onClick={() => handleOpenSettings(isGuest ? 'keymap' : user.isSso ? 'usage' : 'account')}
                   className="cursor-pointer"
                   disabled={!isGuest && !isOnline}
                 >

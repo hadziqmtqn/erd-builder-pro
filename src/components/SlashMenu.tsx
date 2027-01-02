@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react';
+import { scrollBehavior } from '@/lib/appearance';
 import { createPortal } from 'react-dom';
 import { 
   Heading1, Heading2, Heading3, Heading4,
@@ -221,7 +222,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
     if (scrollContainerRef.current) {
       const selectedElement = scrollContainerRef.current.querySelector(`[data-index="${selectedIndex}"]`) as HTMLElement;
       if (selectedElement) {
-        selectedElement.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        selectedElement.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
       }
     }
   }, [selectedIndex]);

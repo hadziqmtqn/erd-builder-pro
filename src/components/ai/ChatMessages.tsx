@@ -1,4 +1,5 @@
 import { memo, useRef, useState, useEffect, useCallback } from 'react';
+import { scrollBehavior } from '@/lib/appearance';
 import { MessageSquare, Plus, Bot, User, Loader2, Copy, Check, ChevronDown } from 'lucide-react';
 import { AIChatMessage } from '@/types';
 import { useWorkspace } from '@/providers/WorkspaceProvider';
@@ -138,7 +139,7 @@ export const ChatMessages = memo(function ChatMessages({
   }, []);
 
   const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    messagesEndRef.current?.scrollIntoView({ behavior: scrollBehavior() });
     userScrolledUpRef.current = false;
     setShowScrollButton(false);
   }, []);

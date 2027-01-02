@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { scrollBehavior } from '@/lib/appearance';
 import { 
   History, 
   ExternalLink, 
@@ -94,7 +95,7 @@ export function ChangelogView() {
   // Fetch new page & scroll to top when page changes
   useEffect(() => {
     fetchPage(currentPage);
-    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollRef.current?.scrollTo({ top: 0, behavior: scrollBehavior() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage]);
 

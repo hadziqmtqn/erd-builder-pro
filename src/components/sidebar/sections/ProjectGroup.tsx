@@ -126,7 +126,7 @@ export function ProjectGroup({
             <DropdownMenuTrigger render={
               <SidebarMenuButton
                 disabled={!isOnline}
-                className="min-w-8 bg-primary text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground group-data-[state=open]:bg-primary/90"
+                className="min-w-8 bg-primary text-primary-foreground duration-200 ease-linear hover:bg-primary-hover hover:text-primary-foreground active:bg-primary-hover active:text-primary-foreground group-data-[state=open]:bg-primary-hover"
               >
                 <div className="flex items-center justify-center rounded-full bg-primary-foreground text-primary mr-2 shrink-0">
                   <Plus />
