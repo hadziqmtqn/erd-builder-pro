@@ -1,5 +1,6 @@
-import { Database, DatabaseZap, FileText, Network, PenTool, type LucideIcon } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
+import { FILE_TYPE_LOOK } from './file-type-look';
 
 export type FileTypeKey = 'notes' | 'erd' | 'flowchart' | 'db-client' | 'drawings';
 
@@ -13,11 +14,11 @@ export interface FileTypeConfig {
 
 /** Order of the Project tabs and the New file cards (COL-008). */
 export const FILE_TYPES: FileTypeConfig[] = [
-  { value: 'notes', label: 'Notes', icon: FileText, capability: 'notes' },
-  { value: 'erd', label: 'ERD Builder', icon: Database, capability: 'erd_builder' },
-  { value: 'flowchart', label: 'Flowchart', icon: Network, capability: 'flowcharts' },
-  { value: 'db-client', label: 'DB Client', icon: DatabaseZap, capability: 'desktop_only' },
-  { value: 'drawings', label: 'Drawings', icon: PenTool, capability: 'drawings' },
+  { value: 'notes', label: 'Notes', icon: FILE_TYPE_LOOK.notes.icon, capability: 'notes' },
+  { value: 'erd', label: 'ERD Builder', icon: FILE_TYPE_LOOK.erd.icon, capability: 'erd_builder' },
+  { value: 'flowchart', label: 'Flowchart', icon: FILE_TYPE_LOOK.flowchart.icon, capability: 'flowcharts' },
+  { value: 'db-client', label: 'DB Client', icon: FILE_TYPE_LOOK['db-client'].icon, capability: 'desktop_only' },
+  { value: 'drawings', label: 'Drawings', icon: FILE_TYPE_LOOK.drawings.icon, capability: 'drawings' },
 ];
 
 /** Locks a feature only inside a Cloud Team whose plan does not include it; the backend still enforces it. */
