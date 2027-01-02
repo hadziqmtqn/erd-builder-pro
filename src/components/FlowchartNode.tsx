@@ -110,7 +110,7 @@ const FlowchartNode = ({ data, id, selected }: { data: FlowchartNodeData, id: st
           </svg>
         );
       case 'oval':
-        return <div className="absolute inset-0 rounded-[50px] pointer-events-none" style={baseStyle} />;
+        return <div className="absolute inset-0 pointer-events-none" style={{ ...baseStyle, borderRadius: 50 }} />;
       case 'circle':
         return (
           <div 
@@ -227,7 +227,7 @@ const FlowchartNode = ({ data, id, selected }: { data: FlowchartNodeData, id: st
 
       {/* Section/Group title badge for Start nodes */}
       {data.section && (
-        <div className="absolute -top-7 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap text-[9px] font-medium text-muted-foreground/60 tracking-wider uppercase px-2 py-0.5 rounded-full bg-background/50 backdrop-blur-sm border border-border/30">
+        <div className="absolute -top-7 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap text-xs font-medium text-muted-foreground uppercase px-2 py-0.5 rounded-full bg-popover border border-border">
           {data.section}
         </div>
       )}
