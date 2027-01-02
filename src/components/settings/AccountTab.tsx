@@ -207,9 +207,9 @@ export function AccountTab() {
       </div>
 
       {isReadOnly && (
-        <div className="mb-6 p-4 bg-blue-500/5 border border-blue-500/20 rounded-xl flex items-start gap-3">
-          <div className="size-8 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0 mt-0.5">
-            <Info className="size-4 text-blue-600 dark:text-blue-400" />
+        <div className="mb-6 p-4 bg-info/10 border border-info/30 rounded-bubble flex items-start gap-3">
+          <div className="size-8 rounded-lg bg-info/10 flex items-center justify-center shrink-0 mt-0.5">
+            <Info className="size-4 text-info" />
           </div>
           <div>
             <p className="text-sm font-medium text-foreground">Supabase Account</p>
@@ -222,18 +222,18 @@ export function AccountTab() {
 
       {/* Read-only Supabase profile card */}
       {isReadOnly ? (
-        <div className="rounded-xl border border-border/40 bg-muted/20 divide-y divide-border/20">
+        <div className="rounded-xl border border-border bg-muted/50 divide-y divide-border">
           <div className="flex items-center gap-3 px-4 py-3">
             <User className="size-4 text-muted-foreground shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">Name</p>
+              <p className="text-xs font-bold uppercase text-muted-foreground">Name</p>
               <p className="text-sm font-medium text-foreground truncate">{name || '—'}</p>
             </div>
           </div>
           <div className="flex items-center gap-3 px-4 py-3">
             <Lock className="size-4 text-muted-foreground shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">Email</p>
+              <p className="text-xs font-bold uppercase text-muted-foreground">Email</p>
               <p className="text-sm text-foreground truncate">{email || '—'}</p>
             </div>
           </div>
@@ -242,9 +242,9 @@ export function AccountTab() {
         <>
 
       {isDesktop && (
-        <div className="mb-6 p-3 bg-amber-500/10 border border-amber-500/30 rounded-md flex items-start gap-2">
-          <Info className="size-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-          <p className="text-xs text-amber-700 dark:text-amber-300">
+        <div className="mb-6 p-3 bg-warning/10 border border-warning/30 rounded-md flex items-start gap-2">
+          <Info className="size-4 text-warning mt-0.5 shrink-0" />
+          <p className="text-xs text-warning">
             Desktop mode: only account name and email can be updated. Password is configured during installation.
           </p>
         </div>
@@ -285,7 +285,7 @@ export function AccountTab() {
         </Field>
 
         {!isDesktop && (
-          <div className="border-t border-border/40 pt-6 mt-2">
+          <div className="border-t border-border pt-6 mt-2">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -387,8 +387,8 @@ function GuestModeView() {
     <div className="p-4 md:p-8 flex flex-col items-center justify-center h-full text-center space-y-6">
       {/* Info */}
       <div className="space-y-3 max-w-90">
-        <div className="p-4 bg-muted/20 rounded-full inline-flex mx-auto">
-          <User className="size-8 text-muted-foreground/40" />
+        <div className="p-4 bg-muted/50 rounded-full inline-flex mx-auto">
+          <User className="size-8 text-muted-foreground" />
         </div>
         <div className="space-y-1">
           <h3 className="font-semibold text-lg">Guest Mode</h3>

@@ -42,7 +42,7 @@ export function GuestExportDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-105 bg-background border-border/40 shadow-2xl">
+      <DialogContent className="sm:max-w-105">
         <DialogTitle className="sr-only">Guest Data Backup</DialogTitle>
         <DialogDescription className="sr-only">
           Export your Guest Mode data as a JSON file for safe keeping or future import.
@@ -51,8 +51,8 @@ export function GuestExportDialog({
         <div className="p-2 space-y-6">
           {/* Header */}
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-amber-500/10 rounded-xl">
-              <User className="size-5 text-amber-500" />
+            <div className="p-2.5 bg-muted rounded-lg">
+              <User className="size-5 text-muted-foreground" />
             </div>
             <div>
               <h3 className="font-semibold text-base">{isPlayground ? 'Playground' : 'Guest Mode'}</h3>
@@ -61,14 +61,14 @@ export function GuestExportDialog({
           </div>
 
           {/* Info card */}
-          <div className="bg-muted/10 border border-border/40 rounded-xl p-4 space-y-3">
+          <div className="bg-muted/50 border border-border rounded-tile p-4 space-y-3">
             <div className="flex items-start gap-3">
               <Database className="size-4 text-muted-foreground shrink-0 mt-0.5" />
               <div className="text-xs text-muted-foreground space-y-1">
                 <p>
                   Your data ({isPlayground ? 'notes, diagrams, flowcharts, and drawings' : 'notes, diagrams, flowcharts, drawings, and AI chats'}) is
                   deleted when this browser&apos;s site data is cleared. Export it as a{' '}
-                  <code className="bg-muted px-1 rounded text-[11px]">.json</code> file to keep a copy.
+                  <code className="bg-muted px-1 rounded-sm text-xs">.json</code> file to keep a copy.
                 </p>
               </div>
             </div>

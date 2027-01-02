@@ -262,7 +262,7 @@ export function TeamManagementRoute() {
             </Button>
             <div>
               <div className="flex items-center gap-2">
-                <Input value={teamName} onChange={(event) => setTeamName(event.target.value)} className="h-9 w-64 text-xl font-semibold" aria-label="Team name" />
+                <Input value={teamName} onChange={(event) => setTeamName(event.target.value)} className="h-8.5 w-64 text-xl font-semibold" aria-label="Team name" />
                 <Button variant="outline" size="sm" onClick={() => void renameTeam()} disabled={action !== null || !teamName.trim() || teamName.trim() === team.name}>Save name</Button>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">Manage members, roles, and this Team's projects.</p>
@@ -270,7 +270,7 @@ export function TeamManagementRoute() {
           </div>
         </header>
 
-        {team.capacity?.exceeded && <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">License capacity exceeded. Deactivate excess Teams or members to bring active usage within the limit. Data remains stored.</p>}
+        {team.capacity?.exceeded && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">License capacity exceeded. Deactivate excess Teams or members to bring active usage within the limit. Data remains stored.</p>}
         {team.status === "inactive" && <p className="text-sm text-muted-foreground">This Team is inactive. Its documents and memberships remain stored; its members count again if the Team is reactivated.</p>}
         <div className="grid gap-4">
           <Card className="min-w-0">
@@ -291,7 +291,7 @@ export function TeamManagementRoute() {
                       <TableRow key={member.id}>
                         <TableCell className="font-medium">{member.name || "Unnamed member"}</TableCell>
                         <TableCell className="text-muted-foreground">{member.email || "—"}</TableCell>
-                        <TableCell><Select value={member.role} onValueChange={(value) => value && void updateMemberRole(member.id, value as "manager" | "staff")} disabled={action !== null || member.status !== "active" || team.status === "inactive"}><SelectTrigger size="sm" className="w-28"><SelectValue>{TEAM_ROLE_LABELS[member.role]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="manager">{TEAM_ROLE_LABELS.manager}</SelectItem><SelectItem value="staff">{TEAM_ROLE_LABELS.staff}</SelectItem></SelectContent></Select></TableCell>
+                        <TableCell><Select value={member.role} onValueChange={(value) => value && void updateMemberRole(member.id, value as "manager" | "staff")} disabled={action !== null || member.status !== "active" || team.status === "inactive"}><SelectTrigger aria-label={`Role of ${member.name || member.email || "member"}`} size="sm" className="w-28"><SelectValue>{TEAM_ROLE_LABELS[member.role]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="manager">{TEAM_ROLE_LABELS.manager}</SelectItem><SelectItem value="staff">{TEAM_ROLE_LABELS.staff}</SelectItem></SelectContent></Select></TableCell>
                         <TableCell><Badge variant="secondary">{member.status === "active" ? "Active" : member.status === "quarantined" ? "Quarantined" : member.status}</Badge></TableCell>
                         <TableCell className="text-muted-foreground">{formatDate(member.joinedAt)}</TableCell>
                         <TableCell className="text-right">{(isSuperAdmin || member.id !== user?.id) && <DropdownMenu><DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${member.name || member.email || "member"}`} disabled={action !== null}><MoreHorizontal /></Button>} /><DropdownMenuContent align="end" className="w-48"><DropdownMenuGroup><DropdownMenuLabel>Member actions</DropdownMenuLabel>{member.status === "active" ? <><DropdownMenuItem onClick={() => setPendingMemberAction({ kind: "remove", userId: member.id, name: member.name || member.email })}><UserMinus /> Deactivate member</DropdownMenuItem>{isSuperAdmin && <DropdownMenuItem variant="destructive" onClick={() => setPendingMemberAction({ kind: "ban", userId: member.id, name: member.name || member.email })}><UserX /> Ban member</DropdownMenuItem>}</> : member.status === "quarantined" ? <DropdownMenuItem disabled><UserX /> Quarantined</DropdownMenuItem> : <DropdownMenuItem disabled={!member.email || team.status === "inactive" || team.capacity?.exceeded} onClick={() => member.email && void reactivateMember(member.email)}><UserCheck /> Reactivate member</DropdownMenuItem>}</DropdownMenuGroup></DropdownMenuContent></DropdownMenu>}</TableCell>

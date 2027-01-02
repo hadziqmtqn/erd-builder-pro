@@ -72,7 +72,7 @@ function Summary({ title, items }: { title?: string; items: Array<[string, strin
       <div><div className="text-xs text-muted-foreground">Title</div><div className="font-medium">{title || 'Untitled'}</div></div>
       <div className="grid grid-cols-2 gap-3">
         {items.map(([label, value]) => (
-          <div key={label} className="rounded-lg border bg-muted/20 p-3">
+          <div key={label} className="rounded-lg border bg-muted/50 p-3">
             <div className="text-xs text-muted-foreground">{label}</div>
             <div className="mt-1 text-lg font-semibold">{value}</div>
           </div>
@@ -192,7 +192,7 @@ export function VersionHistoryPanel({ entityType, entityUid, documentTitle, onCl
               ) : revisions.length === 0 ? (
                 <div className="p-5 text-sm text-muted-foreground">No saved versions yet. A version is created after document changes.</div>
               ) : revisions.map(revision => (
-                <div key={revision.id} className={`flex items-center border-b transition-colors ${selectedId === revision.id ? 'bg-accent' : 'hover:bg-muted/50'}`}>
+                <div key={revision.id} className={`flex items-center border-b transition-colors ${selectedId === revision.id ? 'bg-accent' : 'hover:bg-muted'}`}>
                   <button type="button" onClick={() => setSelectedId(revision.id)} className="min-w-0 flex-1 px-4 py-3 text-left">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-medium">{formatDistanceToNow(new Date(revision.created_at), { addSuffix: true })}</span>

@@ -283,8 +283,8 @@ export function DataImport() {
   if (importState === 'done') {
     return (
       <div className="space-y-6">
-        <div className="flex items-center gap-3 p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
-          <CheckCircle className="size-6 text-emerald-500 shrink-0" />
+        <div className="flex items-center gap-3 p-4 bg-success/10 border border-success/30 rounded-bubble">
+          <CheckCircle className="size-6 text-success shrink-0" />
           <div>
             <h4 className="font-semibold text-sm">
               Import Completed
@@ -318,8 +318,8 @@ export function DataImport() {
       const totalItems = Object.values(previewSummary).reduce((a, b) => a + (b || 0), 0);
       return (
         <div className="space-y-5">
-          <div className="flex items-center gap-3 p-4 bg-blue-500/10 border border-blue-500/20 rounded-xl">
-            <FileJson className="size-5 text-blue-500 shrink-0" />
+          <div className="flex items-center gap-3 p-4 bg-info/10 border border-info/30 rounded-bubble">
+            <FileJson className="size-5 text-info shrink-0" />
             <div>
               <h4 className="font-semibold text-sm">Import Preview</h4>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -348,9 +348,9 @@ export function DataImport() {
   if (importState === 'error') {
     return (
       <div className="space-y-5">
-        <div className="flex items-start gap-3 p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-          <AlertCircle className="size-4 text-red-500 shrink-0 mt-0.5" />
-          <div className="text-xs text-red-600">
+        <div className="flex items-start gap-3 p-3 bg-destructive/10 border border-destructive/30 rounded-lg">
+          <AlertCircle className="size-4 text-destructive shrink-0 mt-0.5" />
+          <div className="text-xs text-destructive">
             <p className="font-medium">
               Import failed
             </p>
@@ -369,12 +369,12 @@ export function DataImport() {
   return (
     <div className="space-y-5">
       {/* Info */}
-      <div className="flex items-start gap-3 p-4 bg-blue-500/10 border border-blue-500/20 rounded-xl">
-        <HardDrive className="size-5 text-blue-500 shrink-0 mt-0.5" />
+      <div className="flex items-start gap-3 p-4 bg-info/10 border border-info/30 rounded-bubble">
+        <HardDrive className="size-5 text-info shrink-0 mt-0.5" />
         <div className="text-sm space-y-1">
           <p className="font-medium">Import Data</p>
           <p className="text-xs text-muted-foreground">
-            Upload a <code className="bg-muted px-1 rounded text-[11px]">.json</code> file
+            Upload a <code className="bg-muted px-1 rounded-sm text-xs">.json</code> file
             exported from Guest Mode. All data will be <strong>added</strong> to your workspace
             — existing items with the same ID will be skipped. New projects will be created
             for any project‑scoped items.
@@ -395,9 +395,10 @@ export function DataImport() {
         }}
         role="button"
         tabIndex={0}
-        className="border-2 border-dashed border-border/50 hover:border-primary/40 rounded-xl p-8 text-center cursor-pointer transition-colors"
+        className="border-2 border-dashed border-border hover:border-primary/40 rounded-xl p-8 text-center cursor-pointer transition-colors"
       >
         <input
+          aria-label="Choose a .json file"
           ref={fileInputRef}
           type="file"
           accept=".json"
@@ -414,11 +415,11 @@ export function DataImport() {
               </div>
               <div className="w-full h-2 bg-muted/50 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-primary rounded-full transition-all duration-300 ease-out"
+                  className="h-full bg-primary rounded-full transition-colors duration-300 ease-out"
                   style={{ width: `${pct}%` }}
                 />
               </div>
-              <p className="text-[11px] text-muted-foreground tabular-nums">
+              <p className="text-xs text-muted-foreground tabular-nums">
                 {progress.current.toLocaleString()} / {progress.total.toLocaleString()} items
               </p>
             </div>
@@ -428,7 +429,7 @@ export function DataImport() {
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3">
-            <div className="p-3 bg-muted/30 rounded-full">
+            <div className="p-3 bg-muted/50 rounded-full">
               <Upload className="size-6 text-muted-foreground" />
             </div>
             <div>
@@ -459,12 +460,12 @@ function SummaryGrid({ summary }: { summary: ImportSummary }) {
         <SummaryCard label="AI Sessions" value={summary.ai_chat_sessions} />
       </div>
       {summary.ai_chat_messages > 0 && (
-        <p className="text-[11px] text-muted-foreground px-0.5">
+        <p className="text-xs text-muted-foreground px-0.5">
           Includes {summary.ai_chat_messages.toLocaleString()} AI chat messages.
         </p>
       )}
       {summary.skipped_existing > 0 && (
-        <p className="text-[11px] text-amber-500 px-0.5">
+        <p className="text-xs text-warning px-0.5">
           {summary.skipped_existing.toLocaleString()} item(s) already existed and were skipped.
         </p>
       )}
@@ -474,9 +475,9 @@ function SummaryGrid({ summary }: { summary: ImportSummary }) {
 
 function SummaryCard({ label, value }: { label: string; value: number }) {
   return (
-    <div className="bg-muted/20 border border-border/40 rounded-lg p-3 text-center">
+    <div className="bg-muted/50 border border-border rounded-lg p-3 text-center">
       <p className="text-lg font-bold">{value.toLocaleString()}</p>
-      <p className="text-[11px] text-muted-foreground mt-0.5">{label}</p>
+      <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
     </div>
   );
 }
