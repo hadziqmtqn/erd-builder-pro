@@ -12,7 +12,7 @@ import { named, notify } from '@/lib/notify';
 import { missingForAccount } from '@/lib/sqlite-db-client';
 
 export type DialogView = 'databases' | 'new' | 'edit' | 'delete';
-export type DialogField = 'search' | 'host' | 'password' | 'tls' | 'file';
+export type DialogField = 'search' | 'host' | 'password' | 'tls' | 'file' | 'cancel';
 type Lists = { connections: Connection[]; catalogs: Catalog[] };
 
 interface DialogState {
@@ -245,6 +245,7 @@ export function useNewDbClient({ resolveProject, onCreated, onDeleted }: NewDbCl
     askToDelete: (connection: Connection) => {
       const isCurrent = begin();
       setState(current => ({ ...START, view: 'delete', selectedId: connection.id, typedName: current.typedName || null }));
+      setFocus({ field: 'cancel' });
       // Another window can have made a DB Client from it since.
       void loadConnections().then(loaded => { if (loaded && isCurrent()) setLists(loaded); });
     },

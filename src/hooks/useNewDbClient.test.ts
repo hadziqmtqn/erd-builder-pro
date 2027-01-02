@@ -317,6 +317,7 @@ describe('deleting a connection', () => {
     const opened = await open();
     await step(() => opened.dialog.askToDelete(opened.dialog.connections[0]));
     expect(requests().filter(key => key === 'GET /api/catalogs')).toHaveLength(2);
+    expect(opened.dialog.focus).toEqual({ field: 'cancel' });
     await submit(opened);
     expect(notify.success).toHaveBeenCalledWith('Shop server deleted');
     expect(opened.onDeleted).toHaveBeenCalledWith(shop.dbClients);

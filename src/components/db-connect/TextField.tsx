@@ -17,7 +17,7 @@ export function TextField({ label, className, onChange, ...props }: TextFieldPro
   return (
     <Field className={className}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input id={id} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={event => onChange(event.target.value)} {...props} />
+      <Input id={id} className="text-ellipsis" autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={event => onChange(event.target.value)} {...props} />
     </Field>
   );
 }

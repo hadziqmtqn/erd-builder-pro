@@ -114,10 +114,10 @@ export function NewDbClientForm({ stays, onClose, onCreated, onDeleted, ...proje
           )}
         </div>
       )}
-      <DialogFooter className="items-center border-t-0 bg-transparent px-6 pt-3.5 pb-5 max-md:flex-wrap max-md:border-t max-md:px-4 max-md:pb-4">
-        {note && <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground max-md:basis-full" title={note}>{note}</p>}
-        <div className="ml-auto flex min-w-0 gap-2 max-md:w-full max-md:*:flex-1">
-          <Button variant="secondary" className="h-9.5 rounded-full px-4.25" disabled={busy === 'deleting'} onClick={() => { if (!dialog.goBack()) onClose(); }}>Cancel</Button>
+      <DialogFooter className="items-center border-t-0 bg-transparent px-6 pt-3.5 pb-5 max-md:flex-col max-md:items-stretch max-md:border-t max-md:px-4 max-md:pb-4">
+        {note && <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground max-md:flex-none" title={note}>{note}</p>}
+        <div className="ml-auto flex min-w-0 gap-2 max-md:ml-0 max-md:*:flex-auto">
+          <Button data-field="cancel" variant="secondary" className="h-9.5 rounded-full px-4.25" disabled={busy === 'deleting'} onClick={() => { if (!dialog.goBack()) onClose(); }}>Cancel</Button>
           <Button type="submit" variant={view === 'delete' ? 'destructive' : 'default'} className="h-9.5 min-w-0 rounded-full px-4.25" disabled={!dialog.canSubmit || dialog.isLoading || dialog.hasFailed}>
             {busy && <Loader2 aria-hidden="true" className="animate-spin" />}
             {busy === 'creating' ? 'Reading tables' : busy === 'connecting' ? 'Connecting' : busy === 'deleting' ? 'Deleting' : main}
