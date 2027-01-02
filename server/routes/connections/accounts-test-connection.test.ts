@@ -117,6 +117,13 @@ describe("whose failure it is (ERD-014.10)", () => {
     expect(await answer(createDatabase, { name: "crm" }, { id: "7" })).toMatchObject({ status: 500, detail: "connect ECONNREFUSED" });
   });
 
+  it("never sends an address with its password back", async () => {
+    accounts.findAccountById.mockResolvedValue(saved());
+    registry.getConnector.mockReturnValue({ connect: async () => { throw new Error("getaddrinfo ENOTFOUND //app:typed@db.test"); } });
+    const sent = await answer(createDatabase, { name: "crm" }, { id: "7" });
+    expect(sent).toEqual({ status: 500, error: "Failed to create database", detail: "getaddrinfo ENOTFOUND //***@db.test" });
+  });
+
   it("creates a database once, and lists what is there", async () => {
     const execute = vi.fn().mockResolvedValueOnce([[]]).mockResolvedValueOnce([{}]).mockResolvedValueOnce([[{ SCHEMA_NAME: "crm" }]]).mockResolvedValueOnce([[{ Database: "crm" }, { Database: "shop" }]]);
     const release = vi.fn();

@@ -21,7 +21,7 @@ describe("why a DB Client was not made (ERD-014.10)", () => {
 
   it("names the database when its tables could not be read", async () => {
     db.fetchSchema.mockRejectedValue(Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" }));
-    expect(await answer()).toMatchObject({ status: 500, body: { reason: "missing-file", detail: "ENOENT: no such file" } });
+    expect(await answer()).toMatchObject({ status: 500, body: { error: "Failed to import schema", reason: "missing-file", detail: "ENOENT: no such file" } });
     expect(db.create).not.toHaveBeenCalled();
   });
 

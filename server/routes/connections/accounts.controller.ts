@@ -312,7 +312,8 @@ export async function createDatabase(req: ExpressRequest, res: ExpressResponse) 
       if (!await addDatabase(type, info, name)) return res.status(409).json({ error: "Database already exists" });
     } catch (err: any) {
       logger.error({ err }, "Error creating database");
-      return res.status(/Safe Mode/.test(err.message) ? 403 : 500).json({ error: `Failed to create database: ${err.message}`, detail: connectionProblem(err, type).detail });
+      // Only `detail` carries what the driver said, because a password in it is taken out.
+      return res.status(/Safe Mode/.test(err.message) ? 403 : 500).json({ error: "Failed to create database", detail: connectionProblem(err, type).detail });
     }
     res.status(201).json({ name, isConnected: false });
   } catch (err) {

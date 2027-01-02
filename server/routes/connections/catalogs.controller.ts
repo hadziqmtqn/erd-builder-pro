@@ -130,9 +130,9 @@ export async function importSchema(req: ExpressRequest, res: ExpressResponse) {
     let tables: Awaited<ReturnType<typeof fetchSchema>>;
     try {
       tables = await fetchSchema(info);
-    } catch (err: any) {
+    } catch (err) {
       logger.error({ err }, "Error reading the tables of a database");
-      return res.status(500).json({ error: `Failed to import schema: ${err.message}`, ...connectionProblem(err, info.type) });
+      return res.status(500).json({ error: "Failed to import schema", ...connectionProblem(err, info.type) });
     }
 
     // 2. Build positions (auto-layout) + data JSON
