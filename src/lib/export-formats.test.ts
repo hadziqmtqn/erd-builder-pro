@@ -7,10 +7,10 @@ beforeEach(() => stored.clear());
 afterAll(() => vi.unstubAllGlobals());
 
 describe('export formats', () => {
-  it('opens with SQL and lists the formats of the design and the ones the app already had', () => {
+  it('opens with SQL and lists exactly the formats of the design', () => {
     expect(EXPORT_FORMAT_GROUPS[0].formats[0].id).toBe('mysql');
-    expect(EXPORT_FORMAT_GROUPS.flatMap(group => group.formats.map(format => format.id)).sort()).toEqual([
-      'dbml', 'goravel', 'goravel_migration', 'laravel_migration', 'laravel_model', 'mysql', 'postgresql', 'prisma', 'typescript', 'zod',
+    expect(EXPORT_FORMAT_GROUPS.flatMap(group => group.formats.map(format => format.label))).toEqual([
+      'MySQL', 'PostgreSQL', 'Laravel', 'Goravel', 'Prisma', 'TypeScript', 'DBML',
     ]);
   });
 
@@ -32,8 +32,10 @@ describe('export formats', () => {
   it('ignores what it cannot read', () => {
     localStorage.setItem('erd-export-formats', '{broken');
     expect(rememberedFormat('a')).toBe('mysql');
-    localStorage.setItem('erd-export-formats', '[["a","gone"]]');
-    expect(rememberedFormat('a')).toBe('mysql');
+    for (const format of ['gone', 'zod']) {
+      localStorage.setItem('erd-export-formats', JSON.stringify([['a', format]]));
+      expect(rememberedFormat('a')).toBe('mysql');
+    }
   });
 
   it('keeps a limited number of files', () => {
