@@ -235,6 +235,8 @@ const FlowchartCanvas = memo(({
                 event.preventDefault();
                 if (nodeActions.requestDelete && selection.length > 0) setSelectionMenu({ x: event.clientX, y: event.clientY, ids: selection.map(({ id }) => id) });
               }}
+              // A plain drag marks nothing, or Delete would remove the symbol that was moved instead of the one in the panel.
+              selectNodesOnDrag={false}
               deleteKeyCode={null}
               colorMode={resolvedTheme}
               onlyRenderVisibleElements={nodes.length > ALWAYS_RENDERED_NODES}
