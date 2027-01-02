@@ -23,8 +23,8 @@ export function commonDefaults(column: Pick<Column, 'type' | 'is_pk' | 'is_nulla
   if (isNumberedByDatabase(column)) return [];
   const type = column.type.toUpperCase();
   return [
-    { label: 'None', value: null },
-    ...(column.is_nullable ? [{ label: 'Empty', value: 'NULL' }] : []),
+    // A nullable column without a default has NULL (`updateColumn`), so "None" would be the same choice again.
+    column.is_nullable ? { label: 'Empty', value: 'NULL' } : { label: 'None', value: null },
     ...(DATES[type] ? [DATES[type]] : []),
     ...(type === 'BOOLEAN' ? [{ label: 'True', value: 'TRUE' }, { label: 'False', value: 'FALSE' }] : []),
     ...(NUMBERS.test(type) && !isForeignKey ? [{ label: '0', value: '0' }, { label: '1', value: '1' }] : []),

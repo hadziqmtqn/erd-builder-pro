@@ -13,8 +13,8 @@ describe('common default values', () => {
     expect(values('DATE')).toEqual([null, 'CURRENT_DATE']);
   });
 
-  it('offer empty only where the column may be empty', () => {
-    expect(values('VARCHAR', { is_nullable: true })).toContain('NULL');
+  it('offer empty instead of none where the column may be empty', () => {
+    expect(values('VARCHAR', { is_nullable: true })).toEqual(['NULL']);
   });
 
   it('offer no number for a foreign key, because no row 0 or 1 has to exist', () => {
