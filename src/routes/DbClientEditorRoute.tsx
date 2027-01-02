@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { apiFetch, getAuthToken } from '@/lib/api';
 import { autoLayoutERD } from '@/lib/autoLayoutERD';
 import { alignErdHandles } from '@/lib/erd-geometry';
+import { readSavedViewport } from '@/lib/erd-viewport';
 import { loadFile, type FileLoadFailure } from '@/lib/file-load';
 import { canvasLayout, dbSchemaToCanvas } from '@/lib/db-client-schema';
 import { saveDbClientLayout } from '@/lib/db-client-layout';
@@ -20,6 +21,12 @@ import { DataViewer } from '@/components/db-connect/DataViewer';
 import { DataQueryView } from '@/components/db-connect/DataQueryView';
 import { DataViewerModeToolbar, type DataViewerMode } from '@/components/db-connect/DataViewerModeToolbar';
 import type { Entity } from '@/types';
+
+/** An imported database starts with this view; until its canvas is moved, every table is shown. */
+const lastViewOf = (data: unknown) => {
+  const view = readSavedViewport(data);
+  return view && (view.x !== 0 || view.y !== 0 || view.zoom !== 1) ? view : null;
+};
 
 export function DbClientEditorRoute() {
   const { id } = useParams<{ id: string }>();
@@ -40,22 +47,19 @@ function DbClientEditor({ id }: { id?: string }) {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const viewportRef = useRef({ x: 0, y: 0, zoom: 1 });
   const clientRef = useRef<any>(null);
+  const lastViewRef = useRef({ read: () => lastViewOf(clientRef.current?.data) });
   const layoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadIdRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
   const canvasSchemaRef = useRef<any[] | null>(null);
   const edgesRef = useRef(edges);
   edgesRef.current = edges;
-  const { setViewport, getViewport, getNodes, fitView } = useReactFlow<Node<Entity>>();
+  const { getNodes } = useReactFlow<Node<Entity>>();
   const { handleExportImage } = useImageExporter();
   const { setBreadcrumbLabel, user } = useWorkspace();
   const { loadDbClientAgain } = useOutletContext<{ loadDbClientAgain: () => void }>();
   const requestedMode = params.get('tab');
   const mode: DataViewerMode = requestedMode === 'erd' || requestedMode === 'query' ? requestedMode : 'data';
-  const modeRef = useRef(mode);
-  const aliveRef = useRef(true);
-  modeRef.current = mode;
-  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const mountedModesRef = useRef(new Set<DataViewerMode>(['data']));
   mountedModesRef.current.add(mode);
   const catalogId = Number(client?.catalog_id);
@@ -91,13 +95,12 @@ function DbClientEditor({ id }: { id?: string }) {
       setNodes([]);
       setEdges([]);
     }
-  }, [id, user?.id, setBreadcrumbLabel, setEdges, setNodes, setViewport]);
+  }, [id, user?.id, setBreadcrumbLabel, setEdges, setNodes]);
 
   useEffect(() => {
     if (loading || mode !== 'erd' || !catalogId) return;
     const controller = new AbortController();
     const token = getAuthToken();
-    let frame: number | null = null;
     const stale = () => controller.signal.aborted || getAuthToken() !== token;
     setSchemaLoading(true);
     void (async () => {
@@ -118,18 +121,15 @@ function DbClientEditor({ id }: { id?: string }) {
         setNodes(canvas.nodes);
         setEdges(canvas.edges);
         setDbType(schema.dbType || null);
-        if (layout?.viewport) {
-          viewportRef.current = layout.viewport;
-          frame = requestAnimationFrame(() => setViewport(layout.viewport, { duration: 0 }));
-        }
+        if (layout?.viewport) viewportRef.current = layout.viewport;
       } catch (error) {
         if (!stale()) toast.error(error instanceof Error ? error.message : 'Failed to load database schema');
       } finally {
         if (!stale()) setSchemaLoading(false);
       }
     })();
-    return () => { controller.abort(); if (frame !== null) cancelAnimationFrame(frame); };
-  }, [loading, mode, catalogId, user?.id, setEdges, setNodes, setViewport]);
+    return () => controller.abort();
+  }, [loading, mode, catalogId, user?.id, setEdges, setNodes]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void load(); });
@@ -184,13 +184,7 @@ function DbClientEditor({ id }: { id?: string }) {
     setNodes(nextNodes);
     setEdges(nextEdges);
     void saveLayout(viewportRef.current, nextNodes, nextEdges);
-    requestAnimationFrame(() => {
-      if (!aliveRef.current || modeRef.current !== 'erd') return;
-      void fitView({ padding: 0.2, duration: 0 }).then(() => {
-        if (aliveRef.current && modeRef.current === 'erd') return saveLayout(getViewport(), nextNodes, nextEdges);
-      });
-    });
-  }, [getNodes, getViewport, fitView, saveLayout, setNodes, setEdges]);
+  }, [getNodes, saveLayout, setNodes, setEdges]);
 
   const handleSchemaApplied = useCallback((nextNodes: Node<Entity>[], nextEdges: Edge[], schema: any) => {
     // The merged canvas already reflects this schema; revisiting ERD must not rebuild it from the cache.
@@ -248,6 +242,7 @@ function DbClientEditor({ id }: { id?: string }) {
             onNodeDragStop={scheduleLayoutSave}
             onMoveEnd={handleCanvasMoveEnd}
             isLoading={schemaLoading}
+            lastView={lastViewRef.current}
           />
           <RelationshipPropertiesModal
             isOpen={!!selectedEdgeId}

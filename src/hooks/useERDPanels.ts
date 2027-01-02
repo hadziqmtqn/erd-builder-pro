@@ -1,30 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useReactFlow, type Edge, type Node } from '@xyflow/react';
+import type { Edge, Node } from '@xyflow/react';
 import type { Entity } from '@/types';
-import { INITIAL_EXPLORER_STATE, type ERDExplorerState } from '@/components/diagram/ERDExplorer';
+import { createActiveColumns } from '@/contexts/ERDPanelContext';
 import { useEditorActive } from '@/contexts/FileSessionContext';
 import { useWorkspace } from '@/providers/WorkspaceContext';
-import { useERDCanvasFocus } from '@/hooks/useERDCanvasFocus';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { useJumpToTableShortcut } from '@/hooks/useJumpToTableShortcut';
-import { getERDTableNeighbourIds } from '@/lib/erd-canvas-focus';
-import { DOCK_MIN_WIDTH, EXPLORER_COVERED, EXPLORER_LEFT, POPOVER_GAP, POPOVER_WIDTH } from '@/lib/erd-panel-geometry';
+import type { RefusedName } from '@/hooks/useEditingEntity';
+import { columnIdFromHandle } from '@/lib/erd-relationship-list';
 
-type Target = { type: 'table' | 'relationship'; id: string };
-type Inspector = { id: string; floating: { left: number; top: number; side: 'left' | 'right' } | null };
+export type PanelTarget = { type: 'table' | 'relationship'; id: string };
+export type ListTab = 'tables' | 'relationships';
 
-/** What a click on table `id` does to the table editor, which is open on `editingId` (null when closed). */
+/** What a click on table `id` does to the panel, which has `editingId` open (null when it shows the list). */
 export function tableClickAction(editingId: string | null, id: string, onNodragElement: boolean): 'none' | 'open' | 'move' {
   if (editingId === id) return 'none';
   if (editingId) return 'move';
   return onNodragElement ? 'none' : 'open';
 }
 
-/**
- * The Explorer, table editor and DBML drawer of one ERD pane (ERD-004). Kept out of ERDView so that component
- * stays the canvas; ERDView forwards its node, edge and pane clicks here and renders what this returns.
- */
-export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled, diffPending }: {
+interface ERDPanelsParams {
   nodes: Node<Entity>[];
   edges: Edge[];
   canEdit: boolean;
@@ -32,142 +26,124 @@ export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled,
   shortcutEnabled: boolean;
   /** A diff review blocks editing; these panels would edit the canvas under it (BUG-042). */
   diffPending: boolean;
-}) {
+  /** Whether the list is open when the file opens. */
+  startsOpen: boolean;
+  isPhone: boolean;
+  /** Called after something that covers the panel has to make room for it, such as the AI Assistant. */
+  onEdit?: () => void;
+}
+
+/**
+ * What the panel of one ERD shows (ERD-014.3): the list of its tables and relationships, or the editor of one of them.
+ * The editor lies over the list: leaving it brings the list back if that was open. Kept out of ERDView so that component
+ * stays the canvas; ERDView forwards its node, edge and pane clicks here and renders what this returns.
+ */
+export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled, diffPending, startsOpen, isPhone, onEdit }: ERDPanelsParams) {
   const editorActive = useEditorActive();
-  const { getEdges } = useReactFlow();
   const { setSelectedNodeId } = useWorkspace();
-  const { reveal, placePopover } = useERDCanvasFocus();
-  const isMobile = useIsMobile();
-  const layoutRef = useRef<HTMLDivElement>(null);
-  const explorerRef = useRef<HTMLDivElement>(null);
-  const [explorerOpen, setExplorerOpen] = useState(false);
-  const [explorer, setExplorer] = useState<ERDExplorerState>(INITIAL_EXPLORER_STATE);
-  const patchExplorer = useCallback((patch: Partial<ERDExplorerState>) => setExplorer(state => ({ ...state, ...patch })), []);
-  const [highlight, setHighlight] = useState<Target | null>(null);
-  const [inspector, setInspector] = useState<Inspector | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const [listOpen, setListOpen] = useState(startsOpen);
+  const [tab, setTab] = useState<ListTab>('tables');
+  const [search, setSearch] = useState('');
+  /** The table that the list points at on the canvas. */
+  const [pointedId, setPointedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<PanelTarget | null>(null);
+  const [openColumnId, setOpenColumnId] = useState<string | null>(null);
+  const [refusedName, setRefusedName] = useState<RefusedName | null>(null);
   const [dbmlOpen, setDbmlOpen] = useState(false);
-  // null = auto: docked beside the canvas when the pane is wide, floating otherwise. On phones the docked
-  // editor covers the canvas (its max-md styles), which fits better than a popover beside a table.
-  const pinnedRef = useRef<boolean | null>(null);
-  // Every open or close bumps this, so an open that finishes its camera move after a newer request is dropped.
-  const requestRef = useRef(0);
-  const latest = useRef({ canEdit, diffPending, isMobile, inspector });
-  latest.current = { canEdit, diffPending, isMobile, inspector };
-  const popoverFloating = Boolean(inspector?.floating);
+  const latest = useRef({ canEdit, diffPending, isPhone, selection, onEdit });
+  latest.current = { canEdit, diffPending, isPhone, selection, onEdit };
 
-  const closeFloating = useCallback(() => {
-    requestRef.current++;
-    setInspector(current => current?.floating ? null : current);
-  }, []);
-  const closeInspector = useCallback(() => { requestRef.current++; setInspector(null); }, []);
+  /** Every change of the content goes through here. The editor that leaves saves what was typed in it (BUG-188). */
+  const show = useCallback((target: PanelTarget | null, { refused = null, pointed = null }: { refused?: RefusedName | null; pointed?: string | null } = {}) => {
+    setSelection(target);
+    setRefusedName(refused);
+    setPointedId(pointed);
+    setOpenColumnId(null);
+    // The AI Assistant gets the table that is active here.
+    setSelectedNodeId(target?.type === 'table' ? target.id : pointed);
+    if (!target) return;
+    setListOpen(true);
+    setDbmlOpen(false);
+  }, [setSelectedNodeId]);
 
-  const openExplorer = useCallback(() => {
+  const openList = useCallback((nextTab?: ListTab) => {
     if (latest.current.diffPending) return;
-    setExplorerOpen(true);
+    show(null);
+    setListOpen(true);
     setDbmlOpen(false);
-    closeFloating();
-    requestAnimationFrame(() => explorerRef.current?.querySelector<HTMLInputElement>('input')?.focus());
-  }, [closeFloating]);
-  const closeExplorer = useCallback(() => { setExplorerOpen(false); setHighlight(null); }, []);
-  const explorerShortcut = useJumpToTableShortcut(isActive && shortcutEnabled, openExplorer);
+    if (nextTab) setTab(nextTab);
+  }, [show]);
+  const closePanel = useCallback(() => { show(null); setListOpen(false); }, [show]);
+  /** Nothing is active anymore; the list stays open if it was. */
+  const deselect = useCallback(() => latest.current.isPhone ? closePanel() : show(null), [closePanel, show]);
 
-  const highlightTarget = useCallback((target: Target) => {
-    setHighlight(target);
-    const edge = target.type === 'relationship' ? getEdges().find(item => item.id === target.id) : undefined;
-    // On phones the Explorer spans the canvas below the toolbar, so no side of it stays free.
-    void reveal(edge ? [edge.source, edge.target] : [target.id], latest.current.isMobile ? 0 : EXPLORER_COVERED);
-  }, [getEdges, reveal]);
+  const findTable = useCallback(() => {
+    openList('tables');
+    requestAnimationFrame(() => panelRef.current?.querySelector<HTMLInputElement>('[data-list-search]')?.focus());
+  }, [openList]);
+  const listShortcut = useJumpToTableShortcut(isActive && shortcutEnabled, findTable);
 
-  const editTable = useCallback(async (id: string, docked?: boolean) => {
+  /** Opens the editor of a table. False when this file cannot be changed now. */
+  const openTable = useCallback((id: string, refused: RefusedName | null = null) => {
+    if (!latest.current.canEdit || latest.current.diffPending) return false;
+    show({ type: 'table', id }, { refused });
+    setTab('tables');
+    return true;
+  }, [show]);
+  /** The same for an explicit wish to edit, which brings the panel in front of whatever covers it. */
+  const editTable = useCallback((id: string) => {
+    if (openTable(id)) latest.current.onEdit?.();
+  }, [openTable]);
+  const editAgain = useCallback((refused: RefusedName) => {
+    if (openTable(refused.tableId, refused)) latest.current.onEdit?.();
+  }, [openTable]);
+  const openRelationship = useCallback((id: string) => {
     if (!latest.current.canEdit || latest.current.diffPending) return;
-    const request = ++requestRef.current;
-    const dock = docked ?? pinnedRef.current ?? (latest.current.isMobile || (layoutRef.current?.clientWidth ?? 0) >= DOCK_MIN_WIDTH);
-    setDbmlOpen(false);
-    // The table editor takes over from the Explorer, which does not come back when the editor closes
-    // (owner's call); `‹ Tables` reopens it with its tab, search and active row.
-    setExplorerOpen(false);
-    setHighlight(null);
-    if (dock) {
-      setInspector({ id, floating: null });
-      setSelectedNodeId(id);
-      // The docked editor sits beside the canvas, so only bring an off-screen table into view.
-      void reveal([id], EXPLORER_LEFT);
-      return;
-    }
-    const { side, anchor, top } = await placePopover(id, getERDTableNeighbourIds(id, getEdges()));
-    if (request !== requestRef.current || latest.current.diffPending) return;
-    setInspector({ id, floating: {
-      side,
-      left: side === 'right' ? anchor.x + anchor.width + POPOVER_GAP : anchor.x - POPOVER_GAP - POPOVER_WIDTH,
-      top,
-    } });
-    // Selected after the camera move: the re-render it causes would cut the glide short.
-    setSelectedNodeId(id);
-  }, [getEdges, placePopover, reveal, setSelectedNodeId]);
+    show({ type: 'relationship', id });
+    setTab('relationships');
+  }, [show]);
 
   // Stable for EntityNode, so opening the editor from a table does not re-render every table node.
   const editTableRef = useRef(editTable);
   editTableRef.current = editTable;
-  const openTableEditor = useCallback((id: string) => void editTableRef.current(id), []);
+  const openTableEditor = useCallback((id: string) => editTableRef.current(id), []);
 
-  const togglePin = useCallback(() => {
-    const current = latest.current.inspector;
-    if (!current) return;
-    const docked = current.floating !== null;
-    pinnedRef.current = docked;
-    void editTable(current.id, docked);
-  }, [editTable]);
-  const backToExplorer = useCallback(() => {
-    closeInspector();
-    setExplorerOpen(true);
-    patchExplorer({ tab: 'tables' });
-  }, [closeInspector, patchExplorer]);
+  const pointAt = useCallback((id: string) => show(null, { pointed: id }), [show]);
+
   const toggleDBML = useCallback(() => {
     if (latest.current.diffPending) return;
+    show(null);
     setDbmlOpen(open => !open);
-    closeInspector();
-    setExplorerOpen(false);
-    setHighlight(null);
-  }, [closeInspector]);
+  }, [show]);
   const closeDBML = useCallback(() => setDbmlOpen(false), []);
 
-  // A click outside the Explorer (a table or the empty canvas) closes it. A click on a table opens its editor
-  // (ERD-007.3, owner's call A: one click instead of an unexplained double-click); with the editor open, it
-  // moves the editor to that table. Clicks on a handle or a menu button (`.nodrag`) only select.
+  // A click on a table opens its editor (ERD-007.3, owner's call A: one click instead of an unexplained double-click);
+  // with an editor open, it moves to that table. Clicks on a connection point or a menu button (`.nodrag`) only select.
+  // A file that cannot be changed only points at the table.
   const onNodeClick = useCallback((id: string, target?: EventTarget) => {
-    closeExplorer();
-    const current = latest.current.inspector;
-    const action = tableClickAction(current?.id ?? null, id, target instanceof Element && Boolean(target.closest('.nodrag')));
-    if (action === 'open') void editTable(id);
-    else if (action === 'move') void editTable(id, current?.floating === null);
-  }, [closeExplorer, editTable]);
+    const onNodrag = target instanceof Element && Boolean(target.closest('.nodrag'));
+    const { selection: current, canEdit: editable, diffPending: reviewing } = latest.current;
+    if (reviewing) return;
+    if (!editable) { if (!onNodrag) pointAt(id); return; }
+    const editingId = current?.type === 'table' ? current.id : null;
+    if (tableClickAction(editingId, id, onNodrag) !== 'none') openTable(id);
+  }, [openTable, pointAt]);
   const onNodeDoubleClick = useCallback((id: string, target: EventTarget) => {
-    if (!(target instanceof Element && target.closest('.nodrag'))) void editTable(id);
-  }, [editTable]);
-  // An empty-area click closes the Explorer and the floating editor; a docked editor stays.
-  const onPaneClick = useCallback(() => { closeExplorer(); closeFloating(); }, [closeExplorer, closeFloating]);
-  // A relationship line opens its editor in the Explorer, with its row active, instead of a modal.
-  const onEdgeClick = useCallback((id: string) => {
-    if (!latest.current.canEdit || latest.current.diffPending) return;
-    setExplorerOpen(true);
-    setDbmlOpen(false);
-    closeFloating();
-    patchExplorer({ tab: 'relationships', activeRelationshipId: id, editingEdgeId: id });
-    setHighlight({ type: 'relationship', id });
-  }, [closeFloating, patchExplorer]);
+    const current = latest.current.selection;
+    if (current?.type === 'table' && current.id === id) return;
+    if (!(target instanceof Element && target.closest('.nodrag'))) openTable(id);
+  }, [openTable]);
 
   useEffect(() => {
     if (!diffPending) return;
-    requestRef.current++;
-    setInspector(null);
+    show(null);
     setDbmlOpen(false);
-    setExplorerOpen(false);
-    setHighlight(null);
-  }, [diffPending]);
+  }, [diffPending, show]);
 
-  // Esc closes the table editor; inside a field it only leaves the field.
+  // Esc leaves the editor; inside a field it only leaves the field.
   useEffect(() => {
-    if (!inspector) return;
+    if (!selection) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || !editorActive()) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
@@ -176,40 +152,48 @@ export function useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled,
         target.blur();
         return;
       }
-      closeInspector();
+      deselect();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspector, editorActive, closeInspector]);
+  }, [selection, editorActive, deselect]);
 
-  // The edited table was deleted, or editing is no longer allowed.
+  // What is being edited was deleted, or editing is no longer allowed.
   useEffect(() => {
-    if (inspector && (!canEdit || !nodes.some(node => node.id === inspector.id))) closeInspector();
+    const items: { id: string }[] = selection?.type === 'table' ? nodes : edges;
+    if (selection && (!canEdit || !items.some(item => item.id === selection.id))) deselect();
     if (!canEdit) setDbmlOpen(false);
-  }, [inspector, nodes, canEdit, closeInspector]);
+  }, [selection, nodes, edges, canEdit, deselect]);
 
-  // What the Explorer or the table editor points at: those tables get a ring and their relationship lines are
-  // emphasised. Every other table stays solid as before (owner's call, 8 November 2026: no dimming).
+  const selectedEdge = selection?.type === 'relationship' ? edges.find(edge => edge.id === selection.id) ?? null : null;
+  const selectedNode = selection?.type === 'table' ? nodes.find(node => node.id === selection.id) : undefined;
+  const selectedTable = useMemo(() => selectedNode
+    ? selectedNode.data.id === selectedNode.id ? selectedNode.data : { ...selectedNode.data, id: selectedNode.id }
+    : null, [selectedNode?.data, selectedNode?.id]);
+
+  // What the panel points at: those tables get a ring and their relationship lines are emphasised. Every other table
+  // stays solid (owner's call, 8 November 2026: no dimming).
+  const tableInFocus = selection?.type === 'table' ? selection.id : selection ? null : pointedId;
   const focus = useMemo(() => {
-    const around = (id: string) => nodes.some(node => node.id === id) ? {
-      tables: new Set([id]),
-      edges: new Set(edges.filter(edge => edge.source === id || edge.target === id).map(edge => edge.id)),
-    } : null;
-    if (inspector) return around(inspector.id);
-    if (!explorerOpen || !highlight) return null;
-    if (highlight.type === 'table') return around(highlight.id);
-    const edge = edges.find(item => item.id === highlight.id);
-    return edge ? { tables: new Set([edge.source, edge.target]), edges: new Set([edge.id]) } : null;
-  }, [inspector, explorerOpen, highlight, nodes, edges]);
+    if (selectedEdge) return { tables: new Set([selectedEdge.source, selectedEdge.target]), edges: new Set([selectedEdge.id]) };
+    if (!tableInFocus || !nodes.some(node => node.id === tableInFocus)) return null;
+    return { tables: new Set([tableInFocus]), edges: new Set(edges.filter(edge => edge.source === tableInFocus || edge.target === tableInFocus).map(edge => edge.id)) };
+  }, [selectedEdge, tableInFocus, nodes, edges]);
 
-  const inspectorNode = inspector ? nodes.find(node => node.id === inspector.id) : undefined;
-  const inspectorEntity = useMemo(() => inspectorNode
-    ? inspectorNode.data.id === inspectorNode.id ? inspectorNode.data : { ...inspectorNode.data, id: inspectorNode.id }
-    : null, [inspectorNode?.data, inspectorNode?.id]);
+  const [activeColumns] = useState(createActiveColumns);
+  const edgeKey = selectedEdge && JSON.stringify([selectedEdge.source, selectedEdge.sourceHandle, selectedEdge.target, selectedEdge.targetHandle]);
+  useEffect(() => {
+    if (selectedEdge) activeColumns.set([
+      { tableId: selectedEdge.source, columnId: columnIdFromHandle(selectedEdge.sourceHandle) ?? '' },
+      { tableId: selectedEdge.target, columnId: columnIdFromHandle(selectedEdge.targetHandle) ?? '' },
+    ]);
+    else activeColumns.set(tableInFocus && openColumnId ? [{ tableId: tableInFocus, columnId: openColumnId }] : []);
+  }, [activeColumns, edgeKey, tableInFocus, openColumnId]);
 
+  const isOpen = !diffPending && (listOpen || selection !== null);
   return {
-    layoutRef, explorerRef, explorerOpen, explorer, patchExplorer, explorerShortcut, openExplorer, closeExplorer, highlightTarget,
-    inspector, inspectorEntity, popoverFloating, editTable, openTableEditor, togglePin, closeInspector, backToExplorer,
-    dbmlOpen, toggleDBML, closeDBML, focus, onNodeClick, onNodeDoubleClick, onPaneClick, onEdgeClick,
+    panelRef, isOpen, selection, selectedTable, selectedEdge, tab, setTab, search, setSearch, pointedId, pointAt,
+    openList, closePanel, deselect, listShortcut, editTable, openTableEditor, openTable, openRelationship,
+    refusedName, editAgain, setOpenColumnId, activeColumns, dbmlOpen, toggleDBML, closeDBML, focus, onNodeClick, onNodeDoubleClick,
   };
 }

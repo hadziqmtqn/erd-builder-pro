@@ -1,9 +1,11 @@
-import React, { memo, useEffect, useMemo, useCallback, CSSProperties } from 'react';
+import React, { memo, useEffect, useMemo, useCallback, type ReactNode } from 'react';
 import { Handle, Position, NodeProps, Node, useUpdateNodeInternals } from '@xyflow/react';
-import { MoreHorizontal, Pencil, Trash2, Database, Copy, MessageSquare } from 'lucide-react';
+import { Copy, Ellipsis, MessageCircle, Pencil, StickyNote, Table2, Trash2 } from 'lucide-react';
 import { Entity } from '../../types';
+import { Badge } from '@/components/ui/badge';
 import { cn } from '../../lib/utils';
-import { formatColumnType } from '../../lib/column-metadata';
+import { typeLabel } from '../../lib/column-type-names';
+import { CutName } from '@/components/ui/cut-name';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,104 +21,76 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useEntityNodeContext } from '@/contexts/EntityNodeContext';
-import { useEditERDTable } from '@/contexts/ERDPanelContext';
+import { useActiveColumns, useEditERDTable } from '@/contexts/ERDPanelContext';
+import { columnIcon } from './column-icon';
 import { CommentMarker, OPEN_COMMENT_EVENT, useERDComments } from './ERDComments';
-
 
 type EntityNodeProps = NodeProps<Node<Entity>>;
 export const NOTES_COMPANION_ENTITY_EDIT_EVENT = 'erdbpro:notes-companion-edit-entity';
 
 interface ColumnRowProps {
   col: any;
-  borderColor: string;
+  /** The panel is about this column. */
+  isActive: boolean;
   hideHandles?: boolean;
   onDoubleClick?: (event: React.MouseEvent) => void;
 }
 
-// ERD-007.3: connection points show faintly on the whole table under the cursor (or selected) so they can be found,
-// and fully on the hovered row; they are big enough to grab.
-const handleBaseClass = '!w-3 !h-3 !border-2 !border-card cursor-crosshair opacity-0 transition-opacity duration-150 group-hover/table:!opacity-50 in-[.selected]:!opacity-50 group-hover:!opacity-100 group-focus-within:!opacity-100';
+/**
+ * Connection points show only in the row that is pointed at, in a file that can be changed (`connectable`) and never on a
+ * touch screen, where a finger cannot hit them. Their middle lies on the edge of the table. They are hidden by their
+ * opacity alone, because React Flow measures where they are.
+ */
+const HANDLE_CLASS = cn(
+  'size-3! cursor-crosshair border-2! border-card! bg-info! opacity-0 transition-opacity duration-150 after:absolute after:top-1/2 after:left-1/2 after:size-6 after:-translate-1/2',
+  'group-hover/row:[&.connectable]:opacity-100 [&.connectingfrom]:opacity-100 [&.connectingto]:opacity-100 pointer-coarse:pointer-events-none! pointer-coarse:opacity-0!',
+);
+const LEFT = { top: '50%', left: 0, transform: 'translate(-50%, -50%)', zIndex: 50 };
+const RIGHT = { top: '50%', right: 0, transform: 'translate(50%, -50%)', zIndex: 50 };
 
 const DIFF_BORDER = { new: 'border-success', deleted: 'border-destructive', modified: 'border-warning' };
+const DIFF_ROW = {
+  new: 'bg-success/10 text-success hover:bg-success/15',
+  deleted: 'bg-destructive/10 text-destructive line-through opacity-50 hover:bg-destructive/15',
+};
 
-const HANDLE_HINT = 'Drag to a column of another table to link them';
+const point = (type: 'source' | 'target', isLeft: boolean, id: string) => (
+  <Handle type={type} position={isLeft ? Position.Left : Position.Right} id={id} className={HANDLE_CLASS} title="Drag to a column in another table" style={isLeft ? LEFT : RIGHT} />
+);
 
-const EntityColumnRow = memo(({ col, borderColor, hideHandles, onDoubleClick }: ColumnRowProps) => {
-  const isFk = col._is_fk;
+const EntityColumnRow = memo(({ col, isActive, hideHandles, onDoubleClick }: ColumnRowProps) => {
   const diffState = col.diffState as 'new' | 'deleted' | undefined;
-
-  const leftStyle: CSSProperties = useMemo(() => ({
-    top: '50%', left: '-4px', transform: 'translate(-50%, -50%)', backgroundColor: borderColor, zIndex: 50,
-  }), [borderColor]);
-
-  const rightStyle: CSSProperties = useMemo(() => ({
-    top: '50%', right: '-4px', transform: 'translate(50%, -50%)', backgroundColor: borderColor, zIndex: 50,
-  }), [borderColor]);
-
-  const rowBgClass = useMemo(() => {
-    if (diffState === 'new') return 'bg-success/10 hover:bg-success/15 border-b border-success/30';
-    if (diffState === 'deleted') return 'bg-destructive/10 hover:bg-destructive/15 line-through opacity-50 border-b border-destructive/30';
-    return 'border-border hover:bg-muted';
-  }, [diffState]);
-
+  const KeyIcon = col.is_pk || col._is_fk ? columnIcon(col) : null;
+  const name = diffState === 'new' ? `+ ${col.name}` : diffState === 'deleted' ? `- ${col.name}` : col.name;
   return (
     <div
-      className={cn("erd-column-row group relative px-3 py-2 flex items-center justify-between transition-colors border-b last:rounded-b-tile last:border-b-0", rowBgClass)}
+      className={cn(
+        'erd-column-row group/row relative flex h-7.5 items-center gap-1.75 px-3.5 text-[13px] last:rounded-b-tile has-[.connectingto]:bg-info/15',
+        diffState ? DIFF_ROW[diffState] : isActive ? 'bg-info/15' : 'hover:bg-muted',
+      )}
       title={col.comment || undefined}
       onDoubleClick={onDoubleClick}
     >
-      {hideHandles ? <>
-        {col._is_ref && <>
-          <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
-          <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
-        </>}
-        {col._is_fk && <>
-          <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
-          <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
-        </>}
-      </> : <>
-        <Handle type="target" position={Position.Left} id={`col-${col.id}-target`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
-        <Handle type="source" position={Position.Left} id={`col-${col.id}-source-l`} className={handleBaseClass} title={HANDLE_HINT} style={leftStyle} />
-        <Handle type="source" position={Position.Right} id={`col-${col.id}-source`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
-        <Handle type="target" position={Position.Right} id={`col-${col.id}-target-r`} className={handleBaseClass} title={HANDLE_HINT} style={rightStyle} />
-      </>}
-
-      <div className="flex items-center gap-2">
-        <span className={cn(
-          "text-sm font-medium", 
-          col.is_pk ? "text-foreground" : "text-foreground/80",
-          diffState === 'new' && "text-success font-semibold",
-          diffState === 'deleted' && "text-destructive line-through"
-        )}>
-          {diffState === 'new' ? `+ ${col.name}` : diffState === 'deleted' ? `- ${col.name}` : col.name}
-        </span>
-      </div>
-
-      <div className="flex flex-col items-end gap-0.5 max-w-35">
-        <div className="flex items-center gap-1.5">
-          <span className={cn("text-xs font-mono", diffState === 'new' ? "text-success" : diffState === 'deleted' ? "text-destructive" : "text-muted-foreground")}>
-            {formatColumnType(col.type, col.max_length, col.numeric_precision, col.numeric_scale).toLowerCase()}
-          </span>
-          {col.comment && <MessageSquare className="w-3 h-3 text-muted-foreground" />}
-          {(col.is_pk || isFk) && (
-            <div className="flex items-center gap-1">
-              {col.is_pk && <span className="text-xs font-bold text-muted-foreground uppercase">pk</span>}
-              {isFk && <span className="text-xs font-bold text-muted-foreground uppercase">fk</span>}
-            </div>
-          )}
-        </div>
-        {col.type.toUpperCase() === 'ENUM' && col.enum_values && (
-          <span className="font-mono italic text-right leading-tight wrap-break-word max-w-full text-xs text-muted-foreground">
-            ({col.enum_values})
-          </span>
-        )}
-      </div>
+      {(!hideHandles || col._is_ref) && <>{point('target', true, `col-${col.id}-target`)}{point('target', false, `col-${col.id}-target-r`)}</>}
+      {(!hideHandles || col._is_fk) && <>{point('source', true, `col-${col.id}-source-l`)}{point('source', false, `col-${col.id}-source`)}</>}
+      {KeyIcon && <KeyIcon aria-label={col.is_pk ? 'Primary key' : 'Foreign key'} className="size-3.5 shrink-0 text-muted-foreground" />}
+      <CutName name={name} className="flex-initial" />
+      {col.comment && <StickyNote aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
+      <span className={cn('ml-auto shrink-0 pl-3 font-mono text-[11.5px]', !diffState && 'text-muted-foreground')}>{typeLabel(col)}</span>
     </div>
   );
 });
 
+const DIFF_BADGE = {
+  new: { label: 'New', variant: 'success' },
+  deleted: { label: 'Removed', variant: 'destructive' },
+  modified: { label: 'Changed', variant: 'warning' },
+} as const;
+const stop = (event: React.SyntheticEvent) => event.stopPropagation();
+
 const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
   const comments = useERDComments();
+  const activeColumns = useActiveColumns(id, data.columns).split(' ');
   const { isReadOnly: isViewOnly, duplicateEntity, sourceType, setSelectedNodeId } = useEntityNodeContext();
   const editTable = useEditERDTable();
   const isNotesCompanion = Boolean((data as any)._notesCompanion);
@@ -198,160 +172,71 @@ const EntityNode = ({ data, id, selected }: EntityNodeProps) => {
     };
   }, [data.color, diffState]);
 
-  const containerClasses = useMemo(() => cn(
-    "group/table bg-card text-foreground rounded-tile border min-w-[220px] erd-node-container",
-    diffState ? DIFF_BORDER[diffState] : "border-node-line",
-    selected && "border-info ring-1 ring-info",
-    diffState === 'deleted' && "opacity-40"
-  ), [selected, diffState]);
+  const containerClasses = cn(
+    'group/table erd-node-container w-max min-w-55 max-w-80 rounded-tile border bg-card text-foreground',
+    diffState ? DIFF_BORDER[diffState] : 'border-node-line',
+    selected && 'border-info ring-1 ring-info',
+    diffState === 'deleted' && 'opacity-40',
+  );
 
   const sortedColumns = useMemo(() => 
     [...data.columns].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)),
     [data.columns]
   );
 
-  // View-only members keep the menu for its Comment item; the edit items below stay behind !isReadOnly.
-  const contextMenuEnabled = (!isViewOnly || Boolean(comments)) && !isNotesCompanion && !isProductionDb && !data.isDiffMode;
+  // View-only members keep the menu for its Comment item; the other items stay behind !isReadOnly.
+  const hasMenu = (!isReadOnly || (isViewOnly && Boolean(comments))) && !isNotesCompanion && !isProductionDb && !data.isDiffMode;
+  const menu = (Item: typeof DropdownMenuItem | typeof ContextMenuItem, line: ReactNode) => <>
+    {!isReadOnly && <Item onClick={handleEdit}><Pencil aria-hidden="true" />Edit</Item>}
+    {!isReadOnly && <Item onClick={handleDuplicate}><Copy aria-hidden="true" />Duplicate</Item>}
+    {comments && <Item onClick={handleComment}><MessageCircle aria-hidden="true" />Comment</Item>}
+    {!isReadOnly && <>{line}<Item variant="destructive" onClick={handleDeleteClick}><Trash2 aria-hidden="true" />Delete</Item></>}
+  </>;
 
   const table = (
     <div className="relative">
-      {!data.isDiffMode && <div className="absolute -right-1 -top-1 z-20"><CommentMarker anchor={{ type: 'table', id }} /></div>}
-      <div
-        className={containerClasses}
-        style={{ overflow: 'visible' }}
-      >
-        <div 
-          className="px-3 py-2 flex items-center justify-between rounded-t-tile border-b border-node-line cursor-pointer group/header"
+      {!data.isDiffMode && <div className="absolute -top-4 -right-2.5 z-20"><CommentMarker anchor={{ type: 'table', id }} /></div>}
+      <div className={containerClasses}>
+        <div
+          className={cn('flex h-9.5 items-center gap-2 rounded-t-tile border-b border-border pt-0.5 pl-3.5', hasMenu ? 'pr-1.75' : 'pr-3.5', !isReadOnly && 'cursor-pointer')}
           style={{ backgroundColor: headerBg }}
           onDoubleClick={isReadOnly ? undefined : handleEdit}
           title={editHint}
         >
-          <div className="flex items-center gap-2">
-            <Database className="w-4 h-4 transition-transform group-hover/header:rotate-12" style={{ color: borderColor }} />
-            <span className={cn(
-              "font-bold text-sm",
-              diffState === 'deleted' && "line-through text-destructive"
-            )}>
-              {data.name}
-            </span>
-            {diffState === 'new' && (
-              <span className="px-1 py-0.5 text-xs font-bold bg-success/10 text-success border border-success/30 rounded-sm uppercase">NEW</span>
-            )}
-            {diffState === 'deleted' && (
-              <span className="px-1 py-0.5 text-xs font-bold bg-destructive/10 text-destructive border border-destructive/30 rounded-sm uppercase">DEL</span>
-            )}
-            {diffState === 'modified' && (
-              <span className="px-1 py-0.5 text-xs font-bold bg-warning/10 text-warning border border-warning/30 rounded-sm uppercase">MOD</span>
-            )}
-          </div>
-          
-          {!isNotesCompanion && (!isReadOnly || (isViewOnly && Boolean(comments) && !data.isDiffMode && !isProductionDb)) && (
+          <Table2 aria-hidden="true" className="size-4 shrink-0" style={{ color: borderColor }} />
+          <CutName name={data.name} className={cn('flex-1 text-sm font-semibold tracking-tight', diffState === 'deleted' && 'text-destructive line-through')} />
+          {diffState && <Badge variant={DIFF_BADGE[diffState].variant} className="mr-1.5">{DIFF_BADGE[diffState].label}</Badge>}
+          {hasMenu && (
             <DropdownMenu>
-              <DropdownMenuTrigger aria-label={`Actions for table ${data.name}`} 
-                className="nodrag nopan p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors focus:outline-none"
-                onPointerDown={(e) => e.stopPropagation()}
-                onPointerUp={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-                onDoubleClick={(e) => e.stopPropagation()}
+              <DropdownMenuTrigger
+                aria-label={`Table actions: ${data.name}`}
+                tabIndex={-1}
+                className="nodrag nopan grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground opacity-0 outline-none group-hover/table:opacity-100 hover:bg-foreground/8 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:hidden"
+                onPointerDown={stop} onPointerUp={stop} onClick={stop} onDoubleClick={stop}
               >
-                <MoreHorizontal className="w-4 h-4" />
+                <Ellipsis className="size-4" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent 
-                align="end" 
-                className="w-44 bg-popover border-border text-popover-foreground z-1000" 
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-              >
-                {!isReadOnly && (
-                  <>
-                    <DropdownMenuItem onClick={handleEdit} className="cursor-pointer hover:bg-muted focus:bg-muted">
-                      <Pencil className="w-4 h-4 mr-2" />
-                      Edit
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={handleDuplicate} className="cursor-pointer hover:bg-muted focus:bg-muted">
-                      <Copy className="w-4 h-4 mr-2" />
-                      Duplicate
-                    </DropdownMenuItem>
-                  </>
-                )}
-                {comments && (
-                  <DropdownMenuItem onClick={handleComment} className="cursor-pointer hover:bg-muted focus:bg-muted">
-                    <MessageSquare className="w-4 h-4 mr-2" />
-                    Comment
-                  </DropdownMenuItem>
-                )}
-                {!isReadOnly && (
-                  <>
-                    <DropdownMenuSeparator className="bg-border" />
-                    <DropdownMenuItem onClick={handleDeleteClick} className="cursor-pointer text-destructive focus:text-destructive hover:bg-destructive/10 focus:bg-destructive/10">
-                      <Trash2 className="w-4 h-4 mr-2" />
-                      Delete Table
-                    </DropdownMenuItem>
-                  </>
-                )}
+              <DropdownMenuContent align="end" className="w-44" onPointerDown={stop} onClick={stop}>
+                {menu(DropdownMenuItem, <DropdownMenuSeparator />)}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
         </div>
-
-        {/* Columns */}
-        <div
-          className={cn("flex flex-col", !isReadOnly && "cursor-pointer")}
-          onDoubleClick={isReadOnly ? undefined : handleEdit}
-          title={editHint}
-        >
+        <div className={cn('flex flex-col', !isReadOnly && 'cursor-pointer')} onDoubleClick={isReadOnly ? undefined : handleEdit} title={editHint}>
           {sortedColumns.map((col: any) => (
-            <EntityColumnRow
-              key={col.id}
-              col={col}
-              borderColor={borderColor}
-              hideHandles={isProductionDb}
-              onDoubleClick={isReadOnly ? undefined : handleEdit}
-            />
+            <EntityColumnRow key={col.id} col={col} isActive={activeColumns.includes(col.id)} hideHandles={isProductionDb} onDoubleClick={isReadOnly ? undefined : handleEdit} />
           ))}
         </div>
       </div>
     </div>
   );
 
+  if (!hasMenu) return table;
   return (
-    <>
-      {contextMenuEnabled ? (
-        <ContextMenu>
-          <ContextMenuTrigger className="contents">
-            {table}
-          </ContextMenuTrigger>
-          <ContextMenuContent className="w-48">
-            {!isReadOnly && (
-              <>
-                <ContextMenuItem onClick={handleEdit}>
-                  <Pencil aria-hidden="true" />
-                  Edit
-                </ContextMenuItem>
-                <ContextMenuItem onClick={handleDuplicate}>
-                  <Copy aria-hidden="true" />
-                  Duplicate
-                </ContextMenuItem>
-              </>
-            )}
-            {comments && <ContextMenuItem onClick={handleComment}>
-              <MessageSquare aria-hidden="true" />
-              Comment
-            </ContextMenuItem>}
-            {!isReadOnly && (
-              <>
-                <ContextMenuSeparator />
-                <ContextMenuItem variant="destructive" onClick={handleDeleteClick}>
-                  <Trash2 aria-hidden="true" />
-                  Delete
-                </ContextMenuItem>
-              </>
-            )}
-          </ContextMenuContent>
-        </ContextMenu>
-      ) : table}
-
-    </>
+    <ContextMenu>
+      <ContextMenuTrigger className="contents">{table}</ContextMenuTrigger>
+      <ContextMenuContent className="w-48">{menu(ContextMenuItem, <ContextMenuSeparator />)}</ContextMenuContent>
+    </ContextMenu>
   );
 };
 

@@ -2,14 +2,12 @@ import React, { useCallback, useState } from 'react';
 import { 
   ReactFlow, 
   Background, 
-  Controls, 
   BackgroundVariant,
   OnConnect,
   OnNodesChange,
   OnEdgesChange,
   Node,
   Edge,
-  Viewport,
   MarkerType,
   Position,
   ConnectionLineType,
@@ -28,7 +26,6 @@ import EntityNode from '../diagram/EntityNode';
 import { CommentMarker, ERDCommentsProvider, OPEN_COMMENT_EVENT, PrepareCommentAnchor, type CommentAnchor, type ERDCommentsConfig } from '../diagram/ERDComments';
 import { SchemaDiffOverlay } from '../diagram/SchemaDiffOverlay';
 import { viewportBesidePanels } from '@/lib/canvas-panel-focus';
-import { keepCanvasCenter } from '@/lib/canvas-resize';
 import { Entity } from '@/types';
 import { useAIAction } from '@/contexts/AIActionContext';
 import { applyToErdContent, ErdApplyResult } from '@/components/ai/actions/erdActions';
@@ -42,7 +39,7 @@ import { buildErdIndexes, erdColumnKey, erdSourceColumnKey } from '@/lib/erd-ind
 import { canvasLayout, dbSchemaToCanvas, keepsDbRelation } from '@/lib/db-client-schema';
 import { useDatabaseSchemaSync } from '@/hooks/useDatabaseSchemaSync';
 import { setSchemaCache } from '@/hooks/useDataViewerHelpers';
-import { styleErdEdges } from '@/lib/erd-edge-style';
+import { focusErdEdge, styleErdEdges } from '@/lib/erd-edge-style';
 import { ERD_HISTORY_PREVIEW_EVENT, type ErdHistoryPreview } from '@/lib/history-diagram';
 import { ERD_REPOSITORY_APPLIED_EVENT, ERD_REPOSITORY_PREVIEW_EVENT, type RepositoryPreview } from '@/lib/repository-preview';
 import { syncDBMLWithCanvas } from '@/lib/dbml-canvas-sync';
@@ -54,10 +51,10 @@ import { useSettledERDCanvasSnapshot } from '@/contexts/ERDCanvasContext';
 import { sameCanvasItems } from '@/lib/erd-canvas-equality';
 import { canRelateTypes } from '@/lib/relation-types';
 
+const connectionLineStyle = { stroke: 'var(--info)', strokeWidth: 2, strokeDasharray: 5 };
 const nodeTypes = {
   entity: EntityNode,
 };
-const fitViewOptions = { padding: 0.3 };
 
 function CommentableEdge(props: EdgeProps) {
   const offset = 16;
@@ -88,7 +85,7 @@ interface ERDViewProps {
   onEdgeClick?: (event: React.MouseEvent, edge: Edge) => void;
   onPaneClick: () => void;
   onMove: (event: any, viewport: any) => void;
-  addEntity: () => string | void;
+  addEntity: (center?: { x: number; y: number }) => string | void;
   onImportSQL?: () => void;
   onAutoLayout?: () => void;
   onDatabaseSchemaApplied?: (nodes: Node<Entity>[], edges: Edge[], schema: any) => void;
@@ -109,7 +106,7 @@ interface ERDViewProps {
   isLoading?: boolean;
   selectedNodeId?: string | null;
   onMoveEnd?: (e: any, v: any) => void;
-  initialViewport?: Viewport;
+  lastView?: LastView;
   saveDiagram?: (nodes: Node<Entity>[], edges: Edge[], viewport: any, options?: { dbmlSource?: string }) => Promise<void | boolean>;
   triggerDebouncedSync?: () => void;
   pendingErdDiffTrigger?: number;
@@ -119,21 +116,26 @@ interface ERDViewProps {
   dedupeEdgesByRelation?: (edges: Edge[]) => Edge[];
   onEdgeReconnect?: (edges: Edge[]) => void;
   comments?: ERDCommentsConfig;
-  /** Refresh button next to Jump to Table, shown for view-only Team files (DATA-004). */
 }
 
 
 import { ERDToolbar } from '@/components/diagram/ERDToolbar';
 import { useEditorActive } from '@/contexts/FileSessionContext';
-import { EditERDTableContext } from '@/contexts/ERDPanelContext';
-import { ERDExplorer } from '@/components/diagram/ERDExplorer';
-import { ERDTablePopover } from '@/components/diagram/ERDTablePopover';
+import { ActiveColumnsContext, EditERDTableContext } from '@/contexts/ERDPanelContext';
+import { useFilePanes } from '@/contexts/FilePanesContext';
+import { ERDPanelContent } from '@/components/diagram/ERDPanelContent';
+import { ERDOpenPanel } from '@/components/diagram/ERDOpenPanel';
 import { ERDDBMLDrawer } from '@/components/diagram/ERDDBMLDrawer';
 import { ERDEmptyHint } from '@/components/diagram/ERDEmptyHint';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { afterResize, useERDCanvasFocus } from '@/hooks/useERDCanvasFocus';
+import { useERDFit, type LastView } from '@/hooks/useERDFit';
+import { useERDPanelPlace } from '@/hooks/useERDPanelPlace';
 import { useERDPanels } from '@/hooks/useERDPanels';
 import { OpeningFile } from '@/components/OpeningFile';
 import { ALWAYS_RENDERED_NODES } from '@/lib/canvas-limits';
 import { FileCanvas } from '@/components/FileCanvas';
+import { useCutNameTip } from '@/components/ui/cut-name';
 import { cn } from '@/lib/utils';
 
 /** Focuses and selects a table's name field once its editor has rendered (a few frames at most). */
@@ -174,7 +176,7 @@ const ERDViewComponent = ({
   selectedNodeId,
   onNodeDragStop,
   onMoveEnd,
-  initialViewport,
+  lastView,
   isLoading,
   saveDiagram,
   triggerDebouncedSync,
@@ -190,7 +192,7 @@ const ERDViewComponent = ({
   const editorActive = useEditorActive();
   const { getViewport, getNodes, getEdges, setViewport, setCenter } = useReactFlow();
   const { resolvedTheme, activeDiagram, flushPendingSaves, syncDrafts, hasPendingSyncs, isLocalSaving,
-    handleEdgeUpdate, handleEdgeFlip, deleteEdge } = useWorkspace();
+    handleEntityUpdate, handleRelationshipUpdate, handleEdgeUpdate, handleEdgeFlip, deleteEdge, duplicateEntity, waitingTableEditRef } = useWorkspace();
   const isProductionDb = isDbClient;
 
   // The server rejects a comment anchor it has not saved yet (a table or relationship added moments ago),
@@ -215,8 +217,9 @@ const ERDViewComponent = ({
     getBoundingClientRect: () => new DOMRect(edgeContextMenu.x, edgeContextMenu.y, 0, 0),
   } : null, [edgeContextMenu]);
   const canvasRef = React.useRef<HTMLDivElement>(null);
+  const names = useCutNameTip();
 
-  // ERD-004: the Explorer, table editor and DBML drawer state lives in useERDPanels (called below).
+  // The state of the panel and the DBML drawer lives in useERDPanels (called below).
   const canEdit = !isReadOnly && !isProductionDb;
   const lowDetailRef = React.useRef(false);
 
@@ -232,7 +235,9 @@ const ERDViewComponent = ({
     setEdgeContextMenu(null);
   }, [edgeContextMenu]);
 
+  const userMovedRef = React.useRef(() => {});
   const handleMoveLocal = useCallback((event: any, viewport: any) => {
+    if (event) userMovedRef.current();
     const lowDetail = viewport.zoom < 0.35;
     if (lowDetail !== lowDetailRef.current) {
       lowDetailRef.current = lowDetail;
@@ -305,24 +310,6 @@ const ERDViewComponent = ({
   }, [onNodeDragStop, saveCanvasAfterNodeDrag, saveDiagram]);
 
 
-  // The saved view is re-centred for a split view pane once per mount: initialViewport follows every later move,
-  // including this one, so doing it again would shift the diagram further each time.
-  const paneCentered = React.useRef(false);
-  React.useEffect(() => {
-    if (isLoading || !initialViewport) return;
-    const frame = requestAnimationFrame(() => {
-      // ERD-007.4: a saved view was framed for the full width. In a split view pane it opens with the same middle,
-      // so the tables that were in view are not cut off at the pane's edge.
-      const pane = canvasRef.current?.closest<HTMLElement>('[data-file-session]');
-      const panes = pane?.closest<HTMLElement>('[data-file-panes]');
-      const centered = pane && panes && !paneCentered.current ? keepCanvasCenter(initialViewport, { width: panes.clientWidth, height: 1 }, { width: pane.clientWidth, height: 1 }) : null;
-      paneCentered.current = true;
-      void setViewport(centered ?? initialViewport, { duration: 0 });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [initialViewport, isLoading, setViewport]);
-
-
   // ─── Multi-table selection ───────────────────────────
   const [multiSelectedIds, setMultiSelectedIds] = useState<string[]>([]);
 
@@ -343,37 +330,76 @@ const ERDViewComponent = ({
   } | null>(null);
   const [approvedChangeIds, setApprovedChangeIds] = useState<string[]>([]);
   const [showChecklist, setShowChecklist] = useState(false);
-  const panels = useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled: !isProductionDb, diffPending: pendingDiff !== null });
 
-  // ERD-007.4: keep the middle of the diagram in view when the ERD area changes size (split view, divider, sidebar).
-  // It watches the whole area, not the canvas, so the docked table editor opening beside the canvas (which brings
-  // its table into view itself) does not move the diagram.
-  // The floating table editor locks the canvas and sits beside its table, so the diagram stays put while it is open.
-  const { layoutRef } = panels;
-  const holdCanvas = React.useRef(panels.popoverFloating);
-  holdCanvas.current = panels.popoverFloating;
+  // ─── The panel, and the view of the canvas beside it (ERD-014.3) ───
+  const isPhone = useIsMobile();
+  const panes = useFilePanes();
+  const isSplit = Boolean(panes?.desktop && panes.files.length === 2);
+  const panels = useERDPanels({
+    nodes, edges, canEdit, isActive, shortcutEnabled: !isProductionDb, diffPending: pendingDiff !== null,
+    startsOpen: !isSplit && !isPhone, isPhone, onEdit: () => setRightPanelMode('closed'),
+  });
+  const { isOpen: isPanelOpen, selection, deselect, pointAt, openRelationship, editTable, openTable, setOpenColumnId, onNodeClick: panelsNodeClick, onNodeDoubleClick: panelsNodeDoubleClick } = panels;
+  const place = useERDPanelPlace({ isOpen: isPanelOpen, isPhone, isSplit });
+  const [area, setArea] = useState<HTMLElement | null>(null);
+  const { setArea: setPlaceArea } = place;
+  const areaRef = useCallback((element: HTMLElement | null) => { setArea(element); setPlaceArea(element); }, [setPlaceArea]);
+  const camera = useERDCanvasFocus(canvasRef);
+  const view = useERDFit({ canvasRef, area, camera, nodes, isReady: !isLoading && place.isMeasured, isPhone, lastView, onMoveEnd });
+  userMovedRef.current = view.userMoved;
+  /** The height of the canvas that the sheet of a phone covers. */
+  const coveredHeight = () => panels.panelRef.current?.dataset.side === 'sheet' ? panels.panelRef.current.offsetHeight : 0;
+
+  // What was chosen stays in sight when the panel opens over it or takes a part of the canvas.
+  const { reveal, goTo } = camera;
+  const { refit } = view;
+  const selectedIds = panels.selectedEdge ? [panels.selectedEdge.source, panels.selectedEdge.target] : selection?.type === 'table' ? [selection.id] : [];
+  const selectedIdsRef = React.useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const selectedKey = selectedIds.join(' ');
   React.useEffect(() => {
-    const area = layoutRef.current;
-    if (!area || typeof ResizeObserver === 'undefined') return;
-    let size = { width: area.clientWidth, height: area.clientHeight };
-    const observer = new ResizeObserver(() => {
-      const next = { width: area.clientWidth, height: area.clientHeight };
-      const moved = holdCanvas.current ? null : keepCanvasCenter(getViewport(), size, next);
-      size = next;
-      if (moved) void setViewport(moved, { duration: 0 });
-    });
-    observer.observe(area);
-    return () => observer.disconnect();
-  }, [getViewport, layoutRef, setViewport]);
-  const { onNodeClick: panelsNodeClick, onNodeDoubleClick: panelsNodeDoubleClick, onPaneClick: panelsPaneClick, onEdgeClick: panelsEdgeClick } = panels;
-  const { editTable } = panels;
+    if (selectedKey) afterResize(() => reveal(selectedIdsRef.current, coveredHeight()));
+  }, [selectedKey, place.side, reveal]);
+  // The canvas gets the height of a panel below it back.
+  React.useEffect(() => { if (!isPanelOpen) afterResize(refit); }, [isPanelOpen, refit]);
 
-  // ERD-007.3: a new table opens its editor with the name selected, so typing names it straight away.
+  const showTableOnCanvas = (id: string) => {
+    pointAt(id);
+    afterResize(() => goTo(id, coveredHeight()));
+  };
+  const viewRelationship = (id: string) => {
+    const edge = edgesRef.current.find(item => item.id === id);
+    if (!edge) return;
+    onEdgeClick?.({} as React.MouseEvent, edge);
+    reveal([edge.source, edge.target], coveredHeight());
+  };
+  const duplicateRef = React.useRef(duplicateEntity);
+  duplicateRef.current = duplicateEntity;
+  const duplicateTable = async (id: string) => {
+    // The copy has to have what was just changed or typed too.
+    await waitingTableEditRef.current?.();
+    requestAnimationFrame(() => {
+      const copy = duplicateRef.current(id);
+      if (copy) requestAnimationFrame(() => openTable(copy));
+    });
+  };
+
+  // A new table opens its editor with the name selected, so typing names it straight away (ERD-007.3).
   const addTable = useCallback(() => {
-    const id = addEntity();
+    const { x, y, zoom } = getViewport();
+    const { width, height } = camera.canvasSize();
+    const id = addEntity({ x: (width / 2 - x) / zoom, y: (height / 2 - y) / zoom });
     if (!id || !canEdit) return;
-    requestAnimationFrame(() => void editTable(id).then(() => focusTableName(id)));
-  }, [addEntity, canEdit, editTable]);
+    requestAnimationFrame(() => {
+      editTable(id);
+      afterResize(refit);
+      focusTableName(id);
+    });
+  }, [addEntity, camera, canEdit, editTable, getViewport, refit]);
+  const autoLayout = () => {
+    onAutoLayout?.();
+    afterResize(view.fitView);
+  };
 
   const handleNodeClickLocal = useCallback((e: React.MouseEvent, n: Node) => {
     if (e.ctrlKey || e.metaKey) {
@@ -398,13 +424,13 @@ const ERDViewComponent = ({
   const handlePaneClickLocal = useCallback(() => {
     setMultiSelectedIds([]);
     onPaneClick();
-    panelsPaneClick();
-  }, [onPaneClick, panelsPaneClick]);
+    deselect();
+  }, [onPaneClick, deselect]);
 
   const handleEdgeClickLocal = useCallback((e: React.MouseEvent, edge: Edge) => {
     onEdgeClick?.(e, edge);
-    panelsEdgeClick(edge.id);
-  }, [onEdgeClick, panelsEdgeClick]);
+    openRelationship(edge.id);
+  }, [onEdgeClick, openRelationship]);
 
   // Collect all visually-selected node IDs (multi-select + primary)
   const allSelectedIds = React.useMemo(() => {
@@ -447,10 +473,7 @@ const ERDViewComponent = ({
 
   const hasComments = Boolean(comments);
   const styledEdges = React.useMemo(() => styleErdEdges(edges, allSelectedIds, hoveredEdgeId).map(edge => {
-    // A focused line is emphasised; it drops a dimmed class the selection may have given it. Other lines are left as they are.
-    const styled = focus?.edges.has(edge.id)
-      ? { ...edge, className: [...(edge.className ?? '').split(' ').filter(name => name && name !== 'edge-animated-active' && name !== 'edge-dimmed'), 'edge-animated-active'].join(' ') }
-      : edge;
+    const styled = focus?.edges.has(edge.id) ? focusErdEdge(edge) : edge;
     return hasComments ? { ...styled, type: 'commentable' } : styled;
   }), [edges, allSelectedIds, hasComments, hoveredEdgeId, focus]);
   const styledDiffEdges = React.useMemo(
@@ -861,7 +884,7 @@ const ERDViewComponent = ({
       <PrepareCommentAnchor prepare={prepareAnchor} />
 
       {isReadOnly && isProductionDb && (
-        <div data-bottom-bar className="absolute bottom-4 inset-x-0 z-20 flex justify-center pointer-events-none">
+        <div data-bottom-bar className="absolute bottom-17 inset-x-0 z-10 flex justify-center px-3 pointer-events-none pointer-coarse:bottom-19">
           <div className="flex items-center gap-2 px-4 py-2 bg-warning/10 border border-warning/30 rounded-lg pointer-events-auto text-sm text-warning shadow-card">
             <EyeOff className="h-4 w-4 shrink-0" />
             <span>Schema is read-only. Layout changes do not modify the database.</span>
@@ -869,21 +892,22 @@ const ERDViewComponent = ({
         </div>
       )}
 
-      {!pendingDiff && <ERDToolbar
-        isReadOnly={isReadOnly} isProductionDb={isProductionDb}
-        addEntity={addTable} onImportSQL={onImportSQL} onAutoLayout={onAutoLayout}
-        explorerOpen={panels.explorerOpen} explorerShortcut={panels.explorerShortcut}
-        onToggleExplorer={panels.explorerOpen ? panels.closeExplorer : panels.openExplorer}
-        onOpenDBML={panels.toggleDBML}
+      {!pendingDiff && !isPhone && !isPanelOpen && !isLoading && <ERDOpenPanel count={nodes.length} shortcut={isProductionDb ? undefined : panels.listShortcut} onOpen={() => panels.openList('tables')} />}
+      {!pendingDiff && !(isPhone && isPanelOpen) && <ERDToolbar
+        isReadOnly={isReadOnly} isProductionDb={isProductionDb} isPhone={isPhone}
+        tableCount={nodes.length} onOpenTables={() => panels.openList('tables')}
+        addEntity={addTable} onImportSQL={onImportSQL} onAutoLayout={onAutoLayout && autoLayout}
+        isTextOpen={panels.dbmlOpen} onOpenDBML={panels.toggleDBML}
         onOpenRepository={() => setRightPanelMode('repository')}
         handleSync={handleSync} isSyncing={isSyncing}
         handleExportImage={handleExportImage} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo}
+        zoom={view}
       />}
       {isLoading && (
         <div className="absolute inset-0 z-20 flex"><OpeningFile name={activeDiagram?.name} /></div>
       )}
       {canEdit && !isLoading && !pendingDiff && nodes.length === 0 && <ERDEmptyHint onAddTable={addTable} onImportSQL={onImportSQL} onOpenDBML={panels.toggleDBML} />}
-      <div ref={canvasRef} className={cn('flex-1', isLoading && 'invisible')}>
+      <div ref={canvasRef} {...names.props} data-name-tips="bottom" className={cn('min-h-0 flex-1', (isLoading || (nodes.length > 0 && !view.isShown)) && 'invisible')}>
         <ReactFlow
           id={isProductionDb ? `db-client-${sourceConnectionId}` : activeDiagram?.uid ? `erd-${activeDiagram.uid}` : undefined}
           nodes={pendingDiff ? diffNodesWithMode : styledNodes}
@@ -907,12 +931,7 @@ const ERDViewComponent = ({
           colorMode={resolvedTheme}
           onlyRenderVisibleElements={nodes.length > ALWAYS_RENDERED_NODES}
           // Production DB ERD stays read-only for schema edits, but table positions are editable.
-          // The floating table editor locks the canvas (no pan, zoom or drag) until it closes (ERD-004).
-          nodesDraggable={!pendingDiff && !panels.popoverFloating && (!isReadOnly || isProductionDb)}
-          panOnDrag={!panels.popoverFloating}
-          zoomOnScroll={!panels.popoverFloating}
-          zoomOnPinch={!panels.popoverFloating}
-          zoomOnDoubleClick={!panels.popoverFloating}
+          nodesDraggable={!pendingDiff && (!isReadOnly || isProductionDb)}
           nodesConnectable={!pendingDiff && (!isReadOnly || (isProductionDb && isReconnecting))}
           elementsSelectable={!pendingDiff && (!isReadOnly || isProductionDb)}
           edgesReconnectable={!pendingDiff && (!isReadOnly || isProductionDb)}
@@ -922,26 +941,16 @@ const ERDViewComponent = ({
           minZoom={0.1}
           maxZoom={2.5}
           defaultEdgeOptions={defaultEdgeOptions}
-          defaultViewport={initialViewport}
           connectionLineType={ConnectionLineType.SmoothStep}
-          connectionLineStyle={defaultEdgeOptions.style}
+          connectionLineStyle={connectionLineStyle}
           deleteKeyCode={null}
         >
 
           <Background variant={BackgroundVariant.Dots} gap={22} size={2} color="var(--canvas-dot)" />
-          {!panels.popoverFloating && <Controls position="bottom-left" showInteractive={false} fitViewOptions={fitViewOptions} />}
         </ReactFlow>
+        {names.tip}
       </div>
 
-      {panels.explorerOpen && !pendingDiff && <div ref={panels.explorerRef} className="contents">
-        <ERDExplorer
-          nodes={nodes} edges={edges} state={panels.explorer} onChange={panels.patchExplorer}
-          editing={canEdit ? { onEditTable: id => void panels.editTable(id), onUpdateEdge: handleEdgeUpdate, onFlipEdge: handleEdgeFlip, onDeleteEdge: deleteEdge } : undefined}
-          onHighlight={panels.highlightTarget} onClose={panels.closeExplorer} shortcutLabel={panels.explorerShortcut.label}
-        />
-      </div>}
-      {!pendingDiff && panels.inspectorEntity && panels.inspector?.floating && <ERDTablePopover entity={panels.inspectorEntity} floating={panels.inspector.floating}
-        onTogglePin={panels.togglePin} onClose={panels.closeInspector} onBackToExplorer={panels.backToExplorer} />}
       {canEdit && <ERDDBMLDrawer open={panels.dbmlOpen && !pendingDiff} onClose={panels.closeDBML} />}
 
       {edgeContextMenu && (
@@ -986,11 +995,21 @@ const ERDViewComponent = ({
   const routedContent = <ERDRoutingContext.Provider value={obstacles}>
     <ERDEdgeLabels nodes={settledCanvas.nodes} edges={pendingDiff ? styledDiffEdges : settledCanvas.edges} tables={obstacles} activeId={activeEdgeId}>
       <EditERDTableContext.Provider value={panels.openTableEditor}>
-        <div ref={panels.layoutRef} className="relative flex min-h-0 min-w-0 flex-1 gap-2">
-          {content}
-          {!pendingDiff && panels.inspectorEntity && panels.inspector && !panels.inspector.floating && <ERDTablePopover entity={panels.inspectorEntity} floating={null}
-            onTogglePin={panels.togglePin} onClose={panels.closeInspector} onBackToExplorer={panels.backToExplorer} />}
-        </div>
+        <ActiveColumnsContext.Provider value={panels.activeColumns}>
+          <div ref={areaRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={place.beside ? { paddingRight: place.beside } : undefined}>
+            {content}
+            {isPanelOpen && <ERDPanelContent
+              panels={panels} place={place} nodes={nodes} edges={edges} canEdit={canEdit}
+              onShowTable={showTableOnCanvas} onDuplicateTable={id => void duplicateTable(id)}
+              onCommentOnTable={comments && (id => window.dispatchEvent(new CustomEvent(OPEN_COMMENT_EVENT, { detail: { type: 'table', id } })))}
+              onViewRelationship={viewRelationship}
+              relationshipActions={{
+                onUpdate: handleEdgeUpdate, onSaveText: handleRelationshipUpdate, onMoveSide: handleEdgeFlip, onDelete: deleteEdge,
+                onUpdateTable: handleEntityUpdate, onEditAgain: panels.editAgain, waitingEditRef: waitingTableEditRef,
+              }}
+            />}
+          </div>
+        </ActiveColumnsContext.Provider>
       </EditERDTableContext.Provider>
     </ERDEdgeLabels>
   </ERDRoutingContext.Provider>;
@@ -1006,10 +1025,6 @@ export const ERDView = React.memo(ERDViewComponent, (prev, next) => {
   const hasData = next.nodes.length > 0;
   const wasEmptyBefore = prev.nodes.length === 0;
   const shouldIgnoreLoading = loadingFlickered && hasData && !wasEmptyBefore;
-  const sameViewport = prev.initialViewport?.x === next.initialViewport?.x &&
-    prev.initialViewport?.y === next.initialViewport?.y &&
-    prev.initialViewport?.zoom === next.initialViewport?.zoom;
-
   return (
     sameCanvasItems(prev.nodes, next.nodes) &&
     sameCanvasItems(prev.edges, next.edges) &&
@@ -1019,7 +1034,7 @@ export const ERDView = React.memo(ERDViewComponent, (prev, next) => {
     prev.isActive === next.isActive &&
     prev.onAutoLayout === next.onAutoLayout && prev.onDatabaseSchemaApplied === next.onDatabaseSchemaApplied &&
     prev.comments?.projectId === next.comments?.projectId && prev.comments?.teamId === next.comments?.teamId && prev.comments?.fileId === next.comments?.fileId && prev.comments?.userId === next.comments?.userId &&
-    sameViewport &&
+    prev.lastView === next.lastView &&
     prev.selectedNodeId === next.selectedNodeId &&
     prev.canUndo === next.canUndo &&
     prev.canRedo === next.canRedo &&

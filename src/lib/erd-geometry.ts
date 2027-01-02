@@ -2,16 +2,24 @@ import { applyNodeChanges, type Edge, type Node, type NodeChange, type XYPositio
 import type { Entity } from '@/types';
 import { formatColumnType } from './column-metadata.js';
 
+/** The badge with the comments of a table lies above its corner, so tables need at least this much space between them. */
 export const TABLE_GAP = 32;
+
+/** The size of a table on the canvas, as `EntityNode` draws it. */
+const MIN_WIDTH = 220;
+const MAX_WIDTH = 320;
+const HEADER = 38;
+const ROW = 30;
+const BORDER = 2;
 
 export function tableSize(node: Node<Entity>) {
   const measuredWidth = node.measured?.width ?? node.width;
   const measuredHeight = node.measured?.height ?? node.height;
   if (measuredWidth !== undefined && measuredHeight !== undefined) return { width: measuredWidth, height: measuredHeight };
   const columns = node.data.columns || [];
-  const width = Math.max(220, 70 + node.data.name.length * 8,
-    ...columns.map(c => 100 + c.name.length * 8 + formatColumnType(c.type, c.max_length, c.numeric_precision, c.numeric_scale).length * 7));
-  const height = 44 + columns.reduce((sum, c) => sum + 38 + (c.type === 'ENUM' && c.enum_values ? Math.ceil(c.enum_values.length / 24) * 12 : 0), 0);
+  const width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.max(70 + node.data.name.length * 8,
+    ...columns.map(c => 72 + c.name.length * 7 + formatColumnType(c.type, c.max_length, c.numeric_precision, c.numeric_scale).length * 7))));
+  const height = BORDER + HEADER + columns.length * ROW;
   return { width: node.measured?.width ?? node.width ?? width, height: node.measured?.height ?? node.height ?? height };
 }
 

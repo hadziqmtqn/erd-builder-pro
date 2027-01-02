@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import type { Entity } from '@/types';
-import { buildERDRelationshipRows, filterERDRelationships } from '../erd-relationship-list';
+import { buildERDRelationshipRows, relationshipEnds } from '../erd-relationship-list';
 
 const node = (id: string, name: string, columns: string[]): Node<Entity> => ({
   id,
@@ -55,21 +55,16 @@ describe('buildERDRelationshipRows', () => {
   });
 });
 
-describe('filterERDRelationships', () => {
-  const rows = buildERDRelationshipRows(nodes, [
-    edge('e1', 'o', 'customer_id', 'c', 'id'),
-    edge('e2', 'o', 'approved_by', 'u', 'id'),
-    edge('e3', 'c', 'id', 'u', 'id'),
-  ]);
-
-  it('sorts by source table, then source column', () => {
-    expect(filterERDRelationships(rows, '').map(row => row.id)).toEqual(['e3', 'e2', 'e1']);
+describe('relationshipEnds', () => {
+  it('finds the child by its foreign key, whichever end the line was drawn from', () => {
+    for (const line of [edge('e1', 'o', 'customer_id', 'c', 'id'), edge('e1', 'c', 'id', 'o', 'customer_id')]) {
+      const ends = relationshipEnds(nodes, line);
+      expect([ends?.child.table.name, ends?.child.column?.name]).toEqual(['orders', 'customer_id']);
+      expect([ends?.parent.table.name, ends?.parent.column?.name]).toEqual(['customers', 'id']);
+    }
   });
 
-  it('matches table and column names on either side, case-insensitively', () => {
-    expect(filterERDRelationships(rows, 'USERS').map(row => row.id)).toEqual(['e3', 'e2']);
-    expect(filterERDRelationships(rows, ' customer_id ').map(row => row.id)).toEqual(['e1']);
-    expect(filterERDRelationships(rows, 'orders.approved').map(row => row.id)).toEqual(['e2']);
-    expect(filterERDRelationships(rows, 'nothing')).toEqual([]);
+  it('gives nothing when one of the tables is gone', () => {
+    expect(relationshipEnds(nodes, edge('e1', 'o', 'customer_id', 'gone', 'id'))).toBeNull();
   });
 });

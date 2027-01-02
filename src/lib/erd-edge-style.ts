@@ -1,5 +1,15 @@
 import { MarkerType, type Edge } from '@xyflow/react';
 
+const arrow = (color: string) => ({ type: MarkerType.Arrow, color, width: 10, height: 10 });
+
+/** A line that the panel is about. It drops the dimmed class that a selected table may have given it. */
+export const focusErdEdge = (edge: Edge): Edge => ({
+  ...edge,
+  style: { ...edge.style, stroke: 'var(--edge-selected)' },
+  markerEnd: arrow('var(--edge-selected)'),
+  className: [...(edge.className ?? '').split(' ').filter(name => name && name !== 'edge-animated-active' && name !== 'edge-dimmed'), 'edge-animated-active'].join(' '),
+});
+
 export function styleErdEdges(edges: Edge[], selectedNodeIds: string[] = [], hoveredEdgeId: string | null = null): Edge[] {
   const hasSelection = selectedNodeIds.length > 0;
   // elevateEdgesOnSelect is off, so raise the selected relationship here; hover stays above it.
@@ -29,12 +39,7 @@ export function styleErdEdges(edges: Edge[], selectedNodeIds: string[] = [], hov
         stroke: edgeColor,
         strokeWidth: 2,
       },
-      markerEnd: {
-        type: MarkerType.Arrow,
-        color: edgeColor,
-        width: 10,
-        height: 10,
-      },
+      markerEnd: arrow(edgeColor),
       className: classes.filter(Boolean).join(' '),
     };
   });

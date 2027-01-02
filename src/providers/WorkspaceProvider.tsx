@@ -472,6 +472,23 @@ export function WorkspaceProvider({
     }
   }, [activeDiagramId, nodes, edges, updateEntity, saveDiagram, viewportRef, syncDrafts, broadcastNodeUpdate]);
 
+  /** The same for what is stored with a relationship, such as the name of its constraint. */
+  const handleRelationshipUpdate = useCallback(async (edgeId: string, data: Record<string, any>) => {
+    const isFileOpen = openCanvasRef.current.id === activeDiagramId;
+    const canvas = isFileOpen ? openCanvasRef.current : { nodes, edges };
+    if (!canvas.edges.some(edge => edge.id === edgeId)) return;
+    if (isFileOpen) handleEdgeUpdate(edgeId, { data });
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+      setIsLocalSaving(false);
+    }
+    const currentEdges = canvas.edges.map(edge => edge.id === edgeId ? { ...edge, data: { ...edge.data, ...data } } : edge);
+    if (isFileOpen) sentCanvasRef.current = { id: activeDiagramId, nodes: canvas.nodes, edges: currentEdges };
+    if (await saveDiagram(canvas.nodes, currentEdges, viewportRef.current) === false) return false;
+    lastSaveCallRef.current = Date.now();
+    syncDrafts();
+  }, [activeDiagramId, nodes, edges, handleEdgeUpdate, saveDiagram, viewportRef, syncDrafts]);
+
   const { handleNoteChange, notesSaveTimeout, saveNoteNow, cancelPendingNoteSaves } = useNoteChangeHandler({
     activeNoteUid, isIncomingSyncRef, notesRef, lastLoadedNoteIdRef,
     lastSaveCallRef, bumpContentVersion, saveNote, setNotes,
@@ -502,7 +519,7 @@ export function WorkspaceProvider({
     flowchartsSaveTimeoutRef, flowchartEdits,
     syncDrafts,
   });
-  const { waitingTableEditRef, updateTable, flushPendingSaves: flushEdits } = useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, flushAutoSave, syncDrafts });
+  const { waitingTableEditRef, updateTable, updateRelationship, flushPendingSaves: flushEdits } = useWaitingTableEdit({ activeDiagramId, view, handleEntityUpdate, handleRelationshipUpdate, flushAutoSave, syncDrafts });
   const flushPendingSaves = useSaveBeforeLeaving({
     failedSaves, flush: flushEdits, saveNoteNow, activeNoteUid: view === 'notes' ? activeNoteUid : null, edits: [noteEdits, flowchartEdits],
     isLocalSavingRef, waitingTableEditRef, triggerDebouncedSync, pathnameRef, guardsAddress: !fileSession && !isPublicView,
@@ -1159,7 +1176,7 @@ export function WorkspaceProvider({
   // These close over canvas state or are recreated on every render; fixed identities keep the context value
   // stable while dragging.
   const stableHandlers = useStableHandlers({
-    handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, replaceActiveDocument, handleEntityUpdate: updateTable, handleSidebarDiagramCreate,
+    handleViewChange, handleDiagramSelect, handleDrawingSelect, refreshActiveDocument, replaceActiveDocument, handleEntityUpdate: updateTable, handleRelationshipUpdate: updateRelationship, handleSidebarDiagramCreate,
     handleSidebarNoteCreate, handleSidebarDrawingCreate, handleSidebarFlowchartCreate, handleSidebarProjectCreate, handleSidebarProjectUpdate, handleSidebarProjectDelete,
     executeImportMarkdown, executeExportMarkdown, executeDuplicate, onConnect, undo, redo,
     addEntity, duplicateEntity, deleteEntity, deleteEdge, handleEdgeUpdate, handleEdgeFlip,
