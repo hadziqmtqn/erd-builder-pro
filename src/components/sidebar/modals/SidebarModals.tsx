@@ -164,7 +164,7 @@ export function SidebarModals({
                 value={fileName}
                 onChange={(e) => setFileName(e.target.value)}
                 placeholder="Enter name"
-                className="h-9"
+                className="h-8.5"
               />
             </Field>
             <Field>
@@ -172,7 +172,7 @@ export function SidebarModals({
                 Project
               </FieldLabel>
               <Select value={selectedProjectId} onValueChange={(val) => setSelectedProjectId(val ?? "")}>
-                <SelectTrigger className="w-full h-9">
+                <SelectTrigger aria-label="Project" className="w-full h-8.5">
                   <SelectValue>
                     {selectedProjectId === "none" ? "No Project (Root)" : allProjects.find(p => p.id.toString() === selectedProjectId)?.name || "Select a project"}
                   </SelectValue>
@@ -209,7 +209,7 @@ export function SidebarModals({
                 value={editingFile?.name || ""}
                 onChange={(e) => setEditingFile((prev: any) => prev ? { ...prev, name: e.target.value } : null)}
                 placeholder="Enter name"
-                className="h-9"
+                className="h-8.5"
               />
             </Field>
             <Field>
@@ -217,7 +217,7 @@ export function SidebarModals({
                 Project
               </FieldLabel>
               <Select value={selectedProjectId} onValueChange={(val) => setSelectedProjectId(val ?? "")}>
-                <SelectTrigger className="w-full h-9">
+                <SelectTrigger aria-label="Project" className="w-full h-8.5">
                   <SelectValue>
                     {selectedProjectId === "none" ? "No Project (Root)" : allProjects.find(p => p.id.toString() === selectedProjectId)?.name || selectedProjectId}
                   </SelectValue>

@@ -75,7 +75,7 @@ export function NavMain({
               {item.badge && (
                 <span
                   aria-label={`${item.title} is a Pro feature`}
-                  className="ml-auto shrink-0 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.14em] text-primary group-data-[collapsible=icon]:hidden"
+                  className="ml-auto shrink-0 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs font-semibold uppercase text-primary group-data-[collapsible=icon]:hidden"
                 >
                   {item.badge}
                 </span>

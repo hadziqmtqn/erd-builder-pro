@@ -20,6 +20,8 @@ import { useColumnVisibility, type ColumnDef } from '@/hooks/useColumnVisibility
 import { useDbClients } from '@/hooks/useDbClients';
 import { useProjectFilePage, type ProjectFileRow } from '@/hooks/useProjectFilePage';
 import { apiFetch, isInstalledApp } from '@/lib/api';
+import { FileTypeIcon } from '@/components/FileTypeIcon';
+import { FILE_TYPE_LOOK } from '@/lib/file-type-look';
 import { FILE_TYPES, UNASSIGNED_PROJECT, openCloudPricing, type FileTypeKey } from '@/lib/file-types';
 import { isFileCreator } from '@/lib/fileOwnership';
 import { cn } from '@/lib/utils';
@@ -192,7 +194,7 @@ export function ProjectFilesRoute() {
                 isActive && 'border-primary font-medium text-foreground',
               )}
             >
-              {Icon && <Icon className="size-4" aria-hidden="true" />}
+              {Icon && <Icon className={cn('size-4', tab.value !== 'all' && FILE_TYPE_LOOK[tab.value as FileTypeKey].color)} aria-hidden="true" />}
               {tab.label}
               {tab.isLocked
                 ? <Lock className="size-3.5" aria-label="Not in your plan" />
@@ -251,7 +253,7 @@ export function ProjectFilesRoute() {
             </div>
           </div>
 
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border">
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
             <div className="min-h-0 overflow-auto">
               <Table>
                 <TableHeader>
@@ -276,7 +278,6 @@ export function ProjectFilesRoute() {
                     </TableRow>
                   ) : data.map((row) => {
                     const fileType = FILE_TYPES.find((item) => item.value === row.type)!;
-                    const TypeIcon = fileType.icon;
                     const canDelete = row.type === 'db-client' || (isFileCreator(row, user?.id, isGuest) && !creatorLimited);
                     return (
                       <TableRow key={`${row.type}:${row.uid ?? row.id}`} className="group cursor-pointer" onClick={() => openFile(row)}>
@@ -288,7 +289,7 @@ export function ProjectFilesRoute() {
                               return (
                                 <TableCell key="type">
                                   <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-                                    <TypeIcon className="size-4" aria-hidden="true" />
+                                    <FileTypeIcon type={row.type} />
                                     {fileType.label}
                                   </span>
                                 </TableCell>
@@ -304,7 +305,7 @@ export function ProjectFilesRoute() {
                             case 'status':
                               return (
                                 <TableCell key="status">
-                                  <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs', row.is_public ? 'bg-green-500/10 text-green-500' : 'bg-muted text-muted-foreground')}>
+                                  <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs', row.is_public ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground')}>
                                     {row.is_public ? 'Public' : 'Private'}
                                   </span>
                                 </TableCell>
@@ -313,7 +314,7 @@ export function ProjectFilesRoute() {
                               return <TableCell key="created" className="text-xs text-muted-foreground">{formatDate(row.created_at)}</TableCell>;
                             case 'expires': {
                               const isExpired = row.expiry_date && new Date(row.expiry_date) < new Date();
-                              return <TableCell key="expires" className={cn('text-xs text-muted-foreground', isExpired && 'font-medium text-red-500')}>{formatDate(row.expiry_date, true)}</TableCell>;
+                              return <TableCell key="expires" className={cn('text-xs text-muted-foreground', isExpired && 'font-medium text-destructive')}>{formatDate(row.expiry_date, true)}</TableCell>;
                             }
                             case 'actions':
                               return (

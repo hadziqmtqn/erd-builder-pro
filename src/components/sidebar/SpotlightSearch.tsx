@@ -1,13 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import {
   ArrowUpRight,
-  Database,
-  DatabaseZap,
-  FileText,
   FolderClosed,
   Loader2,
-  Network,
-  PenTool,
   Search,
 } from "lucide-react"
 
@@ -15,6 +10,7 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog"
+import { FileTypeIcon } from "@/components/FileTypeIcon"
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
@@ -91,11 +87,11 @@ export function SpotlightSearch({
             disabled={!isOnline}
             aria-label={`Search files (${shortcutLabel})`}
             tooltip={`Search (${shortcutLabel})`}
-            className="border border-sidebar-border bg-background text-muted-foreground shadow-xs"
+            className="bg-muted text-muted-foreground"
           >
             <Search aria-hidden="true" />
             <span className="flex-1">Search</span>
-            <Kbd className="group-data-[collapsible=icon]:hidden">{shortcutLabel}</Kbd>
+            <Kbd className="group-data-[collapsible=icon]:hidden dark:bg-muted/50">{shortcutLabel}</Kbd>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
@@ -113,7 +109,7 @@ export function SpotlightSearch({
           className="translate-y-0! max-h-[76vh] sm:max-w-2xl"
           style={{ top: "12vh" }}
         >
-          <div className="flex items-center gap-3 border-b border-border/60 px-4 py-3">
+          <div className="flex items-center gap-3 border-b border-border px-4 py-3">
             <Search className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <Input
               ref={inputRef}
@@ -125,7 +121,7 @@ export function SpotlightSearch({
             />
             <Kbd className="h-7 rounded-lg px-2.5 text-xs">Esc</Kbd>
           </div>
-          <div className="flex items-center gap-2 overflow-x-auto border-b border-border/60 px-4 py-2.5 text-sm">
+          <div className="flex items-center gap-2 overflow-x-auto border-b border-border px-4 py-2.5 text-sm">
             <span className="text-muted-foreground">Filter:</span>
             <div className="flex min-w-max items-center gap-1">
               {filters.map((option) => (
@@ -133,7 +129,7 @@ export function SpotlightSearch({
                   key={option.value}
                   type="button"
                   onClick={() => setFilter(option.value)}
-                  className={`min-h-10 rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${filter === option.value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"}`}
+                  className={`min-h-10 rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${filter === option.value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
                 >
                   {option.label}
                 </button>
@@ -161,11 +157,7 @@ export function SpotlightSearch({
                   >
                     <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted">
                       {result.type === "workspace" ? <FolderClosed className="size-4 text-muted-foreground" />
-                        : result.type === "erd" ? <Database className="size-4 text-muted-foreground" />
-                          : result.type === "db-client" ? <DatabaseZap className="size-4 text-muted-foreground" />
-                            : result.type === "notes" ? <FileText className="size-4 text-muted-foreground" />
-                              : result.type === "flowchart" ? <Network className="size-4 text-muted-foreground" />
-                                : <PenTool className="size-4 text-muted-foreground" />}
+                        : <FileTypeIcon type={result.type} />}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{result.name || "(Untitled)"}</p>
@@ -174,7 +166,7 @@ export function SpotlightSearch({
                         {result.workspace?.name && ` · ${result.workspace.name}`}
                       </p>
                     </div>
-                    <ArrowUpRight className="size-4 shrink-0 text-muted-foreground/40 group-hover:text-primary" aria-hidden="true" />
+                    <ArrowUpRight className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
                   </button>
                 ))
               )}

@@ -109,58 +109,58 @@ export function WorkspaceSidebarPanel({
                 ) : (
                   activeProjects.map((project) => (
                     <SidebarMenuItem key={project.uid ?? project.id}>
+                      {/* The menu button is beside this button, not inside it: a button in a button is invalid HTML. */}
                       <SidebarMenuButton
+                        className="pr-10"
                         tooltip={project.name}
                         isActive={selectedWorkspaceUid === project.uid || selectedWorkspaceUid === String(project.id ?? "") || (openFileProjectId != null && String(openFileProjectId) === String(project.id))}
                         onClick={() => handleProjectClick(project.uid, project.id)}
                       >
                         <FolderClosed aria-hidden="true" />
                         <span className="min-w-0 flex-1 truncate text-left">{project.name}</span>
-                        <span className="shrink-0" onClick={(event) => event.stopPropagation()}>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              render={
-                                <button
-                                  type="button"
-                                  aria-label={`Project options for ${project.name}`}
-                                  className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-                                >
-                                  <MoreHorizontal className="size-4" />
-                                </button>
-                              }
-                            />
-                            <DropdownMenuContent align="end" className="min-w-44">
-                              {activeTeamId && (project.access_role === "owner" || project.access_role === "manager") && (
-                                <>
-                                  <DropdownMenuItem onClick={() => setAccessProject({ id: project.id, name: project.name })}>
-                                    <Users className="size-3.5" aria-hidden="true" />
-                                    Manage access
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                </>
-                              )}
-                              {isFileCreator(project, user?.id, user?.id === "guest") ? (
-                                <>
-                                  <DropdownMenuItem onClick={() => {
-                                    setRenameValue(project.name)
-                                    setEditingProject(project)
-                                  }}>
-                                    <Pencil className="size-3.5" aria-hidden="true" />
-                                    Rename
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem onClick={() => setDeletingProject(project)}>
-                                    <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
-                                    Delete
-                                  </DropdownMenuItem>
-                                </>
-                              ) : (
-                                <DropdownMenuItem disabled>Only the creator can rename or delete</DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </span>
                       </SidebarMenuButton>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <button
+                              type="button"
+                              aria-label={`Project options for ${project.name}`}
+                              className="absolute top-0 right-2 flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden"
+                            >
+                              <MoreHorizontal className="size-4" />
+                            </button>
+                          }
+                        />
+                        <DropdownMenuContent align="end" className="min-w-44">
+                          {activeTeamId && (project.access_role === "owner" || project.access_role === "manager") && (
+                            <>
+                              <DropdownMenuItem onClick={() => setAccessProject({ id: project.id, name: project.name })}>
+                                <Users className="size-3.5" aria-hidden="true" />
+                                Manage access
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                            </>
+                          )}
+                          {isFileCreator(project, user?.id, user?.id === "guest") ? (
+                            <>
+                              <DropdownMenuItem onClick={() => {
+                                setRenameValue(project.name)
+                                setEditingProject(project)
+                              }}>
+                                <Pencil className="size-3.5" aria-hidden="true" />
+                                Rename
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onClick={() => setDeletingProject(project)}>
+                                <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
+                                Delete
+                              </DropdownMenuItem>
+                            </>
+                          ) : (
+                            <DropdownMenuItem disabled>Only the creator can rename or delete</DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </SidebarMenuItem>
                   ))
                 )}
@@ -203,9 +203,9 @@ export function WorkspaceSidebarPanel({
             </Field>
           </DialogBody>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="h-9" />}>Cancel</DialogClose>
+            <DialogClose render={<Button variant="outline" className="h-8.5" />}>Cancel</DialogClose>
             <Button
-              className="h-9 px-6"
+              className="h-8.5 px-6"
               disabled={!renameValue.trim()}
               onClick={() => {
                 if (editingProject && renameValue.trim()) {
@@ -242,9 +242,9 @@ export function WorkspaceSidebarPanel({
             </Field>
           </DialogBody>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="h-9" />}>Cancel</DialogClose>
+            <DialogClose render={<Button variant="outline" className="h-8.5" />}>Cancel</DialogClose>
             <Button
-              className="h-9 px-6"
+              className="h-8.5 px-6"
               disabled={!createName.trim()}
               onClick={() => {
                 if (createName.trim()) {

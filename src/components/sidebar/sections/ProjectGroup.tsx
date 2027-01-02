@@ -129,7 +129,7 @@ export function ProjectGroup({
                 className="min-w-8 bg-primary text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground group-data-[state=open]:bg-primary/90"
               >
                 <div className="flex items-center justify-center rounded-full bg-primary-foreground text-primary mr-2 shrink-0">
-                  <Plus strokeWidth={3} />
+                  <Plus />
                 </div>
                 <span>Quick Create</span>
               </SidebarMenuButton>
@@ -154,7 +154,7 @@ export function ProjectGroup({
           <div className="space-y-2 px-2 py-2">
             {[1, 2].map(i => (
               <div key={i} className="flex items-center gap-2 px-2 py-1.5">
-                <Skeleton className="h-4 w-4 rounded" />
+                <Skeleton className="h-4 w-4 rounded-sm" />
                 <Skeleton className="h-4 w-28" />
               </div>
             ))}

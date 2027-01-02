@@ -5,7 +5,7 @@ import { Popover, PopoverTrigger, PopoverContent } from './ui/popover'
 import { Button } from './ui/button'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Database, DatabaseZap, FileText, GitBranch, PenTool, Plus } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useFilePanes } from '@/contexts/FilePanesContext'
 import { createdPaneFile, createInFilePane, type PaneFile } from '@/lib/file-panes'
 import { ProjectFileTabButton } from './ProjectFileTabButton'
@@ -14,16 +14,17 @@ import { Input } from '@/components/ui/input'
 import { apiFetch } from '@/lib/api'
 import { localPersistence } from '@/lib/localPersistence'
 import { cn } from '@/lib/utils'
+import { FILE_TYPE_LOOK } from '@/lib/file-type-look'
 
 type FeatureTab = 'notes' | 'erd' | 'flowchart' | 'drawings' | 'db-client'
 type CreateFileType = Exclude<FeatureTab, 'db-client'>
 
 const FEATURES: { id: FeatureTab; label: string; icon: React.ElementType; route: string }[] = [
-  { id: 'notes', label: 'Notes', icon: FileText, route: '/notes' },
-  { id: 'erd', label: 'ERD Builder', icon: Database, route: '/diagrams' },
-  { id: 'db-client', label: 'DB Client', icon: DatabaseZap, route: '/db-client' },
-  { id: 'flowchart', label: 'Flowchart', icon: GitBranch, route: '/flowcharts' },
-  { id: 'drawings', label: 'Drawings', icon: PenTool, route: '/drawings' },
+  { id: 'notes', label: 'Notes', icon: FILE_TYPE_LOOK.notes.icon, route: '/notes' },
+  { id: 'erd', label: 'ERD Builder', icon: FILE_TYPE_LOOK.erd.icon, route: '/diagrams' },
+  { id: 'db-client', label: 'DB Client', icon: FILE_TYPE_LOOK['db-client'].icon, route: '/db-client' },
+  { id: 'flowchart', label: 'Flowchart', icon: FILE_TYPE_LOOK.flowchart.icon, route: '/flowcharts' },
+  { id: 'drawings', label: 'Drawings', icon: FILE_TYPE_LOOK.drawings.icon, route: '/drawings' },
 ]
 
 const getFileName = (file: any) => file.title || file.name || 'Untitled'
@@ -294,7 +295,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
           <button
             type="button"
             onClick={() => scrollStrip(-1)}
-            className="absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r from-background from-60% to-transparent pl-0.5 pr-3 text-muted-foreground hover:text-foreground"
+            className="absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r from-pane from-60% to-transparent pl-0.5 pr-3 text-muted-foreground hover:text-foreground"
             aria-label="Scroll files left"
           >
             <ChevronLeft className="size-4" />
@@ -304,7 +305,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
           <button
             type="button"
             onClick={() => scrollStrip(1)}
-            className="absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l from-background from-60% to-transparent pl-3 pr-0.5 text-muted-foreground hover:text-foreground"
+            className="absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l from-pane from-60% to-transparent pl-3 pr-0.5 text-muted-foreground hover:text-foreground"
             aria-label="Scroll files right"
           >
             <ChevronRight className="size-4" />
@@ -326,7 +327,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
             const uid = getFileUid(file)
             const pane: PaneFile | null = type === 'db-client' ? null : { type, uid: String(uid), title: getFileName(file), projectId: String(projectId) }
             return (
-              <ProjectFileTabButton key={`${type}-${uid}`} file={pane} title={getFileName(file)} feature={feature.label} icon={Icon}
+              <ProjectFileTabButton key={`${type}-${uid}`} file={pane} title={getFileName(file)} feature={feature.label} icon={Icon} iconClassName={FILE_TYPE_LOOK[type].color}
                 active={currentView === type && String(activeUid) === String(uid)} alone={splitFileCount < 2} onSelect={() => navigateTo(type, file)} />
             )
           })}
@@ -354,7 +355,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
                       createType === feature.id && "bg-accent text-accent-foreground"
                     )}
                   >
-                    <Icon className="size-4" />
+                    <Icon className={cn("size-4", FILE_TYPE_LOOK[feature.id].color)} />
                     <span className="flex-1">{feature.label}</span>
                     {createType === feature.id && <Check className="size-4" />}
                   </button>
@@ -364,6 +365,7 @@ export function ProjectFileTabs({ currentView, currentFile, host = false }: Prop
 
             <div className="sticky bottom-0 flex gap-2 border-t bg-popover p-2">
               <Input
+                aria-label="New file name"
                 ref={inputRef}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}

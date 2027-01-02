@@ -42,7 +42,7 @@ export function AppInitialization({ type, view = 'Document' }: AppInitialization
     return (
       <div className="h-screen w-screen bg-background flex flex-col items-center justify-center gap-6 overflow-hidden">
         <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="relative">
-          <div className="w-20 h-20 rounded-2xl bg-primary flex items-center justify-center shadow-2xl shadow-primary/40">
+          <div className="w-20 h-20 rounded-2xl bg-primary flex items-center justify-center">
             <Database className="w-10 h-10 text-primary-foreground animate-bounce" />
           </div>
           <div className="absolute -inset-4 border-2 border-primary/20 rounded-3xl animate-[spin_3s_linear_infinite]" />
@@ -62,10 +62,10 @@ export function AppInitialization({ type, view = 'Document' }: AppInitialization
   return (
     <div className="h-screen w-screen bg-background flex flex-col items-center justify-center gap-6 overflow-hidden">
       <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="relative">
-        <div className="w-20 h-20 rounded-2xl bg-yellow-500/10 flex items-center justify-center shadow-2xl shadow-yellow-500/10">
-          <Share2 className="w-10 h-10 text-yellow-500 animate-pulse" />
+        <div className="w-20 h-20 rounded-2xl bg-primary/10 flex items-center justify-center shadow-card">
+          <Share2 className="w-10 h-10 text-primary animate-pulse" />
         </div>
-        <div className="absolute -inset-4 border-2 border-yellow-500/20 rounded-3xl animate-[spin_3s_linear_infinite]" />
+        <div className="absolute -inset-4 border-2 border-primary/30 rounded-3xl animate-[spin_3s_linear_infinite]" />
       </motion.div>
       <div className="text-center z-10">
         <h2 className="text-xl font-bold text-foreground mb-1">Loading shared {view}...</h2>

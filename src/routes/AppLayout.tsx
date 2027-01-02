@@ -644,7 +644,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
 
         <div className="relative flex flex-1 flex-col gap-4 p-4 pt-4 min-h-0 overflow-hidden" style={{ isolation: 'isolate' } as React.CSSProperties}>
           {isTeamScopeRefreshing ? (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-xl border bg-muted/10" role="status" aria-live="polite">
+            <div className="flex flex-1 flex-col items-center justify-center rounded-xl border bg-muted/50" role="status" aria-live="polite">
               <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
               <p className="mt-4 text-sm font-medium text-muted-foreground">Loading workspace…</p>
             </div>

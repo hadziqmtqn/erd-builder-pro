@@ -105,7 +105,7 @@ export function LibraryRoute() {
   const unusedDeletable = items.filter((item) => item.unused && item.status === "committed" && item.can_delete);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
       <div className="shrink-0 border-b p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -170,9 +170,9 @@ export function LibraryRoute() {
                   <TableRow key={item.key}>
                     <TableCell>
                       {item.mime_type.startsWith("image/") && item.status === "committed" ? (
-                        <img src={`${getApiBaseUrl()}/api/serve/${item.key}`} alt="" loading="lazy" decoding="async" className="h-12 w-16 rounded border object-cover" />
+                        <img src={`${getApiBaseUrl()}/api/serve/${item.key}`} alt="" loading="lazy" decoding="async" className="h-12 w-16 rounded-sm border object-cover" />
                       ) : (
-                        <div className="flex h-12 w-16 items-center justify-center rounded border text-muted-foreground"><FileImage className="size-5" /></div>
+                        <div className="flex h-12 w-16 items-center justify-center rounded-sm border text-muted-foreground"><FileImage className="size-5" /></div>
                       )}
                     </TableCell>
                     <TableCell>

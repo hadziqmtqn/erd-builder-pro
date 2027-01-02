@@ -14,8 +14,8 @@ export function splitBlockedReason(narrow: boolean, alone: boolean) {
   return null;
 }
 
-export function ProjectFileTabButton({ file, title, feature, icon: Icon, active, alone = false, onSelect }: {
-  file: PaneFile | null; title: string; feature: string; icon: ElementType; active: boolean; alone?: boolean; onSelect: () => void;
+export function ProjectFileTabButton({ file, title, feature, icon: Icon, iconClassName, active, alone = false, onSelect }: {
+  file: PaneFile | null; title: string; feature: string; icon: ElementType; iconClassName?: string; active: boolean; alone?: boolean; onSelect: () => void;
 }) {
   const panes = useFilePanes();
   const isOpen = file && panes?.files.some(open => paneKey(open) === paneKey(file));
@@ -27,13 +27,13 @@ export function ProjectFileTabButton({ file, title, feature, icon: Icon, active,
   const splitLabel = blocked ?? `Open in split view: ${title}`;
   // Tabs have no border, and an inactive tab has no fill of its own, so it sits flat on the bar (owner, 11 December 2026).
   // Hovering anywhere on the tab fills both halves as one shape.
-  const fill = isActive ? '' : 'group-hover/tab:bg-muted group-hover/tab:text-foreground dark:group-hover/tab:bg-muted/50';
+  const fill = isActive ? '' : 'group-hover/tab:bg-muted group-hover/tab:text-foreground';
   return <ButtonGroup aria-label={title} className="group/tab shadow-none">
     {/* One click opens split view. With a mouse the split button shows only while the tab is hovered or focused; its space
         is kept so the tabs do not move. Touch screens have no hover, so there it always shows. */}
-    <Button variant={isActive ? 'default' : 'ghost'} size="sm" aria-current={isActive ? 'page' : undefined} data-state={isActive ? 'active' : 'inactive'} onClick={onSelect}
+    <Button variant={isActive ? 'secondary' : 'ghost'} size="sm" aria-current={isActive ? 'page' : undefined} data-state={isActive ? 'active' : 'inactive'} onClick={onSelect}
       className={cn('max-w-44', fill, showSplit && 'border-r-0 pr-1')} title={`${feature}: ${title}`}>
-      <Icon data-icon="inline-start" /><span className="truncate">{title}</span>
+      <Icon data-icon="inline-start" className={iconClassName} /><span className="truncate">{title}</span>
     </Button>
     {showSplit && file && <Button variant="ghost" size="icon-sm"
       className={cn(fill, 'relative w-6 transition-opacity before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-px before:rounded-full before:bg-border dark:before:bg-foreground/15',

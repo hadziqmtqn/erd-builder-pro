@@ -50,20 +50,20 @@ export function SponsorCarousel() {
 
   return (
     <div className="px-2 pb-2">
-      <div className="overflow-hidden rounded-xl border border-dashed border-zinc-700 bg-zinc-950 p-3 text-zinc-50 dark:border-zinc-300 dark:bg-zinc-100 dark:text-zinc-950">
+      <div className="overflow-hidden rounded-tile border border-sidebar-border p-3">
         <div className="flex flex-col items-center gap-1.5">
           {slide.icon ? (
-            <slide.icon className="w-5 h-5 text-rose-500 shrink-0" />
+            <slide.icon className="w-5 h-5 text-muted-foreground shrink-0" />
           ) : slide.logoOnDarkSurfaceSrc || slide.logoOnLightSurfaceSrc ? (
             <>
               <img
-                src={slide.logoOnDarkSurfaceSrc ?? slide.logoOnLightSurfaceSrc}
+                src={slide.logoOnLightSurfaceSrc ?? slide.logoOnDarkSurfaceSrc}
                 alt={slide.logoAlt ?? ""}
                 className="h-8 w-auto max-w-full shrink-0 object-contain dark:hidden"
               />
-              {slide.logoOnLightSurfaceSrc && (
+              {slide.logoOnDarkSurfaceSrc && (
                 <img
-                  src={slide.logoOnLightSurfaceSrc}
+                  src={slide.logoOnDarkSurfaceSrc}
                   alt={slide.logoAlt ?? ""}
                   className="hidden h-8 w-auto max-w-full shrink-0 object-contain dark:block"
                 />
@@ -71,16 +71,17 @@ export function SponsorCarousel() {
             </>
           ) : null}
 
-          <p className="max-w-full truncate text-center text-xs font-semibold text-zinc-50 dark:text-zinc-950">
+          <p className="max-w-full truncate text-center text-xs font-semibold">
             {slide.title}
           </p>
-          <p className="wrap-break-word text-center text-[11px] leading-relaxed text-zinc-300 dark:text-zinc-600">
+          <p className="wrap-break-word text-center text-xs leading-relaxed text-muted-foreground">
             {slide.description}
           </p>
 
           <Button
             type="button"
-            className="mt-1 w-full bg-[#1a5fd4] text-white hover:bg-[#174ea6]"
+            variant="outline"
+            className="mt-1 w-full"
             onClick={() => openExternalUrl(withSponsorUtm(slide.buttonAction))}
           >
             {slide.buttonText}

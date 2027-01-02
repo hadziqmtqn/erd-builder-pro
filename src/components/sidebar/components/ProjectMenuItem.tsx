@@ -154,7 +154,7 @@ export function ProjectMenuItem({
         {item.is_public && (
           <div className="absolute right-8 inset-y-0 flex items-center z-10 pointer-events-none">
             <div 
-              className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_6px_rgba(34,197,94,0.6)]" 
+              className="w-1.5 h-1.5 rounded-full bg-success" 
               title="Publicly Shared"
             />
           </div>
@@ -227,7 +227,7 @@ export function ProjectMenuItem({
             {hasTruncated && !showAll && (
               <SidebarMenuSubItem>
                 <div ref={loadMoreRef} className="flex items-center justify-center py-2">
-                  <span className="text-[10px] text-muted-foreground/50 animate-pulse">
+                  <span className="text-xs text-muted-foreground animate-pulse">
                     Loading more...
                   </span>
                 </div>
@@ -236,7 +236,7 @@ export function ProjectMenuItem({
             {hasTruncated && !showAll && (
               <SidebarMenuSubItem>
                 <SidebarMenuSubButton
-                  className="text-[11px] text-muted-foreground/60 hover:text-foreground justify-center cursor-pointer"
+                  className="text-xs text-muted-foreground hover:text-foreground justify-center cursor-pointer"
                   onClick={() => setShowAll(true)}
                 >
                   Show all {files.length} items
@@ -246,7 +246,7 @@ export function ProjectMenuItem({
             {hasTruncated && showAll && (
               <SidebarMenuSubItem>
                 <SidebarMenuSubButton
-                  className="text-[11px] text-muted-foreground/60 hover:text-foreground justify-center cursor-pointer"
+                  className="text-xs text-muted-foreground hover:text-foreground justify-center cursor-pointer"
                   onClick={() => { setVisibleCount(25); setShowAll(false) }}
                 >
                   Show less

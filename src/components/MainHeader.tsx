@@ -141,12 +141,12 @@ export const MainHeader = React.memo(({
   const hasTabs = !isPublicView && /^\/(notes|diagrams|drawings|flowcharts|db-client)\/[^/]+$/.test(editorPath);
 
   return (
-    <header className="flex h-16 shrink-0 items-center gap-2 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 w-full overflow-hidden border-b bg-background/50 backdrop-blur-sm">
+    <header className="flex h-16 shrink-0 items-center gap-2 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 w-full overflow-hidden border-b bg-pane">
       <div className="flex min-w-0 flex-1 items-center gap-2 px-2 sm:px-4">
         {!isPublicView && (
           <>
             <SidebarTrigger className="-ml-1 shrink-0" disabled={sidebarDisabled} />
-            <Separator orientation="vertical" className="h-4 shrink-0 bg-border/50" />
+            <Separator orientation="vertical" className="h-4 shrink-0 bg-border" />
           </>
         )}
         <div ref={tabsRef} className={hasTabs ? "flex min-w-0 flex-1 items-center" : "hidden"} />
@@ -225,7 +225,7 @@ export const MainHeader = React.memo(({
       {!isOnline && !isPublicView && (
           <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-destructive/10 border border-destructive/20 text-destructive animate-in fade-in slide-in-from-top-1 duration-500">
             <div className="w-1.5 h-1.5 rounded-full bg-destructive animate-pulse" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">Offline Mode: Navigation Disabled</span>
+            <span className="text-xs font-bold uppercase">Offline Mode: Navigation Disabled</span>
           </div>
       )}
 

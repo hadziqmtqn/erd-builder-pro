@@ -104,7 +104,7 @@ export function NavUser({
                   </Avatar>
                   {showOutdatedBadge && (
                     <span
-                      className="absolute -top-1 -right-1 flex size-3 rounded-full bg-amber-500 ring-2 ring-sidebar"
+                      className="absolute -top-1 -right-1 flex size-3 rounded-full bg-warning ring-2 ring-sidebar"
                       title={hasUpdate
                         ? `Update available: v${latestVersion}`
                         : isWebOutdated
@@ -184,15 +184,15 @@ export function NavUser({
                   className="cursor-pointer"
                 >
                   {hasUpdate ? (
-                    <ArrowUpCircle className="mr-2 size-4 text-emerald-400" />
+                    <ArrowUpCircle className="mr-2 size-4 text-success" />
                   ) : isWebOutdated ? (
-                    <BadgeAlert className="mr-2 size-4 text-amber-500" />
+                    <BadgeAlert className="mr-2 size-4 text-warning" />
                   ) : (
                     <Info className="mr-2 size-4" />
                   )}
                   About
                   {showOutdatedBadge && (
-                    <span className={`ml-auto flex size-2 rounded-full ${hasUpdate ? 'bg-emerald-400' : 'bg-amber-500'}`} />
+                    <span className={`ml-auto flex size-2 rounded-full ${hasUpdate ? 'bg-success' : 'bg-warning'}`} />
                   )}
                 </DropdownMenuItem>
               <DropdownMenuItem render={<a href="https://github.com/hadziqmtqn/erd-builder-pro" target="_blank" rel="noopener noreferrer" />} className="cursor-pointer">
