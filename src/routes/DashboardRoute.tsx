@@ -331,7 +331,7 @@ export function DashboardRoute() {
           {showContent && canUseCloudFeature('diagrams') && (
             <button
               onClick={() => createDocument(typeConfig[1])}
-              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 sm:inline-flex"
+              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover sm:inline-flex"
             >
               <Plus className="size-3.5" />
               New ERD Builder
@@ -393,7 +393,7 @@ export function DashboardRoute() {
                 </div>
                 <button
                   onClick={() => lastDocument ? navigate(getDocRoute(lastDocument._type, lastDocument)) : createDocument(typeConfig[1])}
-                  className="inline-flex h-8 w-fit items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                  className="inline-flex h-8 w-fit items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
                 >
                   {lastDocument ? 'Open document' : 'Create ERD Builder'}
                   <ArrowUpRight className="size-3.5" />

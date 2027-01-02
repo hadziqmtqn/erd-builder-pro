@@ -144,6 +144,8 @@ Theme selector → setTheme() → localStorage → update DOM class
   → passed as prop to: Excalidraw (theme), ReactFlow (colorMode), all canvases
 ```
 
+Accent, font and Reduce effects (ERD-014.17) are next to it in `src/lib/appearance.ts`, as attributes on `<html>`; the script in `index.html` sets them and the theme before the first paint. All are chosen with the Appearance button in the top bar. See `docs/agents/ui.md`.
+
 CSS variables from shadcn (`var(--popover)`, `var(--popover-foreground)`) used in JS style objects for React Flow edge labels.
 
 **Edge colors**: `defaultEdgeOptions` and `onConnect` use CSS variables for stroke/markerEnd color — theme-aware. `memoizedEdges` overrides both `markerEnd` AND `markerStart` when selected (fixes misalignment).

@@ -244,7 +244,7 @@ export function AccountTab() {
       {isDesktop && (
         <div className="mb-6 p-3 bg-warning/10 border border-warning/30 rounded-md flex items-start gap-2">
           <Info className="size-4 text-warning mt-0.5 shrink-0" />
-          <p className="text-xs text-warning">
+          <p className="text-xs text-foreground">
             Desktop mode: only account name and email can be updated. Password is configured during installation.
           </p>
         </div>

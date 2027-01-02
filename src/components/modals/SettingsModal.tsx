@@ -46,7 +46,6 @@ import { ModelCatalogTab } from '@/components/ai/ModelCatalogTab';
 import { DefaultPromptsTab } from '@/components/ai/DefaultPromptsTab';
 import { AIRulesTab } from '@/components/ai/AIRulesTab';
 import { AccountTab } from '@/components/settings/AccountTab';
-import { AppearanceTab } from '@/components/settings/AppearanceTab';
 import { BackupsView } from '@/components/views/BackupsView';
 import { ChangelogView } from '@/components/views/ChangelogView';
 import { ImportExportTab } from '@/components/settings/ImportExportTab';
@@ -133,8 +132,8 @@ export function SettingsModal() {
 
   React.useEffect(() => {
     const unavailableTabs = ['ai-config', 'license', 'import-export', 'backups'];
-    if ((!isSuperAdmin && unavailableTabs.includes(settingsTab)) || (isSso && settingsTab === 'account') || (settingsTab === 'license' && !canManageInstanceLicense)) {
-      setSettingsTab(isGuest || isSso ? 'appearance' : 'account');
+    if ((!isSuperAdmin && unavailableTabs.includes(settingsTab)) || ((isGuest || isSso) && settingsTab === 'account') || (settingsTab === 'license' && !canManageInstanceLicense)) {
+      setSettingsTab(isGuest ? 'keymap' : isSso ? 'usage' : 'account');
     }
   }, [canManageInstanceLicense, isGuest, isSso, isSuperAdmin, settingsTab, setSettingsTab]);
 
@@ -345,10 +344,6 @@ export function SettingsModal() {
               {settingsTab === 'keymap' && <KeymapTab />}
 
               {isSuperAdmin && settingsTab === 'import-export' && <ImportExportTab />}
-
-              {settingsTab === 'appearance' && (
-                <AppearanceTab />
-              )}
 
               {settingsTab === 'storage' && (
                 <StorageConfigTab />
