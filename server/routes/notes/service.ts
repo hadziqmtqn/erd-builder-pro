@@ -5,6 +5,7 @@ import { captureEntityRevisionSafely, deleteEntityRevisions } from "../../lib/en
 import { isDesktopMode, isLocalPostgres } from "../../lib/config.js";
 import { createPersonalFile } from "../../lib/personal-file-quota.js";
 import { commentableFileIdentifierWhere, currentTeamScope, ownFileIdentifierWhere, editableFileIdentifierWhere, fileIdentifierWhere, fileScopeWhere, projectScopeWhere } from "../../lib/team-scope.js";
+import { fileOrder, type FileSort } from "../../lib/file-order.js";
 import { isForeignProjectMove } from "../../lib/project-access.js";
 import { PUBLICLY_SHARED } from "../../lib/share-access.js";
 import { replacePrivateStorageUrls } from "../../lib/storage-access.js";
@@ -74,7 +75,7 @@ const LIST_SELECT = {
 
 export async function listNotes(
   userId: string,
-  params: { limit: number; offset: number; projectId?: string; q?: string; isPublic?: boolean | null }
+  params: { limit: number; offset: number; projectId?: string; q?: string; sort?: FileSort; isPublic?: boolean | null }
 ) {
   const where = whereClause(userId, params);
   await addDeletedProjectFilter(where, userId);
@@ -82,7 +83,7 @@ export async function listNotes(
   const [data, total] = await Promise.all([
     prisma?.note.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: fileOrder(params.sort),
       skip: params.offset,
       take: params.limit,
       select: LIST_SELECT,

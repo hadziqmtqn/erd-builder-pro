@@ -46,7 +46,7 @@ function Acceptance() {
   return <WorkspaceContext.Provider value={workspace as any}><FilePanesContext.Provider value={panes}>
     <div className="bg-background text-foreground" style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <header className="flex items-center gap-4 border-b p-3">
-        <FileTabBar files={tabs} open={[active]} active={active} projectName="Fixture" splitBlocked={null} isCreating={false} onSelect={file => setActive(file.key)} onSplit={() => {}} onCopyPath={() => {}} onSeeAll={() => {}} />
+        <FileTabBar files={tabs} open={[active]} active={active} projectName="Fixture" splitBlocked={null} isCreating={false} onSelect={file => setActive(file.key)} onSplit={() => {}} onCopyPath={() => {}} pinOf={() => null} onSeeAll={() => {}} />
         <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>Toggle theme</button>
         <output>{applies} schema updates</output>
       </header>
