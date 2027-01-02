@@ -7,7 +7,7 @@ import type { WorkspaceContextValue } from '@/providers/WorkspaceContext';
 import type { AIActionContextValue } from '@/contexts/AIActionContext';
 import type { FileSessionScope } from '@/contexts/FileSessionContext';
 import { FilePanesContext } from '@/contexts/FilePanesContext';
-import { findPaneDocument, focusesPane, loadedPaneTitle, paneAddressUrl, paneDocumentTitle, paneKey, paneRequest, paneUrl, PANE_FLUSH_CHILDREN, PANE_RELEASE, PANE_REQUEST, PANE_RESERVE, validPaneFile, type PaneFile } from '@/lib/file-panes';
+import { findPaneDocument, focusesPane, loadedPaneTitle, paneAddressUrl, paneDocumentTitle, paneKey, paneRequest, paneUrl, PANE_FIND, PANE_FLUSH_CHILDREN, PANE_RELEASE, PANE_REQUEST, PANE_RESERVE, validPaneFile, type OpenPane, type PaneFile } from '@/lib/file-panes';
 import { flushPaneFile } from '@/lib/pane-save';
 import { UnsavedChangesError } from '@/lib/failed-saves';
 import { NativeFileSession, type FileSession } from './NativeFileSession';
@@ -249,6 +249,20 @@ export function FileWorkspace({ children, root, mainAI, teamState, discussionTar
     };
     window.addEventListener(PANE_REQUEST, request);
     return () => window.removeEventListener(PANE_REQUEST, request);
+  }, []);
+  const findRef = useRef<(key: string) => OpenPane | null>(() => null);
+  findRef.current = key => {
+    const file = panes.find(pane => paneKey(pane) === key);
+    const session = sessions.current.get(key);
+    return file && session ? { workspace: session.workspace, isSplit: panes.length > 1, flush: session.flush, close: () => close(file) } : null;
+  };
+  useEffect(() => {
+    const find = (event: Event) => {
+      const { detail } = event as CustomEvent<{ key: string; pane: OpenPane | null }>;
+      detail.pane = findRef.current(detail.key);
+    };
+    window.addEventListener(PANE_FIND, find);
+    return () => window.removeEventListener(PANE_FIND, find);
   }, []);
   const splitRef = useRef({ split, projectId: panes[0]?.projectId });
   splitRef.current = { split, projectId: panes[0]?.projectId };

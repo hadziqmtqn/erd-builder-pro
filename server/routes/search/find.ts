@@ -87,7 +87,7 @@ async function findProjects(userId: string, query: string, limit: number) {
     find: args => (prisma as any).project.findMany(args),
   }], query, limit);
   return found.map(({ row: { _count, ...project } }) => ({
-    ...project, type: "workspace" as const,
+    ...project, name: project.name as string, type: "workspace" as const,
     fileCount: Object.values((_count ?? {}) as Record<string, number>).reduce((sum, count) => sum + count, 0),
   }));
 }
@@ -105,7 +105,7 @@ export async function findByName(userId: string, query: string, type?: SearchTyp
   const projects = hasProjects ? await findProjects(userId, query, type ? LIMIT.oneType : LIMIT.projects) : [];
   return [
     ...files.map(({ source, row }) => ({
-      id: row.id, uid: row.uid, type: source.type, name: row[source.field], workspace: row.project, updatedAt: row.updatedAt,
+      id: row.id, uid: row.uid, type: source.type, name: row[source.field] as string, workspace: row.project, updatedAt: row.updatedAt,
     })),
     ...projects,
   ];

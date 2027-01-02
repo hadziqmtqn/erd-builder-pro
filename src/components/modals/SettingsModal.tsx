@@ -1,21 +1,5 @@
 import React from 'react';
-import { 
-  Sparkles, 
-  Database, 
-  History,
-  Lock,
-  User,
-  Palette,
-  Settings,
-  Brain,
-  ListChecks,
-  ArrowDownUp,
-  HardDrive,
-  Gauge,
-  Keyboard,
-  ServerCog,
-  KeyRound,
-} from 'lucide-react';
+import { Brain, ChevronDown, Settings } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -51,7 +35,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from '@/components/ui/button';
-import { ChevronDown } from 'lucide-react';
 
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { useAIProviders } from '@/hooks/useAIProviders';
@@ -71,7 +54,8 @@ import { StorageConfigTab } from '@/components/storage/StorageConfigTab';
 import { KeymapTab } from '@/components/settings/KeymapTab';
 import { McpServerTab } from '@/components/settings/McpServerTab';
 import { LicenseTab } from '@/components/settings/LicenseTab';
-import { useAuth } from '@/hooks/useAuth';
+import { useSettingsAccess } from '@/hooks/useSettingsAccess';
+import { settingsSections } from '@/lib/settings-pages';
 
 export function SettingsModal() {
   const { 
@@ -83,8 +67,6 @@ export function SettingsModal() {
 
   const isTauriApp = typeof window !== 'undefined' &&
     !!((window as any).__TAURI__ || (window as any).__TAURI_INTERNALS__);
-  const isDesktopApp = isTauriApp ||
-    (typeof window !== 'undefined' && (window as any).ERD_INSTALL_MODE === 'cli');
   const [aiSettingsTab, setAiSettingsTab] = React.useState('configuration');
 
   React.useEffect(() => {
@@ -109,10 +91,8 @@ export function SettingsModal() {
     };
   }, [isTauriApp, setIsSettingsOpen, setSettingsTab]);
 
-  const { isGuest, user } = useAuth();
-  const isSso = Boolean(user?.isSso);
-  // SSO Cloud never grants local administration, including when viewed in Tauri.
-  const isSuperAdmin = !isSso && (isDesktopApp || Boolean(user?.isSuperAdmin || user?.is_super_admin));
+  const access = useSettingsAccess();
+  const { isGuest, isSso, isDesktopApp, isSuperAdmin } = access;
   const canManageInstanceLicense = isSuperAdmin && !isDesktopApp;
 
   const {
@@ -149,58 +129,7 @@ export function SettingsModal() {
     togglePromptDefault,
   } = useAIPrompts();
 
-  const navGroups = React.useMemo(() => {
-    if (isGuest) {
-      return [
-        {
-          label: "General",
-          items: [
-            { id: 'appearance', label: 'Appearance', icon: <Palette className="size-4" /> },
-          ]
-        },
-        {
-          label: "More",
-          items: [
-            { id: 'keymap', label: 'Keymap', icon: <Keyboard className="size-4" /> },
-            { id: 'changelog', label: "What's New", icon: <History className="size-4" /> },
-          ]
-        },
-      ];
-    }
-
-    return [
-      {
-        label: "General",
-        items: [
-          ...(!isSso ? [{ id: 'account', label: 'Account', icon: <User className="size-4" /> }] : []),
-          { id: 'appearance', label: 'Appearance', icon: <Palette className="size-4" /> },
-          ...(isDesktopApp && !isSso ? [{ id: 'storage', label: 'Storage', icon: <HardDrive className="size-4" /> }] : []),
-          ...(isSso ? [{ id: 'usage', label: 'Usage', icon: <Gauge className="size-4" /> }] : []),
-        ]
-      },
-      {
-        label: "Feature",
-        items: [
-          ...(isSuperAdmin ? [{ id: 'ai-config', label: 'AI Configuration', icon: <Sparkles className="size-4" /> }] : []),
-          ...(canManageInstanceLicense ? [{ id: 'license', label: 'Application License', icon: <KeyRound className="size-4" /> }] : []),
-          { id: 'mcp-server', label: 'MCP Integration', icon: <ServerCog className="size-4" /> },
-          { id: 'ai-rules', label: 'AI Rules', icon: <ListChecks className="size-4" /> },
-          { id: 'ai-prompts', label: 'System Prompts', icon: <Brain className="size-4" /> },
-        ]
-      },
-      {
-        label: "More",
-        items: [
-          { id: 'keymap', label: 'Keymap', icon: <Keyboard className="size-4" /> },
-          ...(isSuperAdmin ? [
-            { id: 'import-export', label: 'Import & Export Data', icon: <ArrowDownUp className="size-4" /> },
-            { id: 'backups', label: 'Database Backup', icon: <Database className="size-4" /> },
-          ] : []),
-          { id: 'changelog', label: "What's New", icon: <History className="size-4" /> },
-        ]
-      },
-    ];
-  }, [canManageInstanceLicense, isGuest, isDesktopApp, isSso, isSuperAdmin]);
+  const navGroups = React.useMemo(() => settingsSections(access), [access]);
 
   React.useEffect(() => {
     const unavailableTabs = ['ai-config', 'license', 'import-export', 'backups'];
@@ -209,7 +138,7 @@ export function SettingsModal() {
     }
   }, [canManageInstanceLicense, isGuest, isSso, isSuperAdmin, settingsTab, setSettingsTab]);
 
-  const allItems = navGroups.flatMap(g => g.items);
+  const allItems = navGroups.flatMap(g => g.pages);
   const getTabLabel = (id: string) => {
     return allItems.find(item => item.id === id)?.label || '';
   };
@@ -240,7 +169,7 @@ export function SettingsModal() {
                   </SidebarGroupLabel>
                   <SidebarGroupContent>
                     <SidebarMenu>
-                      {group.items.map((item) => (
+                      {group.pages.map((item) => (
                         <SidebarMenuItem key={item.id}>
                           <SidebarMenuButton
                             isActive={settingsTab === item.id}
@@ -251,7 +180,7 @@ export function SettingsModal() {
                                 : 'text-muted-foreground hover:bg-sidebar-accent/50'
                             }`}
                           >
-                            {item.icon}
+                            <item.icon className="size-4" />
                             <span className="text-xs">{item.label}</span>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -295,13 +224,13 @@ export function SettingsModal() {
                           <DropdownMenuLabel className="text-xs uppercase text-muted-foreground px-2 py-1.5">
                             {group.label}
                           </DropdownMenuLabel>
-                          {group.items.map((item) => (
+                          {group.pages.map((item) => (
                             <DropdownMenuItem 
                               key={item.id}
                               onClick={() => setSettingsTab(item.id)}
                               className={settingsTab === item.id ? "bg-accent" : ""}
                             >
-                              {item.icon}
+                              <item.icon className="size-4" />
                               <span className="ml-2">{item.label}</span>
                             </DropdownMenuItem>
                           ))}

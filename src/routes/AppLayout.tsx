@@ -6,7 +6,10 @@ import { PageToolsContext } from '@/contexts/PageToolsContext';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ProjectTabsContext } from '@/contexts/ProjectTabsContext';
 import { FileWorkspace } from '@/components/FileWorkspace';
-import { createdPaneFile, createInFilePane, paneUrl } from '@/lib/file-panes';
+import { paneUrl } from '@/lib/file-panes';
+import { AppSearch } from '@/components/search/AppSearch';
+import { NEW_FILE_TYPES, type NewFileType } from '@/components/file-tabs/types';
+import type { FileInUse } from '@/hooks/useSearchSources';
 import type { FileSession } from '@/components/NativeFileSession';
 import { WorkspaceContext, type WorkspaceContextValue } from '@/providers/WorkspaceContext';
 import { AIActionScope, type AIActionContextValue } from '@/contexts/AIActionContext';
@@ -46,7 +49,7 @@ import {
 
 import { useWorkspace } from '@/providers/WorkspaceProvider';
 import { apiFetch, isInstalledApp } from '@/lib/api';
-import { searchGuestFiles } from '@/lib/guest-files';
+import { createFile } from '@/lib/new-file';
 import { findOrCreateProject, loadSelectableProjects } from '@/lib/project-lookup';
 import { useAuth } from '@/hooks/useAuth';
 import { useTeams, type TeamSummary } from '@/hooks/useTeams';
@@ -188,16 +191,13 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
   } = useWorkspace();
   // Settled, not live: re-rendering the whole layout on every drag frame made dragging slow.
   const { nodes, edges } = useSettledERDCanvas();
-  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
-  const [globalSearchResults, setGlobalSearchResults] = useState<any[]>([]);
-  const [isGlobalSearchLoading, setIsGlobalSearchLoading] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [selectableProjects, setSelectableProjects] = useState<any[]>([]);
   const isSuperAdmin = Boolean(user?.isSuperAdmin || user?.is_super_admin);
   const ssoPortalUrl = user?.isSso ? (user.ssoPortalUrl ?? user.sso_portal_url) : null;
   useEffect(() => { setCloudPricingPortal(ssoPortalUrl); }, [ssoPortalUrl]);
   const clearUnavailableTeamScope = useCallback(() => {
-    setGlobalSearchQuery('');
-    setGlobalSearchResults([]);
+    setIsSearchOpen(false);
     setSelectableProjects([]);
     setRightPanelMode('closed');
     // Preserve the draft without delaying the removal of revoked content.
@@ -215,7 +215,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     let cancelled = false;
     void loadSelectableProjects(isGuest).then(list => { if (!cancelled) setSelectableProjects(list ?? []); });
     return () => { cancelled = true; };
-  }, [createDialogOpen, isGuest, isRenameDialogOpen, teamState.activeTeamId]);
+  }, [createDialogOpen, isGuest, isRenameDialogOpen, isSearchOpen, teamState.activeTeamId]);
   const teamSwitchInProgressRef = useRef(false);
   const handleTeamSelect = useCallback(async (teamId: string | null) => {
     if (teamSwitchInProgressRef.current || teamId === teamState.activeTeamId) return;
@@ -223,8 +223,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     try {
       await flushWorkspaceChanges(flushPendingSaves, syncDrafts, { type: view, id: currentActiveId, uid: activeFileUid });
       teamState.selectTeam(teamId);
-      setGlobalSearchQuery('');
-      setGlobalSearchResults([]);
       setRightPanelMode('closed');
       await refreshTeamScope();
     } catch {
@@ -252,63 +250,11 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     || location.pathname.startsWith('/db-client/')
     || (location.pathname.startsWith('/diagrams/') && searchParams.get('feature') === 'db-client');
   const isFeatureRoute = isDbClientRoute || /^\/(table\/(erd|notes|drawings|flowchart)|(notes|diagrams|drawings|flowcharts)\/)/.test(location.pathname);
-  useEffect(() => {
-    const query = globalSearchQuery.trim();
-    if (query.length < 2) {
-      setGlobalSearchResults([]);
-      setIsGlobalSearchLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      setIsGlobalSearchLoading(true);
-      try {
-        if (isGuest) {
-          const results = await searchGuestFiles(query);
-          if (!cancelled) setGlobalSearchResults(results);
-          return;
-        }
-
-        const response = await apiFetch(`/api/search?q=${encodeURIComponent(query)}`);
-        const json = response.ok ? await response.json() : { data: [] };
-        if (!cancelled) setGlobalSearchResults(Array.isArray(json.data) ? json.data : []);
-      } catch {
-        if (!cancelled) setGlobalSearchResults([]);
-      } finally {
-        if (!cancelled) setIsGlobalSearchLoading(false);
-      }
-    }, 220);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [globalSearchQuery, isGuest, projects]);
-
-  const openGlobalSearchResult = useCallback((result: any) => {
-    setGlobalSearchQuery('');
-    if (result.type === 'workspace') {
-      handleViewChange('erd', true, result.uid ?? result.id);
-      return;
-    }
-    const id = result.uid ?? result.id;
-    const routes: Record<string, string> = {
-      erd: `/diagrams/${id}`,
-      'db-client': `/db-client/${id}`,
-      notes: `/notes/${id}`,
-      drawings: `/drawings/${id}`,
-      flowchart: `/flowcharts/${id}`,
-    };
-    const route = routes[result.type];
-    if (route) navigate(route);
-  }, [handleViewChange, navigate]);
-
   // These pages have the row of a file, which says itself that the connection is gone.
   const isFilePage = /^\/(notes|diagrams|drawings|flowcharts)\/[^/]+$/.test(location.pathname) || isPublicView;
   const openProjectKey = location.pathname.match(/^\/projects\/([^/]+)$/)?.[1];
-  const openProjectName = openProjectKey && (openProjectKey === UNASSIGNED_PROJECT ? 'Unassigned'
-    : projects.find((project: any) => [project.uid, project.id].some(id => id != null && String(id) === decodeURIComponent(openProjectKey)))?.name);
+  const openProject = openProjectKey && projects.find((project: any) => [project.uid, project.id].some(id => id != null && String(id) === decodeURIComponent(openProjectKey)));
+  const openProjectName = openProjectKey === UNASSIGNED_PROJECT ? 'Unassigned' : openProject ? openProject.name : undefined;
   const activeDiagramIsProductionDb = isActiveDiagramContext
     && (activeDiagram?.source_type ?? activeDiagram?.sourceType) === 'production_db';
   // The creator, a Team Manager and a Project Editor change the content, rename and import; sharing and history restore stay with the creator, like delete (DATA-004, COL-004).
@@ -386,6 +332,36 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     const ent = entityContext?.entityType === 'dbClient' ? activeDbClient : activeNote || activeDiagram || activeFlowchart || activeDrawing;
     return ent?.project_id ?? ent?.projectId ?? null;
   }, [entityContext, activeDbClient, activeNote, activeDiagram, activeFlowchart, activeDrawing]);
+
+  const openSearch = useCallback(() => setIsSearchOpen(true), []);
+  const fileInUse = useMemo<FileInUse | null>(() => {
+    const type = entityContext && ({ diagram: 'erd', note: 'notes', flowchart: 'flowchart', drawing: 'drawings', dbClient: 'db-client' } as const)[entityContext.entityType];
+    const file = type === 'db-client' ? activeDbClient : activeDocument;
+    // The file before it can stay active for a moment.
+    if (!type || !file || activeDiagramIsProductionDb || ![file.uid, file.id].some(id => id != null && String(id) === entityContext.entityUid)) return null;
+    return {
+      type, uid: String(file.uid ?? file.id), name: file.title || file.name || 'Untitled', projectId: activeProjectId == null ? null : String(activeProjectId),
+      databaseId: type === 'db-client' ? Number(file.catalog_id) || undefined : undefined,
+    };
+  }, [entityContext, activeDbClient, activeDocument, activeDiagramIsProductionDb, activeProjectId]);
+  // A new file from Search goes to the Project in use, or to "General" when there is none or it takes no files of this user.
+  const projectInUse = fileInUse?.projectId ?? (openProject ? openProject.id : projects.find((project: any) => project.uid === selectedWorkspaceUid)?.id);
+  const newFileProject = selectableProjects.find((project: any) => String(project.id) === String(projectInUse) && project.can_add_files !== false);
+  const newFileTypes = NEW_FILE_TYPES.filter(type => (isOnline || isGuest) && createFileTypes.some(({ value, locked }) => value === type && !locked));
+  const fileCreators = { handleSidebarNoteCreate, handleSidebarDiagramCreate, handleSidebarFlowchartCreate, handleSidebarDrawingCreate };
+  const addProject = async (name: string) => {
+    const { project } = await findOrCreateProject(name, {
+      load: () => loadSelectableProjects(isGuest),
+      fallback: selectableProjects,
+      create: handleSidebarProjectCreate,
+    });
+    if (project) setSelectableProjects((current) => [project, ...current.filter((item) => String(item.id) !== String(project.id))]);
+    return project;
+  };
+  const createFromSearch = async (type: NewFileType, name: string) => {
+    const project = newFileProject ?? await addProject('General');
+    if (project) await createFile(fileCreators, type, name, String(project.id));
+  };
 
   const discussionFileContext = useMemo(() => {
     if (isPublicView || isGuest || !entityContext || !activeFileName || isActiveDbClient) return null;
@@ -554,9 +530,6 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
     <>
       {!isPublicView && (
         <AppSidebar
-          globalSearchResults={globalSearchResults}
-          isGlobalSearchLoading={isGlobalSearchLoading}
-          onGlobalSearchResultSelect={openGlobalSearchResult}
           projects={projects}
           onViewChange={handleSidebarViewChange}
           onProjectCreate={handleSidebarProjectCreate}
@@ -564,8 +537,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
           onProjectDelete={handleSidebarProjectDelete}
           onLogout={handleLogout}
           selectedWorkspaceUid={selectedWorkspaceUid}
-          globalSearchQuery={globalSearchQuery}
-          onGlobalSearchChange={setGlobalSearchQuery}
+          onOpenSearch={openSearch}
           user={user}
           isOnline={isOnline}
           isProjectsLoading={isProjectsLoading}
@@ -603,6 +575,7 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
           notificationBell={showNotificationBell
             ? <NotificationBell placement="header" activeTeamId={teamState.activeTeamId} onSelectWorkspace={handleTeamSelect} />
             : undefined}
+          onOpenSearch={openSearch}
           assistant={pageTools.assistant}
         /></FileSessionContext.Provider>}
 
@@ -645,6 +618,12 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
             }
           }}
         />
+
+        {!isPublicView && (
+          <AppSearch key={`${user?.id}:${teamState.activeTeamId}`} isOpen={isSearchOpen} onOpenChange={setIsSearchOpen} isGuest={isGuest}
+            workspaceName={teamState.activeTeam?.name ?? 'Personal'} inUse={fileInUse} newIn={newFileProject?.name ?? 'General'} newTypes={newFileTypes}
+            onCreate={(type, name) => void createFromSearch(type, name)} />
+        )}
 
         <FeedbackDialog
           open={isFeedbackOpen}
@@ -698,34 +677,14 @@ function AppLayoutInner({ root, session, mainAI, onFocusedSession }: { root: Wor
             defaultProjectName="General"
             selectedProjectId={renameProjectId}
             setSelectedProjectId={setRenameProjectId}
-            onProjectCreate={async (name) => {
-              const { project } = await findOrCreateProject(name, {
-                load: () => loadSelectableProjects(isGuest),
-                fallback: selectableProjects,
-                create: handleSidebarProjectCreate,
-              });
-              if (project) {
-                setSelectableProjects((current) => [
-                  project,
-                  ...current.filter((item) => String(item.id) !== String(project.id)),
-                ]);
-              }
-              return project;
-            }}
+            onProjectCreate={addProject}
             fileTypes={createFileTypes}
             onViewChange={setCreateDialogView}
             onViewPlans={() => openCloudPricing(ssoPortalUrl)}
             onOpenDbConnections={() => setIsDbConnectOpen(true)}
-            onCreate={(title, projectId) => {
-              const viewCb = createDialogView;
-              return createInFilePane(projectId, async options => {
-                if (viewCb === 'notes') return handleSidebarNoteCreate(title, projectId, options);
-                if (viewCb === 'erd') return handleSidebarDiagramCreate(title, projectId, options);
-                if (viewCb === 'drawings') return handleSidebarDrawingCreate(title, projectId, options);
-                if (viewCb === 'flowchart') return handleSidebarFlowchartCreate(title, projectId, options);
-                return null;
-              }, record => viewCb === 'notes' || viewCb === 'erd' || viewCb === 'drawings' || viewCb === 'flowchart'
-                ? createdPaneFile(viewCb, record, projectId ?? '') : null);
+            onCreate={async (title, projectId) => {
+              const type = NEW_FILE_TYPES.find(type => type === createDialogView);
+              return type ? createFile(fileCreators, type, title, projectId) : null;
             }}
             onRenameSuccess={undefined}
           />

@@ -1,9 +1,7 @@
 import { Request as ExpressRequest, Response as ExpressResponse } from "express";
 import { handleError } from "../../lib/utils.js";
-import { findByName, SEARCH_TYPES, type SearchType } from "./find.js";
+import { findByName, SEARCH_TYPES } from "./find.js";
 import * as service from "./service.js";
-
-const isSearchType = (value: unknown): value is SearchType => (SEARCH_TYPES as readonly unknown[]).includes(value);
 
 export async function list(req: ExpressRequest, res: ExpressResponse): Promise<void> {
   try {
@@ -12,8 +10,8 @@ export async function list(req: ExpressRequest, res: ExpressResponse): Promise<v
       res.status(400).json({ error: "Search query is too long" });
       return;
     }
-    const type: unknown = req.query.type;
-    if (type !== undefined && !isSearchType(type)) {
+    const type = SEARCH_TYPES.find(known => known === req.query.type);
+    if (req.query.type !== undefined && !type) {
       res.status(400).json({ error: "Unknown type" });
       return;
     }

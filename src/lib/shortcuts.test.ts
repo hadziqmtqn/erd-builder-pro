@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isSyncShortcut, shortcutLabel } from './shortcuts';
+import { isSearchShortcut, isSyncShortcut, shortcutLabel } from './shortcuts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -47,5 +47,19 @@ describe('BUG-106 Sync pending changes shortcut', () => {
     ['S without a modifier', key({})],
   ])('leaves %s to the editor', (_label, event) => {
     expect(isSyncShortcut(event)).toBe(false);
+  });
+});
+
+describe('ERD-014.14 the shortcut of Search', () => {
+  const keys = { key: 'k', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false };
+  it.each([
+    [{ metaKey: true }, true],
+    [{ ctrlKey: true, key: 'K' }, true],
+    [{}, false],
+    [{ ctrlKey: true, shiftKey: true }, false],
+    [{ metaKey: true, altKey: true }, false],
+    [{ ctrlKey: true, key: 'j' }, false],
+  ])('%j: %s', (pressed, expected) => {
+    expect(isSearchShortcut({ ...keys, ...pressed })).toBe(expected);
   });
 });

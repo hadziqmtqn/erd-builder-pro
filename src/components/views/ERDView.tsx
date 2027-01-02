@@ -131,6 +131,7 @@ import { ERDTablePopover } from '@/components/diagram/ERDTablePopover';
 import { ERDDBMLDrawer } from '@/components/diagram/ERDDBMLDrawer';
 import { ERDEmptyHint } from '@/components/diagram/ERDEmptyHint';
 import { useERDPanels } from '@/hooks/useERDPanels';
+import { useGoToTable } from '@/lib/go-to-table';
 import { OpeningFile } from '@/components/OpeningFile';
 import { ALWAYS_RENDERED_NODES } from '@/lib/canvas-limits';
 import { FileCanvas } from '@/components/FileCanvas';
@@ -344,6 +345,11 @@ const ERDViewComponent = ({
   const [approvedChangeIds, setApprovedChangeIds] = useState<string[]>([]);
   const [showChecklist, setShowChecklist] = useState(false);
   const panels = useERDPanels({ nodes, edges, canEdit, isActive, shortcutEnabled: !isProductionDb, diffPending: pendingDiff !== null });
+  useGoToTable(activeDiagram && !isProductionDb ? `erd:${activeDiagram.uid ?? activeDiagram.id}` : null, id => {
+    if (canEdit) { void panels.editTable(id); return; }
+    panels.openExplorer();
+    panels.highlightTarget({ type: 'table', id });
+  });
 
   // ERD-007.4: keep the middle of the diagram in view when the ERD area changes size (split view, divider, sidebar).
   // It watches the whole area, not the canvas, so the docked table editor opening beside the canvas (which brings

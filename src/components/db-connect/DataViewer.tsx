@@ -24,11 +24,12 @@ import ConfirmModal from '@/components/ConfirmModal';
 import { useSetActionContextData } from '@/contexts/AIActionContext';
 import { buildDbClientTableContext } from '@/lib/db-client-ai-context';
 import { foreignKeysWithinDatabase } from '@/lib/db-client-schema';
+import { useGoToTable } from '@/lib/go-to-table';
 import type { ForeignKeySql } from '@/lib/db-row-export';
 import { uniqueIndexesDroppedWithColumn } from '../../../shared/db-client-indexes';
 
-interface DataViewerProps { connectionId: number; stateKey?: string; onDbTypeChange?: (dbType: string | null) => void; /** False while Query/ERD is shown: hidden Data must not react to shortcuts or toolbar events. */ active?: boolean; } type DataViewerView = 'data' | 'structure';
-export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onDbTypeChange, active = true }: DataViewerProps) {
+interface DataViewerProps { connectionId: number; stateKey?: string; /** Names the file, so that Search can go to one of its tables. */ fileKey?: string; onDbTypeChange?: (dbType: string | null) => void; /** False while Query/ERD is shown: hidden Data must not react to shortcuts or toolbar events. */ active?: boolean; } type DataViewerView = 'data' | 'structure';
+export const DataViewer = memo(function DataViewer({ connectionId, stateKey, fileKey, onDbTypeChange, active = true }: DataViewerProps) {
   const setActionContextData = useSetActionContextData();
   const {
     tables, activeTable, openTabs, filters, appliedFilters, sort, records, dbType, connectionSecurity, page, totalPages,
@@ -131,6 +132,7 @@ export const DataViewer = memo(function DataViewer({ connectionId, stateKey, onD
     setActiveView(viewByTableRef.current[viewKey(tableName)] || 'data');
     selectTable(tableName);
   }, [selectTable, viewKey, warnUnsaved]);
+  useGoToTable(fileKey ?? null, handleSelectTable);
   const handleCloseTable = useCallback((tableName: string) => {
     if (!warnUnsaved()) return;
     delete viewByTableRef.current[viewKey(tableName)];

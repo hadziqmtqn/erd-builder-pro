@@ -63,15 +63,26 @@ describe('loadGuestDashboard (ERD-012.1)', () => {
   });
 });
 
-describe('searchGuestFiles (ERD-012.1)', () => {
-  it('returns matching Projects first, then files, without the Trash', async () => {
-    expect((await searchGuestFiles(' SHOP ')).map(item => [item.type, item.name])).toEqual([
-      ['workspace', 'Shop'], ['notes', 'Shop notes'], ['erd', 'Shop schema'], ['drawings', 'Shop sketch'],
-    ]);
+describe('searchGuestFiles (ERD-014.14)', () => {
+  const search = async (...args: Parameters<typeof searchGuestFiles>) => (await searchGuestFiles(...args)).map(item => [item.type, item.name]);
+
+  it('finds from the first letter: files first, then Projects, without the Trash and what is in a deleted Project', async () => {
+    expect(await search('S')).toEqual([['notes', 'Shop notes'], ['erd', 'Shop schema'], ['workspace', 'Shop']]);
   });
 
-  it('returns nothing for an empty query', async () => {
-    expect(await searchGuestFiles('  ')).toEqual([]);
+  it('puts a name that starts with the text before one that only has it, then the latest change', async () => {
+    store.files.push({ type: 'notes', id: 'n3', uid: 'n3', title: 'Workshop', updated_at: day(20) }, { type: 'notes', id: 'n4', uid: 'n4', title: 'My shop', updated_at: day(19) });
+    expect(await search('shop', 'notes')).toEqual([['notes', 'Shop notes'], ['notes', 'My shop'], ['notes', 'Workshop']]);
+  });
+
+  it('gives the files that changed last without a query', async () => {
+    expect(await search('')).toEqual([['notes', 'Shop notes'], ['flowchart', 'Checkout'], ['erd', 'Shop schema']]);
+    expect(await search('', 'flowchart')).toEqual([['flowchart', 'Checkout']]);
+  });
+
+  it('counts the files of a Project and has the same keys as the server', async () => {
+    expect(await searchGuestFiles('', 'workspace')).toEqual([expect.objectContaining({ uid: 'p1-uid', name: 'Shop', type: 'workspace', file_count: 2 })]);
+    expect((await searchGuestFiles('notes'))[0]).toMatchObject({ uid: 'n1', workspace: { id: 'p1', name: 'Shop' }, updated_at: day(5) });
   });
 });
 
